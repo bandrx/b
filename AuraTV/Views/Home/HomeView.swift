@@ -52,11 +52,21 @@ struct HomeView: View {
     @Namespace private var homeFocusNamespace
     @State private var didApplyInitialDebugFocus = false
     @State private var heroScrollProgress: CGFloat = 0
-    @State private var suppressHeroFocus: Bool = false
+    @State private var suppressHeroFocus: Bool = HomeView.shouldSuppressInitialHeroFocus
     @State private var requestedHomeCardId: String? = HomeView.initialRequestedCardIdFromArguments
     @State private var homeFocusRequestTick: Int = 0
     @State private var activeHomeCardId: String? = nil
     @State private var pendingShelfRestoreTask: Task<Void, Never>? = nil
+    @State private var heroFocusFailsafeTask: Task<Void, Never>? = nil
+
+    private static var shouldSuppressInitialHeroFocus: Bool {
+        #if DEBUG
+        if let arg = debugHomeFocusArgument, (arg == "cw" || arg == "landscape") {
+            return true
+        }
+        #endif
+        return false
+    }
 
     private static var initialRequestedCardIdFromArguments: String? {
         #if DEBUG
@@ -302,9 +312,7 @@ struct HomeView: View {
                                 isIsolatingFocusForRestore: suppressHeroFocus && (requestedHomeCardId?.hasPrefix("cw_") ?? false),
                                 onCardFocused: { cardId in
                                     activeHomeCardId = cardId
-                                    if suppressHeroFocus {
-                                        suppressHeroFocus = false
-                                    }
+                                    releaseHeroFocusSuppression()
                                 },
                                 onPlayItem: { historyItem, forcePicker in
                                     let artworkKey = CustomArtwork.makeKey(tmdbId: historyItem.tmdbId, mediaType: historyItem.mediaType)
@@ -438,6 +446,9 @@ struct HomeView: View {
             }
         }
         .onAppear {
+            if suppressHeroFocus {
+                scheduleHeroFocusFailsafe()
+            }
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-previewCatalogSeed") {
                 if !ProcessInfo.processInfo.arguments.contains("-emptyContinueWatching") {
@@ -744,22 +755,39 @@ struct HomeView: View {
         return "home_row_cw"
     }
 
-    private func restoreFocusToShelfCard(targetId: String, scrollId: String, scrollProxy: ScrollViewProxy) {
+    private func releaseHeroFocusSuppression() {
         pendingShelfRestoreTask?.cancel()
-        requestedHomeCardId = targetId
-        pendingShelfRestoreTask = Task { @MainActor in
-            // 1. Scroll the target shelf into view, then suppress Hero focus and bump homeFocusRequestTick
-            //    so AuraCompositionalShelfView synchronously positions the UIScrollView & focuses the card.
-            scrollProxy.scrollTo(scrollId, anchor: .center)
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            suppressHeroFocus = true
-            homeFocusRequestTick &+= 1
+        pendingShelfRestoreTask = nil
+        heroFocusFailsafeTask?.cancel()
+        heroFocusFailsafeTask = nil
+        if suppressHeroFocus {
+            suppressHeroFocus = false
+        }
+    }
+
+    private func scheduleHeroFocusFailsafe() {
+        heroFocusFailsafeTask?.cancel()
+        heroFocusFailsafeTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(750))
             guard !Task.isCancelled else { return }
             if suppressHeroFocus {
                 suppressHeroFocus = false
             }
+        }
+    }
+
+    private func restoreFocusToShelfCard(targetId: String, scrollId: String, scrollProxy: ScrollViewProxy) {
+        pendingShelfRestoreTask?.cancel()
+        requestedHomeCardId = targetId
+        suppressHeroFocus = true
+        scheduleHeroFocusFailsafe()
+        pendingShelfRestoreTask = Task { @MainActor in
+            // 1. Scroll the target shelf into view while Hero UICollectionView is disabled, then bump
+            //    homeFocusRequestTick so the target card synchronously positions the UIScrollView & focuses.
+            scrollProxy.scrollTo(scrollId, anchor: .center)
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            homeFocusRequestTick &+= 1
         }
     }
 
@@ -1245,7 +1273,7 @@ struct HomeView: View {
                 },
                 onFocusItem: { cardItem in
                     activeHomeCardId = cardItem.id
-                    if suppressHeroFocus { suppressHeroFocus = false }
+                    releaseHeroFocusSuppression()
                     AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id, scrollId: "home_row_\(HomeCatalogRowConfig.tvShowsID)")
                 },
                 onContextMenu: { cardItem in
@@ -1375,7 +1403,7 @@ struct HomeView: View {
                 },
                 onFocusItem: { cardItem in
                     activeHomeCardId = cardItem.id
-                    if suppressHeroFocus { suppressHeroFocus = false }
+                    releaseHeroFocusSuppression()
                     AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id, scrollId: "home_row_\(HomeCatalogRowConfig.moviesID)")
                 },
                 onContextMenu: { cardItem in

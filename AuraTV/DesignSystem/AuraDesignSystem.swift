@@ -1940,12 +1940,20 @@ private enum AuraUIKitFocusScrollHelper {
 @MainActor
 final class AuraFocusCollectionView: UICollectionView {
     weak var explicitPreferredFocusView: UIView?
+    private var hasHadFocus: Bool = false
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
         if let explicit = explicitPreferredFocusView,
            explicit.isDescendant(of: self),
            explicit.canBecomeFocused {
             return [explicit]
+        }
+        if !hasHadFocus,
+           let firstVisible = visibleCells
+            .compactMap({ $0 as? AuraCompositionalCardCell })
+            .min(by: { $0.frame.minX < $1.frame.minX }),
+           firstVisible.hostView.cardControl.canBecomeFocused {
+            return [firstVisible.hostView.cardControl]
         }
         return super.preferredFocusEnvironments
     }
@@ -1956,6 +1964,7 @@ final class AuraFocusCollectionView: UICollectionView {
     ) {
         super.didUpdateFocus(in: context, with: coordinator)
         if let next = context.nextFocusedView, next.isDescendant(of: self) {
+            hasHadFocus = true
             explicitPreferredFocusView = nil
         }
     }
@@ -2100,7 +2109,10 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> AuraFocusCollectionView {
-        let collectionView = AuraFocusCollectionView(frame: .zero, collectionViewLayout: makeLayout())
+        let collectionView = AuraFocusCollectionView(
+            frame: CGRect(x: 0, y: 0, width: 1920, height: totalHeight),
+            collectionViewLayout: makeLayout()
+        )
         collectionView.backgroundColor = .clear
         collectionView.clipsToBounds = false
         collectionView.showsHorizontalScrollIndicator = false
@@ -2132,6 +2144,7 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
         coord.onBlurItem = onBlurItem
         coord.onContextMenu = onContextMenu
         let shelfEnabled = context.environment.isEnabled
+        collectionView.isUserInteractionEnabled = shelfEnabled
         for visibleCell in collectionView.visibleCells {
             if let cardCell = visibleCell as? AuraCompositionalCardCell {
                 cardCell.hostView.cardControl.isEnabled = shelfEnabled
@@ -2146,6 +2159,14 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
                 snapshot.appendSections([0])
                 snapshot.appendItems(newIds, toSection: 0)
                 ds.apply(snapshot, animatingDifferences: false)
+                // Materialize initial cells immediately so off-screen shelves below the 1080pt Hero
+                // expose real focusable UIButton targets to UIFocusSystem's downward spatial ray.
+                collectionView.layoutIfNeeded()
+                for visibleCell in collectionView.visibleCells {
+                    if let cardCell = visibleCell as? AuraCompositionalCardCell {
+                        cardCell.hostView.cardControl.isEnabled = shelfEnabled
+                    }
+                }
             } else {
                 // Reconfigure only changed visible cells in-place without ever dropping focus!
                 for visibleCell in collectionView.visibleCells {

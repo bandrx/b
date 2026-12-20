@@ -954,6 +954,7 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
         cv.showsVerticalScrollIndicator = false
         cv.contentInsetAdjustmentBehavior = .never
         cv.remembersLastFocusedIndexPath = true
+        cv.isUserInteractionEnabled = allowsFocus
         cv.register(HeroSlideCell.self, forCellWithReuseIdentifier: HeroSlideCell.reuseId)
         cv.dataSource = context.coordinator
         cv.delegate = context.coordinator
@@ -962,6 +963,7 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
 
     func updateUIView(_ collectionView: UICollectionView, context: Context) {
         let coord = context.coordinator
+        let wasAllowed = coord.allowsFocus
         let countChanged = coord.slideTitles.count != slideTitles.count
         let sizeChanged = coord.slideSize != slideSize
         let indexChanged = coord.activeIndex != activeIndex
@@ -974,6 +976,7 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
         coord.onHeroBlurred = onHeroBlurred
         coord.onPlayPause = onPlayPause
         coord.onContextMenuActions = onContextMenuActions
+        collectionView.isUserInteractionEnabled = allowsFocus
 
         if sizeChanged, let flow = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
             flow.itemSize = slideSize
@@ -987,6 +990,9 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
                     coord.configure(cell: slideCell, at: ip.item, in: collectionView)
                 }
             }
+        }
+        if wasAllowed && !allowsFocus {
+            collectionView.setNeedsFocusUpdate()
         }
         if indexChanged && activeIndex < max(slideTitles.count, 1) && coord.focusedSlideIndex != activeIndex {
             let ip = IndexPath(item: activeIndex, section: 0)
