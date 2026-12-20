@@ -6055,6 +6055,6 @@ final class Phase3RatingsAndScrubberTests: XCTestCase {
         MDBListService.shared.apiKey = ""
         await MDBListService.shared.prefetchMovieRatings(tmdbIds: [335984, 37724, 335984], limit: 2)
         // Must cleanly no-op without throwing or writing invalid records
-        XCTAssertNil(MDBListService.shared.cachedRecord(mediaType: "movie", tmdbId: 999_999_991))
+        XCTAssertNil(MDBListService.shared.cachedMovieRating(tmdbId: 999_999_991, fallbackVoteAverage: nil))
     }
 }
