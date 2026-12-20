@@ -369,6 +369,10 @@ struct SpotlightCarouselView: View {
                     onPlayPause: {
                         handlePlayAction(forcePicker: false)
                     },
+                    onMoveDownFallback: {
+                        AuraNavigationMemory.shared.noteRealFocusMovement()
+                        onMoveDownFromHero?()
+                    },
                     onContextMenuActions: {
                         [
                             AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
@@ -750,6 +754,7 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
     let onSlideFocused: (Int) -> Void
     let onHeroBlurred: () -> Void
     let onPlayPause: () -> Void
+    let onMoveDownFallback: () -> Void
     let onContextMenuActions: () -> [AuraCardMenuAction]
 
     @MainActor
@@ -758,7 +763,9 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
         var onSelect: (() -> Void)?
         var onFocusChanged: ((Bool) -> Void)?
         var onPlayPause: (() -> Void)?
+        var onMoveDownFallback: (() -> Void)?
         var onContextMenuActions: (() -> [AuraCardMenuAction])?
+        private var pendingMoveDownFallback: DispatchWorkItem?
 
         override var canBecomeFocused: Bool { allowsFocus }
 
@@ -784,6 +791,10 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
             with coordinator: UIFocusAnimationCoordinator
         ) {
             super.didUpdateFocus(in: context, with: coordinator)
+            if !isFocused {
+                pendingMoveDownFallback?.cancel()
+                pendingMoveDownFallback = nil
+            }
             onFocusChanged?(isFocused)
         }
 
@@ -792,7 +803,18 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
                 onPlayPause?()
                 return
             }
+            let pressedDown = presses.contains(where: { $0.type == .downArrow })
             super.pressesBegan(presses, with: event)
+            if pressedDown {
+                pendingMoveDownFallback?.cancel()
+                let workItem = DispatchWorkItem { [weak self] in
+                    guard let self, self.isFocused, self.window != nil else { return }
+                    self.pendingMoveDownFallback = nil
+                    self.onMoveDownFallback?()
+                }
+                pendingMoveDownFallback = workItem
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: workItem)
+            }
         }
 
         override func contextMenuInteraction(
@@ -855,6 +877,7 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
         var onSlideFocused: (Int) -> Void = { _ in }
         var onHeroBlurred: () -> Void = {}
         var onPlayPause: () -> Void = {}
+        var onMoveDownFallback: () -> Void = {}
         var onContextMenuActions: () -> [AuraCardMenuAction] = { [] }
         var focusedSlideIndex: Int? = nil
 
@@ -887,6 +910,9 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
             }
             btn.onPlayPause = { [weak self] in
                 self?.onPlayPause()
+            }
+            btn.onMoveDownFallback = { [weak self] in
+                self?.onMoveDownFallback()
             }
             btn.onContextMenuActions = { [weak self] in
                 self?.onContextMenuActions() ?? []
@@ -975,6 +1001,7 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
         coord.onSlideFocused = onSlideFocused
         coord.onHeroBlurred = onHeroBlurred
         coord.onPlayPause = onPlayPause
+        coord.onMoveDownFallback = onMoveDownFallback
         coord.onContextMenuActions = onContextMenuActions
         collectionView.isUserInteractionEnabled = allowsFocus
 

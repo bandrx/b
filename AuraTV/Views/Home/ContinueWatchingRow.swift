@@ -158,6 +158,7 @@ struct ContinueWatchingRow: View {
                                     return actions
                                 }
                             )
+                            .focused(focusedItem, equals: cardItem.id)
                             .id(cardItem.id)
                         }
                     }

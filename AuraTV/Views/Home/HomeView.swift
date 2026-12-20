@@ -657,16 +657,7 @@ struct HomeView: View {
         }()
 
         guard let target else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.28)) {
-            scrollProxy.scrollTo(target.scrollId, anchor: .center)
-        }
-        focusedHomeItem = target.focusId
-        Task { @MainActor in
-            await Task.yield()
-            if focusedHomeItem == "home_hero" || focusedHomeItem == nil {
-                focusedHomeItem = target.focusId
-            }
-        }
+        restoreFocusToShelfCard(targetId: target.focusId, scrollId: target.scrollId, scrollProxy: scrollProxy)
     }
 
     private func handleHomeFocusChange(from oldId: String?, to newId: String?) {
@@ -798,6 +789,7 @@ struct HomeView: View {
                 }
                 await Task.yield()
                 guard !Task.isCancelled, suppressHeroFocus else { return }
+                focusedHomeItem = targetId
                 homeFocusRequestTick &+= 1
             }
         }
@@ -1335,6 +1327,7 @@ struct HomeView: View {
                     ]
                 }
             )
+            .focused($focusedHomeItem, equals: requestedShelfFocusId(in: cardItems) ?? cardItems.first?.id ?? "home_shelf_empty_tvshows")
         }
         .navigationDestination(item: $selectedHomeSeries) { series in
             SeriesDetailView(
@@ -1465,6 +1458,7 @@ struct HomeView: View {
                     ]
                 }
             )
+            .focused($focusedHomeItem, equals: requestedShelfFocusId(in: cardItems) ?? cardItems.first?.id ?? "home_shelf_empty_movies")
         }
         .onAppear {
             MDBListService.shared.prefetchMovieRatings(tmdbIds: viewModel.trendingMovies.map(\.id), limit: 12)
