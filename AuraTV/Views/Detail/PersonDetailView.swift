@@ -85,7 +85,6 @@ struct PersonDetailView: View {
     }
 
     var body: some View {
-        let isReduceMotion = reduceMotion
         let cardSize = AuraDesignMetrics.detailShelfCardSize
 
         ZStack(alignment: .top) {

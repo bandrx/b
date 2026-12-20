@@ -1053,17 +1053,18 @@ struct AuraParallaxCardItem: Identifiable, Equatable, Sendable {
     var overlaySpec: AuraParallaxCardOverlaySpec = AuraParallaxCardOverlaySpec()
 }
 
-struct AuraCardMenuAction: Sendable {
+@MainActor
+struct AuraCardMenuAction {
     let title: String
     let systemImage: String
     let isDestructive: Bool
-    let handler: @MainActor @Sendable () -> Void
+    let handler: @MainActor () -> Void
 
     init(
         title: String,
         systemImage: String,
         isDestructive: Bool = false,
-        handler: @escaping @MainActor @Sendable () -> Void
+        handler: @escaping @MainActor () -> Void
     ) {
         self.title = title
         self.systemImage = systemImage
@@ -1114,7 +1115,7 @@ enum AuraMetadataAttributedStringBuilder {
 /// directly as a child subview so tvOS UIFocusSystem activates real `_UIStackedImageContainerLayer`
 /// 3D parallax tilt, specular highlight sweep, luminous rim, elevation shadow, and `focusedFrameGuide`.
 @MainActor
-final class AuraParallaxCardControl: UIButton, UIContextMenuInteractionDelegate {
+final class AuraParallaxCardControl: UIButton {
     let posterImageView = UIImageView()
 
     private let overlayClipContainer = UIView()
@@ -1405,7 +1406,7 @@ final class AuraParallaxCardControl: UIButton, UIContextMenuInteractionDelegate 
         }
     }
 
-    func contextMenuInteraction(
+    override func contextMenuInteraction(
         _ interaction: UIContextMenuInteraction,
         configurationForMenuAtLocation location: CGPoint
     ) -> UIContextMenuConfiguration? {
@@ -2463,6 +2464,10 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
                     asyncLoader: { url in
                         let r = AuraArtworkRequest.make(url: url, role: .castAvatar, logicalSize: targetSize, displayScale: displayScale)
                         return await AuraImageCache.shared.loadUIImage(for: r, isPrefetch: false)
+                    },
+                    onProvisional: { [weak self] provisional in
+                        guard !Task.isCancelled, let self, self.currentKey == expectedKey else { return }
+                        self.image = provisional.image
                     }
                 )
                 guard !Task.isCancelled, let self, self.currentKey == expectedKey, let resolved else { return }

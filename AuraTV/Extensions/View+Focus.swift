@@ -182,7 +182,7 @@ final class AuraNavigationMemory {
             let tab = activeTabKey
             let expectedTarget = lastFocusedItemByTab[tab]
             if let expectedTarget {
-                pendingInitialTargetByTab[tab] = expectedTarget
+                pendingInitialTargetByTab[tab] = (itemId: expectedTarget, expiresAt: CFAbsoluteTimeGetCurrent() + 1.5)
             }
             pendingRestoreTask?.cancel()
             pendingRestoreTask = Task { @MainActor in

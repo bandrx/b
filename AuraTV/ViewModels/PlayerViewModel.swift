@@ -4055,17 +4055,21 @@ final class PlayerViewModel {
                 mediaType: item.mediaType,
                 title: item.title,
                 subtitle: subtitle,
-                imagePath: item.episodeStillPath ?? item.backdropPath ?? item.posterPath
+                imagePath: item.episodeStillPath ?? item.backdropPath ?? item.posterPath,
+                isContinueWatching: true
             )
         }
-        let existingFeatured = TopShelfSharedStore.load()?.featured ?? []
-        TopShelfSharedStore.save(
-            TopShelfSnapshot(
-                updatedAt: Date(),
-                continueWatching: cwEntries,
-                featured: existingFeatured
+        Task.detached(priority: .background) {
+            let existingFeatured = TopShelfSharedStore.load()?.featured ?? []
+            TopShelfSharedStore.save(
+                TopShelfSnapshot(
+                    tmdbApiKey: "",
+                    updatedAt: Date(),
+                    continueWatching: cwEntries,
+                    featured: existingFeatured
+                )
             )
-        )
+        }
     }
 
     // MARK: - Double-Press Exit Confirmation
