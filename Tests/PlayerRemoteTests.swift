@@ -836,10 +836,10 @@ final class PlayerRemoteTests: XCTestCase {
             XCTAssertLessThan(similarAfterScroll.frame.minY, castFocusedFrame.minY, "More Like This must remain positioned above Cast after scrolling")
         }
         // Native TVUIKit TVMonogramView wraps the 150x150 circular portrait plus its focusedFrameGuide footer (~190x234).
-        XCTAssertGreaterThanOrEqual(castFocusedFrame.width, 150, "Native TVMonogramView cast card must preserve >= 150pt circular portrait width")
-        XCTAssertLessThanOrEqual(castFocusedFrame.width, 215, "Native TVMonogramView cast card must stay compact horizontally")
-        XCTAssertGreaterThanOrEqual(castFocusedFrame.height, 180, "Native TVMonogramView cast card must include portrait + footer height")
-        XCTAssertLessThanOrEqual(castFocusedFrame.height, 260, "Native TVMonogramView cast card must not bloat into a tall rectangular slab")
+        XCTAssertGreaterThanOrEqual(castFocusedFrame.width, 150, "Cast card must preserve >= 150pt circular portrait width")
+        XCTAssertLessThanOrEqual(castFocusedFrame.width, 320, "6-column Cast card must stay compact horizontally")
+        XCTAssertGreaterThanOrEqual(castFocusedFrame.height, 180, "Cast card must include portrait + footer height")
+        XCTAssertLessThanOrEqual(castFocusedFrame.height, 420, "6-column Cast card must not bloat vertically")
         settleArtwork(seconds: 1.8)
         attachScreenshot(named: "Phase08_04_MovieDetail_CastFocused", in: app)
 

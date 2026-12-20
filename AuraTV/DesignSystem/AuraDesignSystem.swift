@@ -446,6 +446,7 @@ struct AuraNativeCircleButton: View {
                     iconLabel
                 }
                 .buttonStyle(.glass)
+                .tint(Color.black.opacity(0.55))
             }
         }
         .buttonBorderShape(.circle)
@@ -550,6 +551,7 @@ struct AuraNativeMoreMenu<MenuContent: View>: View {
             } else {
                 menuControl
                     .buttonStyle(.glass)
+                    .tint(Color.black.opacity(0.55))
             }
         }
         .buttonBorderShape(.circle)
@@ -1291,7 +1293,7 @@ final class AuraParallaxCardControl: UIButton {
         insetStackView.translatesAutoresizingMaskIntoConstraints = false
         insetStackView.axis = .vertical
         insetStackView.alignment = .fill
-        insetStackView.spacing = 7
+        insetStackView.spacing = 8
         insetStackView.isHidden = true
         overlayClipContainer.addSubview(insetStackView)
 
@@ -1308,14 +1310,14 @@ final class AuraParallaxCardControl: UIButton {
         insetTitleLabel.layer.shadowOffset = CGSize(width: 0, height: 1)
 
         progressTrackView.translatesAutoresizingMaskIntoConstraints = false
-        progressTrackView.backgroundColor = UIColor.white.withAlphaComponent(0.30)
-        progressTrackView.layer.cornerRadius = 2
+        progressTrackView.backgroundColor = UIColor.white.withAlphaComponent(0.28)
+        progressTrackView.layer.cornerRadius = 2.5
         progressTrackView.clipsToBounds = true
-        progressTrackView.heightAnchor.constraint(equalToConstant: 4).isActive = true
+        progressTrackView.heightAnchor.constraint(equalToConstant: 5).isActive = true
 
         progressFillView.translatesAutoresizingMaskIntoConstraints = false
         progressFillView.backgroundColor = UIColor.white.withAlphaComponent(0.96)
-        progressFillView.layer.cornerRadius = 2
+        progressFillView.layer.cornerRadius = 2.5
         progressTrackView.addSubview(progressFillView)
 
         let fillWidth = progressFillView.widthAnchor.constraint(equalToConstant: 8)
@@ -1331,9 +1333,9 @@ final class AuraParallaxCardControl: UIButton {
         insetStackView.addArrangedSubview(progressTrackView)
 
         NSLayoutConstraint.activate([
-            insetStackView.leadingAnchor.constraint(equalTo: overlayClipContainer.leadingAnchor, constant: 14),
-            insetStackView.trailingAnchor.constraint(equalTo: overlayClipContainer.trailingAnchor, constant: -14),
-            insetStackView.bottomAnchor.constraint(equalTo: overlayClipContainer.bottomAnchor, constant: -12)
+            insetStackView.leadingAnchor.constraint(equalTo: overlayClipContainer.leadingAnchor, constant: 16),
+            insetStackView.trailingAnchor.constraint(equalTo: overlayClipContainer.trailingAnchor, constant: -16),
+            insetStackView.bottomAnchor.constraint(equalTo: overlayClipContainer.bottomAnchor, constant: -14)
         ])
 
         // Top-leading pill badge ("New Episode", "This Film")
@@ -1464,6 +1466,10 @@ final class AuraParallaxCardControl: UIButton {
         let showSpoiler = currentOverlaySpec.spoilerBlurActive && !focusedNow
 
         coordinator.addCoordinatedAnimations {
+            self.overlayClipContainer.layer.borderWidth = focusedNow ? 2.0 : 0.0
+            self.overlayClipContainer.layer.borderColor = focusedNow
+                ? UIColor.white.withAlphaComponent(0.52).cgColor
+                : UIColor.clear.cgColor
             self.focusPlayContainer.isHidden = !showPlay && self.focusPlayContainer.alpha < 0.01
             self.focusPlayContainer.alpha = showPlay ? 1.0 : 0.0
             self.spoilerBlurView.isHidden = false
@@ -1693,7 +1699,7 @@ final class AuraParallaxCardControl: UIButton {
 
     private func updateProgressFillWidth() {
         guard let progress = currentOverlaySpec.progress, progress > 0 else { return }
-        let trackWidth = max(currentCardSize.width - 28, 16)
+        let trackWidth = max(currentCardSize.width - 32, 16)
         progressFillWidthConstraint?.constant = max(trackWidth * min(progress, 1.0), 8)
     }
 }
@@ -2518,9 +2524,9 @@ struct AuraCompositionalGridView: UIViewRepresentable {
     }
 }
 
-// MARK: - Native TVUIKit Monogram Cast Card (Circular 3D Parallax + focusedFrameGuide + >=18pt Typography)
+// MARK: - Native SwiftUI 6-Column Circular Cast Card (Replaces Deprecated TVMonogramView)
 
-struct AuraNativeMonogramCardView: UIViewRepresentable {
+struct AuraNativeMonogramCardView: View {
     let personId: Int
     let name: String
     let character: String?
@@ -2532,261 +2538,125 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
     let onSelect: () -> Void
     var onFocusChanged: ((Bool) -> Void)? = nil
 
-    @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var isFocused: Bool
 
-    final class Coordinator {
-        var lastFocusTick: Int = -1
+    private var initials: String {
+        let parts = name.split(separator: " ", omittingEmptySubsequences: true)
+        if parts.count >= 2, let f = parts.first?.first, let l = parts.last?.first {
+            return "\(f)\(l)".uppercased()
+        }
+        if let f = parts.first?.first {
+            return String(f).uppercased()
+        }
+        return "?"
     }
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
+    private var accessibilityText: String {
+        if let character, !character.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "\(name) as \(character)"
+        }
+        return name
     }
 
-    @MainActor
-    final class MonogramHostControl: TVMonogramView {
-        var allowsFocus: Bool = true
-        var onSelect: (() -> Void)?
-        var onFocusChanged: ((Bool) -> Void)?
-        nonisolated(unsafe) private var imageLoadTask: Task<Void, Never>?
-        private var currentKey: String = ""
-        private let footerStackView = UIStackView()
-        private let nameLabel = UILabel()
-        private let characterLabel = UILabel()
-
-        override var canBecomeFocused: Bool { allowsFocus }
-
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            overrideUserInterfaceStyle = .dark
-            clipsToBounds = false
-            addTarget(self, action: #selector(handleSelect), for: .primaryActionTriggered)
-            isAccessibilityElement = true
-            accessibilityTraits = .button
-
-            footerStackView.translatesAutoresizingMaskIntoConstraints = false
-            footerStackView.axis = .vertical
-            footerStackView.alignment = .center
-            footerStackView.spacing = 2
-            footerStackView.isUserInteractionEnabled = false
-            addSubview(footerStackView)
-
-            nameLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-                for: UIFont.systemFont(ofSize: 20, weight: .semibold)
-            )
-            nameLabel.adjustsFontForContentSizeCategory = true
-            nameLabel.textColor = UIColor.white.withAlphaComponent(0.92)
-            nameLabel.textAlignment = .center
-            nameLabel.numberOfLines = 1
-            nameLabel.lineBreakMode = .byTruncatingTail
-
-            characterLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-                for: UIFont.systemFont(ofSize: 18, weight: .regular)
-            )
-            characterLabel.adjustsFontForContentSizeCategory = true
-            characterLabel.textColor = UIColor.white.withAlphaComponent(0.68)
-            characterLabel.textAlignment = .center
-            characterLabel.numberOfLines = 1
-            characterLabel.lineBreakMode = .byTruncatingTail
-
-            footerStackView.addArrangedSubview(nameLabel)
-            footerStackView.addArrangedSubview(characterLabel)
-
-            NSLayoutConstraint.activate([
-                footerStackView.topAnchor.constraint(equalTo: contentView.bottomAnchor, constant: 20),
-                footerStackView.centerXAnchor.constraint(equalTo: centerXAnchor),
-                footerStackView.widthAnchor.constraint(equalToConstant: 210)
-            ])
-        }
-
-        @available(*, unavailable)
-        required init?(coder: NSCoder) {
-            fatalError("init(coder:) has not been implemented")
-        }
-
-        deinit {
-            imageLoadTask?.cancel()
-        }
-
-        @objc private func handleSelect() {
-            onSelect?()
-        }
-
-        override func didUpdateFocus(
-            in context: UIFocusUpdateContext,
-            with coordinator: UIFocusAnimationCoordinator
-        ) {
-            super.didUpdateFocus(in: context, with: coordinator)
-            coordinator.addCoordinatedAnimations {
-                self.nameLabel.textColor = self.isFocused ? .white : UIColor.white.withAlphaComponent(0.92)
-                self.characterLabel.textColor = self.isFocused
-                    ? UIColor.white.withAlphaComponent(0.84)
-                    : UIColor.white.withAlphaComponent(0.68)
-                self.layoutIfNeeded()
-            }
-            onFocusChanged?(isFocused)
-        }
-
-        func configure(
-            personId: Int,
-            name: String,
-            character: String?,
-            profilePath: String?,
-            imageSize: CGFloat,
-            displayScale: CGFloat
-        ) {
-            contentSize = CGSize(width: imageSize, height: imageSize)
-            title = nil
-            subtitle = nil
-            personNameComponents = nil
-
-            nameLabel.text = name
-            let cleanCharacter = character?.trimmingCharacters(in: .whitespacesAndNewlines)
-            characterLabel.text = cleanCharacter
-            characterLabel.isHidden = (cleanCharacter?.isEmpty ?? true)
-
-            accessibilityIdentifier = "card-cast-\(personId)"
-            accessibilityLabel = (cleanCharacter?.isEmpty == false) ? "\(name) as \(cleanCharacter!)" : name
-
-            let urls = AuraArtworkURLBuilder.candidateURLs(paths: [profilePath], role: .castAvatar)
-            let newKey = "\(personId)|\(profilePath ?? "none")|\(Int(imageSize))"
-            guard newKey != currentKey else { return }
-            currentKey = newKey
-            imageLoadTask?.cancel()
-            imageLoadTask = nil
-
-            guard let primaryURL = urls.first else {
-                image = Self.makeDarkMonogramPlaceholder(for: name, size: imageSize, scale: displayScale)
-                return
-            }
-
-            let targetSize = CGSize(width: imageSize, height: imageSize)
-            let req = AuraArtworkRequest.make(
-                url: primaryURL,
-                role: .castAvatar,
-                logicalSize: targetSize,
-                displayScale: displayScale
-            )
-            if let warm = AuraImageCache.shared.cachedUIImage(for: req, markPresentationAccess: true) {
-                image = Self.makeCircularPortrait(from: warm, size: imageSize, scale: displayScale)
-                return
-            }
-
-            image = Self.makeDarkMonogramPlaceholder(for: name, size: imageSize, scale: displayScale)
-            let expectedKey = newKey
-            imageLoadTask = Task { @MainActor [weak self] in
-                let resolved = await AuraImageLoadResolver.resolveOrderedWithProvisional(
-                    candidates: urls,
-                    warmLookup: { url in
-                        let r = AuraArtworkRequest.make(url: url, role: .castAvatar, logicalSize: targetSize, displayScale: displayScale)
-                        return AuraImageCache.shared.cachedUIImage(for: r, markPresentationAccess: true)
-                    },
-                    asyncLoader: { url in
-                        let r = AuraArtworkRequest.make(url: url, role: .castAvatar, logicalSize: targetSize, displayScale: displayScale)
-                        return await AuraImageCache.shared.loadUIImage(for: r, isPrefetch: false)
-                    },
-                    onProvisional: { [weak self] _, _, provisionalImage in
-                        guard !Task.isCancelled, let self, self.currentKey == expectedKey else { return }
-                        self.image = Self.makeCircularPortrait(from: provisionalImage, size: imageSize, scale: displayScale)
+    var body: some View {
+        Button(action: onSelect) {
+            VStack(spacing: 16) {
+                GeometryReader { geo in
+                    let diameter = geo.size.width
+                    let avatarURLs = AuraArtworkURLBuilder.candidateURLs(
+                        paths: [profilePath],
+                        role: .castAvatar
+                    )
+                    ZStack {
+                        if let url = avatarURLs.first {
+                            AuraCachedImage(
+                                url: url,
+                                role: .castAvatar,
+                                targetSize: CGSize(width: max(diameter, 240), height: max(diameter, 240)),
+                                fallbackURLs: Array(avatarURLs.dropFirst())
+                            ) { image in
+                                image
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: diameter, height: diameter, alignment: .top)
+                                    .clipShape(Circle())
+                            } placeholder: {
+                                darkMonogramCircle(diameter: diameter)
+                            }
+                        } else {
+                            darkMonogramCircle(diameter: diameter)
+                        }
                     }
-                )
-                guard !Task.isCancelled, let self, self.currentKey == expectedKey, let resolved else { return }
-                let circular = await Task.detached(priority: .userInitiated) {
-                    Self.makeCircularPortrait(from: resolved.image, size: imageSize, scale: displayScale)
-                }.value
-                guard !Task.isCancelled, self.currentKey == expectedKey else { return }
-                self.image = circular
+                    .frame(width: diameter, height: diameter)
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .strokeBorder(
+                                Color.white.opacity(isFocused ? 0.58 : 0.14),
+                                lineWidth: isFocused ? 3 : 1.5
+                            )
+                    )
+                    .scaleEffect(isFocused && !reduceMotion ? 1.07 : 1.0)
+                    .shadow(
+                        color: Color.black.opacity(isFocused ? 0.65 : 0.25),
+                        radius: isFocused ? 24 : 8,
+                        y: isFocused ? 14 : 4
+                    )
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isFocused)
+                }
+                .aspectRatio(1, contentMode: .fit)
+                .contentShape(Circle())
+                .contentShape(.hoverEffect, Circle())
+                .hoverEffect(.highlight)
+
+                VStack(spacing: 4) {
+                    Text(name)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(isFocused ? .white : Color.white.opacity(0.92))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+
+                    if let character, !character.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(character)
+                            .font(.caption2)
+                            .foregroundStyle(Color.white.opacity(isFocused ? 0.86 : 0.68))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .offset(y: isFocused ? 14 : 0)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isFocused)
             }
+            .padding(.top, 10)
+            .padding(.bottom, 16)
         }
-
-        private nonisolated static func makeCircularPortrait(from source: UIImage, size: CGFloat, scale: CGFloat) -> UIImage {
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = max(scale, 1.0)
-            format.opaque = false
-            let rect = CGRect(origin: .zero, size: CGSize(width: size, height: size))
-            return UIGraphicsImageRenderer(bounds: rect, format: format).image { ctx in
-                UIBezierPath(ovalIn: rect).addClip()
-                let srcSize = source.size
-                guard srcSize.width > 0, srcSize.height > 0 else {
-                    source.draw(in: rect)
-                    return
-                }
-                let scaleFactor = max(size / srcSize.width, size / srcSize.height)
-                let drawW = srcSize.width * scaleFactor
-                let drawH = srcSize.height * scaleFactor
-                let drawX = (size - drawW) * 0.5
-                // Top-weighted crop so faces/heads stay centered cleanly in the circle
-                let drawY = min(0, (size - drawH) * 0.22)
-                source.draw(in: CGRect(x: drawX, y: drawY, width: drawW, height: drawH))
-            }
+        .buttonStyle(.borderless)
+        .buttonBorderShape(.circle)
+        .disabled(!allowsFocus)
+        .focused($isFocused)
+        .accessibilityIdentifier("card-cast-\(personId)")
+        .accessibilityLabel(accessibilityText)
+        .onChange(of: isFocused) { _, focused in
+            onFocusChanged?(focused)
         }
-
-        private static func makeDarkMonogramPlaceholder(for name: String, size: CGFloat, scale: CGFloat) -> UIImage {
-            let parts = name.split(separator: " ", omittingEmptySubsequences: true)
-            let initials: String = {
-                if parts.count >= 2, let f = parts.first?.first, let l = parts.last?.first {
-                    return "\(f)\(l)".uppercased()
-                }
-                if let f = parts.first?.first {
-                    return String(f).uppercased()
-                }
-                return "?"
-            }()
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = max(scale, 1.0)
-            format.opaque = false
-            let rect = CGRect(origin: .zero, size: CGSize(width: size, height: size))
-            return UIGraphicsImageRenderer(bounds: rect, format: format).image { ctx in
-                let cg = ctx.cgContext
-                let circlePath = UIBezierPath(ovalIn: rect)
-                cg.addPath(circlePath.cgPath)
-                cg.clip()
-                UIColor(white: 0.16, alpha: 1.0).setFill()
-                cg.fill(rect)
-                UIColor.white.withAlphaComponent(0.14).setStroke()
-                circlePath.lineWidth = 2
-                circlePath.stroke()
-
-                let font = UIFont.systemFont(ofSize: max(size * 0.34, 24), weight: .semibold)
-                let attrs: [NSAttributedString.Key: Any] = [
-                    .font: font,
-                    .foregroundColor: UIColor.white.withAlphaComponent(0.84)
-                ]
-                let textSize = (initials as NSString).size(withAttributes: attrs)
-                let textOrigin = CGPoint(
-                    x: (size - textSize.width) * 0.5,
-                    y: (size - textSize.height) * 0.5
-                )
-                (initials as NSString).draw(at: textOrigin, withAttributes: attrs)
+        .onChange(of: requestFocusTick) { _, _ in
+            if shouldFocus {
+                isFocused = true
             }
         }
     }
 
-    func makeUIView(context: Context) -> MonogramHostControl {
-        MonogramHostControl(frame: .zero)
-    }
-
-    func updateUIView(_ view: MonogramHostControl, context: Context) {
-        view.allowsFocus = allowsFocus
-        view.onSelect = onSelect
-        view.onFocusChanged = onFocusChanged
-        view.configure(
-            personId: personId,
-            name: name,
-            character: character,
-            profilePath: profilePath,
-            imageSize: imageSize,
-            displayScale: displayScale
-        )
-        if shouldFocus && requestFocusTick != context.coordinator.lastFocusTick {
-            context.coordinator.lastFocusTick = requestFocusTick
-            DispatchQueue.main.async {
-                AuraUIKitFocusScrollHelper.scrollAndFocus(view)
+    private func darkMonogramCircle(diameter: CGFloat) -> some View {
+        Circle()
+            .fill(Color(white: 0.16))
+            .frame(width: diameter, height: diameter)
+            .overlay {
+                Text(initials)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(Color.white.opacity(0.84))
             }
-        }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: MonogramHostControl, context: Context) -> CGSize? {
-        CGSize(width: max(imageSize + 60, 210), height: imageSize + 88)
     }
 }
 

@@ -473,14 +473,14 @@ struct StreamPickerSheet: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
-                // Deep artwork-harmonized bottom melt keeping the upper ~60% artwork completely clean & unobstructed
+                // Dynamic poster-derived lower-half color gradient keeping the upper ~60% artwork clean & unobstructed
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0.0),
-                        .init(color: .clear, location: 0.46),
-                        .init(color: scrimTint.opacity(0.56), location: 0.62),
-                        .init(color: baseDark.opacity(0.92), location: 0.76),
-                        .init(color: baseDark, location: 1.0)
+                        .init(color: .clear, location: 0.44),
+                        .init(color: scrimTint.opacity(0.62), location: 0.62),
+                        .init(color: scrimTint.opacity(0.88), location: 0.80),
+                        .init(color: baseDark.opacity(0.94), location: 1.0)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -489,9 +489,9 @@ struct StreamPickerSheet: View {
                 if !reduceTransparency {
                     LinearGradient(
                         stops: [
-                            .init(color: .clear, location: 0.50),
-                            .init(color: scrimTint.opacity(0.42), location: 0.78),
-                            .init(color: scrimTint.opacity(0.52), location: 1.0)
+                            .init(color: .clear, location: 0.48),
+                            .init(color: scrimTint.opacity(0.54), location: 0.76),
+                            .init(color: Color.black.opacity(0.38), location: 1.0)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
@@ -748,7 +748,7 @@ private struct StreamCardSurfaceModifier: ViewModifier {
                 )
         } else {
             content
-                .glassEffect(.regular, in: shape)
+                .glassEffect(.regular.tint(harmony.cardTint.opacity(0.55)), in: shape)
                 .overlay(
                     shape.strokeBorder(
                         harmony.borderTint.opacity(isActive ? 0.56 : 0.28),

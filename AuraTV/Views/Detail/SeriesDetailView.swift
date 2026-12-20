@@ -20,6 +20,7 @@ struct SeriesDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.auraZoomNamespace) private var envZoomNamespace
     @Query private var settingsList: [AppSettings]
     @Query private var artworkOverrides: [CustomArtwork]
@@ -677,7 +678,7 @@ struct SeriesDetailView: View {
                 let castList = Array(viewModel.cast.prefix(20))
 
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 32) {
+                    LazyHStack(alignment: .top, spacing: 40) {
                         ForEach(Array(castList.enumerated()), id: \.element.id) { idx, member in
                             AuraNativeMonogramCardView(
                                 personId: member.id,
@@ -694,6 +695,11 @@ struct SeriesDetailView: View {
                                         lastFocusedCastMemberId = member.id
                                     }
                                 }
+                            )
+                            .containerRelativeFrame(
+                                .horizontal,
+                                count: dynamicTypeSize.isAccessibilitySize ? 4 : 6,
+                                spacing: 40
                             )
                             .focused($focusedCastMemberId, equals: member.id)
                             .onAppear {
