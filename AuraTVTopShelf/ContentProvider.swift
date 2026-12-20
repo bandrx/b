@@ -43,7 +43,7 @@ final class ContentProvider: TVTopShelfContentProvider {
 
     private static func makeSectionedItem(from entry: TopShelfEntry, preferBackdrop: Bool) -> TVTopShelfSectionedItem {
         let item = TVTopShelfSectionedItem(identifier: "\(entry.mediaType)-\(entry.tmdbId)")
-        item.title = entry.subtitle.map { "\(entry.title) · \($0)" } ?? entry.title
+        item.title = entry.subtitle.map { "\(entry.title) \u{00B7} \($0)" } ?? entry.title
         item.imageShape = preferBackdrop ? .hdtv : .poster
 
         if let rawPath = entry.imagePath, !rawPath.isEmpty {

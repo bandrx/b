@@ -1480,7 +1480,7 @@ final class Phase5Tests: XCTestCase {
         XCTAssertEqual(AuraDesignMetrics.detailActionFocusedHeight, 64)
         XCTAssertEqual(AuraDesignMetrics.detailActionFocusClearancePadding, 10)
         XCTAssertEqual(AuraDesignMetrics.screenHorizontalInset, 80)
-        XCTAssertEqual(AuraDesignMetrics.posterCardSize, CGSize(width: 268, height: 402))
+        XCTAssertEqual(AuraDesignMetrics.posterCardSize, CGSize(width: 260, height: 390))
         XCTAssertEqual(AuraDesignMetrics.landscapeCardSize, CGSize(width: 400, height: 225))
         XCTAssertEqual(AuraDesignMetrics.continueWatchingCardSize, CGSize(width: 336, height: 189))
         XCTAssertEqual(AuraDesignMetrics.homeShelfCardSize, CGSize(width: 336, height: 189))

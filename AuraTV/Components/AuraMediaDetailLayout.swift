@@ -167,6 +167,7 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
                         Spacer().frame(height: 60)
                     }
                 }
+                .scrollClipDisabled()
                 .contentMargins(.all, 0, for: .scrollContent)
                 .onScrollGeometryChange(for: CGFloat.self) { scrollGeo in
                     let offset = max(0, scrollGeo.contentOffset.y + scrollGeo.contentInsets.top)

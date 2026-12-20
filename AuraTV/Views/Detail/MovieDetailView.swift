@@ -103,7 +103,6 @@ struct MovieDetailView: View {
     @State private var lastActionButton: AuraDetailFocusButton = .play
     @State private var lastFocusedCastMemberId: Int?
     @State private var pendingCastRestoreId: Int?
-    @State private var castRestoreTick: Int = 0
     @State private var selectedCastMember: TMDBCastMember?
     @State private var ratingsNotifier = MDBListRatingCacheNotifier.shared
     @State private var didApplyInitialFocus: Bool = false
@@ -723,7 +722,6 @@ struct MovieDetailView: View {
         focusRestoreTask?.cancel()
         focusedButton = nil
         pendingCastRestoreId = castId
-        castRestoreTick &+= 1
         focusedCastMemberId = castId
         focusRestoreTask = Task { @MainActor in
             for delayNs in [0 as UInt64, 120_000_000, 350_000_000] {

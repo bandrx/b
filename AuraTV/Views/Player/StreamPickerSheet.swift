@@ -416,6 +416,7 @@ struct StreamPickerSheet: View {
             HStack(spacing: 10) {
                 Image(systemName: "chevron.left")
                     .font(.caption2.weight(.semibold))
+                    .flipsForRightToLeftLayoutDirection(true)
                 Text(title)
                     .font(.caption2.weight(.medium))
                     .lineLimit(1)

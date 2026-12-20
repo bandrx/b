@@ -453,11 +453,12 @@ final class PlayerRemoteTests: XCTestCase {
         let fourthSeriesCard = app.buttons["card-series-100088"]
         let fifthSeriesCard = app.buttons["card-series-60059"]
         if fourthSeriesCard.exists && fifthSeriesCard.exists {
-            XCTAssertEqual(firstSeriesCard.frame.minY, fourthSeriesCard.frame.minY, accuracy: 6, "Row 1 must hold 4 cards across")
-            XCTAssertGreaterThan(fifthSeriesCard.frame.minY, firstSeriesCard.frame.maxY, "5th card must wrap to Row 2 (4 columns/row)")
+            XCTAssertEqual(firstSeriesCard.frame.minY, fourthSeriesCard.frame.minY, accuracy: 6, "Row 1 must hold 6 portrait cards across")
+            XCTAssertEqual(firstSeriesCard.frame.minY, fifthSeriesCard.frame.minY, accuracy: 6, "5th Series card must remain on Row 1 (6 columns/row)")
         }
         let firstSeriesFrame = firstSeriesCard.frame
-        XCTAssertEqual(firstSeriesFrame.width, 416, accuracy: 20, "Series catalog card width must match 4-column geometry")
+        XCTAssertEqual(firstSeriesFrame.width, 260, accuracy: 20, "Series catalog card width must match 6-column 2:3 portrait geometry")
+        XCTAssertGreaterThan(firstSeriesFrame.height, firstSeriesFrame.width, "Series catalog card must be 2:3 vertical portrait")
 
         navigateToSidebarDestination(titled: "Movies", via: remote, in: app)
         ensureSidebarCollapsed(via: remote, in: app)
@@ -499,11 +500,12 @@ final class PlayerRemoteTests: XCTestCase {
         let fourthMovieCard = app.buttons["card-movie-438631"]
         let fifthMovieCard = app.buttons["card-movie-693134"]
         if fourthMovieCard.exists && fifthMovieCard.exists {
-            XCTAssertEqual(firstMovieCard.frame.minY, fourthMovieCard.frame.minY, accuracy: 6, "Movies Row 1 must hold 4 cards across")
-            XCTAssertGreaterThan(fifthMovieCard.frame.minY, firstMovieCard.frame.maxY, "5th Movie card must wrap to Row 2 (4 columns/row)")
+            XCTAssertEqual(firstMovieCard.frame.minY, fourthMovieCard.frame.minY, accuracy: 6, "Movies Row 1 must hold 6 portrait cards across")
+            XCTAssertEqual(firstMovieCard.frame.minY, fifthMovieCard.frame.minY, accuracy: 6, "5th Movie card must remain on Row 1 (6 columns/row)")
         }
         let firstMovieFrame = firstMovieCard.frame
-        XCTAssertEqual(firstMovieFrame.width, 416, accuracy: 20, "Movies catalog card width must match 4-column geometry")
+        XCTAssertEqual(firstMovieFrame.width, 260, accuracy: 20, "Movies catalog card width must match 6-column 2:3 portrait geometry")
+        XCTAssertGreaterThan(firstMovieFrame.height, firstMovieFrame.width, "Movies catalog card must be 2:3 vertical portrait")
 
         navigateToSidebarDestination(titled: "Collections", via: remote, in: app)
         ensureSidebarCollapsed(via: remote, in: app)
@@ -545,11 +547,12 @@ final class PlayerRemoteTests: XCTestCase {
         let fourthCollectionCard = app.buttons["card-watchlist-series-100088"]
         let fifthCollectionCard = app.buttons["card-watchlist-movie-157336"]
         if fourthCollectionCard.exists && fifthCollectionCard.exists {
-            XCTAssertEqual(firstCollectionCard.frame.minY, fourthCollectionCard.frame.minY, accuracy: 6, "Collections Row 1 must hold 4 cards across")
-            XCTAssertGreaterThan(fifthCollectionCard.frame.minY, firstCollectionCard.frame.maxY, "5th Collections card must wrap to Row 2 (4 columns/row)")
+            XCTAssertEqual(firstCollectionCard.frame.minY, fourthCollectionCard.frame.minY, accuracy: 6, "Collections Row 1 must hold 6 portrait cards across")
+            XCTAssertEqual(firstCollectionCard.frame.minY, fifthCollectionCard.frame.minY, accuracy: 6, "5th Collections card must remain on Row 1 (6 columns/row)")
         }
         let firstCollectionFrame = firstCollectionCard.frame
-        XCTAssertEqual(firstCollectionFrame.width, 416, accuracy: 20, "Collections catalog card width must match 4-column geometry")
+        XCTAssertEqual(firstCollectionFrame.width, 260, accuracy: 20, "Collections catalog card width must match 6-column 2:3 portrait geometry")
+        XCTAssertGreaterThan(firstCollectionFrame.height, firstCollectionFrame.width, "Collections catalog card must be 2:3 vertical portrait")
 
         navigateToSidebarDestination(titled: "Settings", via: remote, in: app)
         let settingsLoaded = app.staticTexts["Settings"].waitForExistence(timeout: 8)

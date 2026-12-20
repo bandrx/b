@@ -398,6 +398,7 @@ struct HomeView: View {
                         }
                         .padding(.top, isAmbientHeroAtTop ? 0 : AuraDesignMetrics.catalogHeaderTopPadding)
                     }
+                    .scrollClipDisabled()
                     .onScrollGeometryChange(for: CGFloat.self) { geometry in
                         let offset = max(0, geometry.contentOffset.y + geometry.contentInsets.top)
                         let normalized = min(max(offset / 420.0, 0.0), 1.0)

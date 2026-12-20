@@ -155,8 +155,8 @@ enum AuraDesignMetrics {
     static let heroLogoMaxWidth: CGFloat = 500
     static let heroLogoMaxHeight: CGFloat = 120
 
-    /// Standard 2:3 portrait poster card geometry.
-    static let posterCardSize = CGSize(width: 268, height: 402)
+    /// Standard 2:3 portrait poster card geometry (6 across 1920pt: 80*2 + 5*40 + 6*260 = 1920pt).
+    static let posterCardSize = CGSize(width: 260, height: 390)
 
     /// Standard 16:9 Home Continue Watching and shelf card geometry (~5 cards across 1920pt).
     static let homeShelfCardSize = CGSize(width: 336, height: 189)
@@ -188,12 +188,30 @@ enum AuraDesignMetrics {
     /// Featured 16:9 Continue Watching card geometry aligned with Home shelves.
     static let continueWatchingCardSize = CGSize(width: 336, height: 189)
 
-    /// Shared 4-column catalog grid layout constants (Movies, Series, Collections).
+    /// Shared 4-column 16:9 grid layout constants (Search).
     static let catalogGridColumns: Int = 4
     static let catalogGridSpacing: CGFloat = 32
     static let catalogRowVerticalSpacing: CGFloat = 34
+    /// Shared 6-column 2:3 vertical portrait catalog grid layout constants (Movies, Series, Collections).
+    static let catalogPosterColumns: Int = 6
+    static let catalogPosterSpacing: CGFloat = 40
+    static let catalogPosterRowVerticalSpacing: CGFloat = 44
     static let catalogHeroHeaderHeight: CGFloat = 780
     static let catalogGridTopOffset: CGFloat = 532
+
+    /// Computes exact 2:3 pixel-aligned vertical poster card size for a fixed column count (260x390 at 1920pt).
+    static func catalogPosterGridCardSize(
+        forAvailableWidth availableWidth: CGFloat,
+        spacing: CGFloat = catalogPosterSpacing,
+        columns: Int = catalogPosterColumns
+    ) -> CGSize {
+        let safeColumns = max(columns, 1)
+        let totalSpacing = spacing * CGFloat(max(safeColumns - 1, 0))
+        let rawWidth = max(180, floor((availableWidth - totalSpacing) / CGFloat(safeColumns)))
+        let snappedWidth = max(180, floor(rawWidth / 2.0) * 2.0)
+        let exactHeight = snappedWidth * 3.0 / 2.0
+        return CGSize(width: snappedWidth, height: exactHeight)
+    }
 
     /// Computes exact 16:9 pixel-aligned card size for a fixed column count inside available content width.
     static func catalogGridCardSize(
@@ -1068,6 +1086,7 @@ struct AuraParallaxCardItem: Identifiable, Equatable, Sendable {
     var placeholderIcon: String = "film"
     var title: String? = nil
     var subtitle: String? = nil
+    var showCaptionOnlyWhenFocused: Bool = false
     var overlaySpec: AuraParallaxCardOverlaySpec = AuraParallaxCardOverlaySpec()
 }
 
@@ -1718,6 +1737,7 @@ final class AuraParallaxCaptionHostView: UIView {
     private var cardHeightConstraint: NSLayoutConstraint?
     private var lastTitle: String?
     private var lastSubtitle: String?
+    private var showCaptionOnlyWhenFocused: Bool = false
 
     var onFocusChanged: ((Bool) -> Void)?
 
@@ -1806,12 +1826,23 @@ final class AuraParallaxCaptionHostView: UIView {
             cardHeightConstraint?.constant = cardSize.height
         }
 
+        self.showCaptionOnlyWhenFocused = item.showCaptionOnlyWhenFocused
         self.onFocusChanged = onFocusChanged
         cardControl.onSelect = onSelect
         cardControl.onContextMenuActions = onContextMenuActions
         cardControl.onFocusChanged = { [weak self] focused in
             guard let self else { return }
             self.titleLabel.textColor = focused ? .white : UIColor.white.withAlphaComponent(0.92)
+            if self.showCaptionOnlyWhenFocused {
+                let targetAlpha: CGFloat = focused ? 1.0 : 0.0
+                if UIAccessibility.isReduceMotionEnabled {
+                    self.captionStackView.alpha = targetAlpha
+                } else {
+                    UIView.animate(withDuration: 0.16, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+                        self.captionStackView.alpha = targetAlpha
+                    }
+                }
+            }
             self.onFocusChanged?(focused)
         }
         cardControl.configure(
@@ -1824,6 +1855,7 @@ final class AuraParallaxCaptionHostView: UIView {
         let hasTitle = (item.title?.isEmpty == false)
         let hasSubtitle = (item.subtitle?.isEmpty == false)
         captionStackView.isHidden = !(hasTitle || hasSubtitle)
+        captionStackView.alpha = (item.showCaptionOnlyWhenFocused && !cardControl.isFocused) ? 0.0 : 1.0
 
         if lastTitle != item.title {
             lastTitle = item.title

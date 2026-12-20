@@ -32,6 +32,17 @@ struct AuraCatalogCardModel: Identifiable, Equatable, Sendable {
         return paths
     }
 
+    var orderedPosterCandidatePaths: [String] {
+        var paths: [String] = []
+        if let posterPath, !posterPath.isEmpty {
+            paths.append(posterPath)
+        }
+        if let backdropPath, !backdropPath.isEmpty, backdropPath != posterPath {
+            paths.append(backdropPath)
+        }
+        return paths
+    }
+
     var accessibleSubtitle: String {
         AuraMediaMetadataLineView.accessibleText(
             year: year,
@@ -83,8 +94,9 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
             fallbackText: model.fallbackSubtitle,
             placement: .afterYear
         )
+        let isVerticalPortrait = cardSize.height > cardSize.width
         let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
-            paths: model.orderedBackdropCandidatePaths,
+            paths: isVerticalPortrait ? model.orderedPosterCandidatePaths : model.orderedBackdropCandidatePaths,
             role: .catalogCard
         )
         let cardItem = AuraParallaxCardItem(
@@ -94,10 +106,11 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
             accessibilityHint: "Opens \(model.mediaType == "series" ? "series" : "movie") details",
             candidateURLs: candidateURLs,
             role: .catalogCard,
-            cropAlignment: .top,
+            cropAlignment: isVerticalPortrait ? .center : .top,
             placeholderIcon: model.placeholderIcon,
             title: model.title,
-            subtitle: subtitle,
+            subtitle: isVerticalPortrait ? nil : subtitle,
+            showCaptionOnlyWhenFocused: isVerticalPortrait,
             overlaySpec: AuraParallaxCardOverlaySpec(
                 isWatched: model.isWatched
             )
@@ -373,17 +386,17 @@ struct AuraCatalogLayoutView<
     var body: some View {
         GeometryReader { geometry in
             let horizontalInset = AuraDesignMetrics.screenHorizontalInset
-            let spacing = AuraDesignMetrics.catalogGridSpacing
+            let spacing = AuraDesignMetrics.catalogPosterSpacing
             let totalWidth = geometry.size.width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing
             let availableWidth = max(totalWidth - (horizontalInset * 2), 320)
-            let cardSize = AuraDesignMetrics.catalogGridCardSize(
+            let cardSize = AuraDesignMetrics.catalogPosterGridCardSize(
                 forAvailableWidth: availableWidth,
                 spacing: spacing,
-                columns: AuraDesignMetrics.catalogGridColumns
+                columns: AuraDesignMetrics.catalogPosterColumns
             )
             let gridColumns = Array(
                 repeating: GridItem(.fixed(cardSize.width), spacing: spacing),
-                count: AuraDesignMetrics.catalogGridColumns
+                count: AuraDesignMetrics.catalogPosterColumns
             )
 
             ZStack(alignment: .top) {
@@ -412,7 +425,7 @@ struct AuraCatalogLayoutView<
                             } else {
                                 LazyVGrid(
                                     columns: gridColumns,
-                                    spacing: AuraDesignMetrics.catalogRowVerticalSpacing
+                                    spacing: AuraDesignMetrics.catalogPosterRowVerticalSpacing
                                 ) {
                                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                         cardBuilder(item, index, cardSize, $focusedItemId)

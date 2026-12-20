@@ -762,6 +762,7 @@ struct ChangeArtworkView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.left")
                         .font(.caption2.weight(.semibold))
+                        .flipsForRightToLeftLayoutDirection(true)
                     Text("Change Artwork")
                         .font(.caption2.weight(.medium))
                 }
