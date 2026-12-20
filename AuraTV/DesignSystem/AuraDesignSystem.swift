@@ -1903,8 +1903,11 @@ private enum AuraUIKitFocusScrollHelper {
                !(scrollView is UICollectionView),
                scrollView.contentSize.height > scrollView.bounds.height + 10 {
                 let targetRect = scrollView.convert(view.bounds, from: view)
-                let padded = targetRect.insetBy(dx: 0, dy: -80)
-                scrollView.scrollRectToVisible(padded, animated: false)
+                let visibleHeight = scrollView.bounds.height
+                let maxOffsetY = max(0, scrollView.contentSize.height - visibleHeight)
+                let desiredY = min(maxOffsetY, max(0, targetRect.midY - (visibleHeight * 0.55)))
+                scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: desiredY), animated: false)
+                scrollView.layoutIfNeeded()
                 return true
             }
             current = candidate.superview

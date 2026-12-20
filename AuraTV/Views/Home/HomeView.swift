@@ -746,15 +746,14 @@ struct HomeView: View {
         pendingShelfRestoreTask?.cancel()
         requestedHomeCardId = targetId
         pendingShelfRestoreTask = Task { @MainActor in
-            // 1. Scroll the target shelf cleanly into the 1920x1080 viewport BEFORE yielding Hero focus
-            //    so UIFocusSystem finds the on-screen UICollectionView card rather than falling back to the Sidebar.
-            scrollProxy.scrollTo(scrollId, anchor: .bottom)
-            try? await Task.sleep(for: .milliseconds(80))
-            guard !Task.isCancelled else { return }
+            // 1. Scroll the target shelf into view, then suppress Hero focus and bump homeFocusRequestTick
+            //    so AuraCompositionalShelfView synchronously positions the UIScrollView & focuses the card.
             scrollProxy.scrollTo(scrollId, anchor: .center)
+            await Task.yield()
+            guard !Task.isCancelled else { return }
             suppressHeroFocus = true
             homeFocusRequestTick &+= 1
-            try? await Task.sleep(for: .milliseconds(700))
+            try? await Task.sleep(for: .milliseconds(750))
             guard !Task.isCancelled else { return }
             if suppressHeroFocus {
                 suppressHeroFocus = false

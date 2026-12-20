@@ -302,9 +302,8 @@ struct SpotlightCarouselView: View {
         let scroll = clampedScrollProgress
         let backdropBlur: CGFloat = reduceMotion ? 0 : scroll * 22
         let titleScrollOpacity = max(0.0, 1.0 - (scroll * 1.35))
-        let normalizedCurrent = items.isEmpty ? 0 : (currentIndex % items.count)
-        let canStepLeft = trailerPreview == nil && items.count > 1 && normalizedCurrent > 0
-        let canStepRight = trailerPreview == nil && items.count > 1
+        let slideTitles: [String] = trailerPreview.map { [$0.title] } ?? items.map(\.title)
+        let activeSlideIndex = slideTitles.isEmpty ? 0 : (currentIndex % slideTitles.count)
 
         return GeometryReader { geometry in
             let resolvedWidth = geometry.size.width > 1 ? geometry.size.width : 1920
@@ -337,32 +336,37 @@ struct SpotlightCarouselView: View {
                     .padding(.bottom, 88)
                     .allowsHitTesting(false)
 
-                AuraHeroBannerControlView(
-                    accessibilityId: "home-ambient-hero",
-                    accessibilityLabel: activeHeroAccessibilityTitle,
-                    accessibilityHint: "Opens featured title details",
+                AuraHeroCarouselControlView(
+                    slideTitles: slideTitles,
+                    activeIndex: activeSlideIndex,
+                    slideSize: CGSize(width: resolvedWidth, height: resolvedHeight),
                     allowsFocus: allowsFocus,
-                    canStepLeft: canStepLeft,
-                    canStepRight: canStepRight,
-                    onSelect: {
+                    onSelectSlide: { index in
+                        if index != currentIndex && items.indices.contains(index) {
+                            currentIndex = index
+                        }
                         heroNavigationTarget = makeHeroNavDestination()
                     },
-                    onStepSlide: { delta in
-                        AuraNavigationMemory.shared.noteRealFocusMovement()
-                        advanceHeroSlide(by: delta, userInitiated: true)
+                    onSlideFocused: { index in
+                        heroControlFocused = true
+                        onHeroFocusChanged?(true)
+                        if trailerPreview == nil, items.indices.contains(index), index != currentIndex {
+                            AuraNavigationMemory.shared.noteRealFocusMovement()
+                            currentIndex = index
+                            prefetchUpcomingSlides(from: index)
+                            updateHeroAmbientTheme(for: items[index])
+                            resetAutoRotationTimer()
+                        } else if !items.isEmpty {
+                            updateHeroAmbientTheme(for: currentItem)
+                        }
+                        AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: "home_hero", scrollId: "home_top_anchor")
+                    },
+                    onHeroBlurred: {
+                        heroControlFocused = false
+                        onHeroFocusChanged?(false)
                     },
                     onPlayPause: {
                         handlePlayAction(forcePicker: false)
-                    },
-                    onFocusChanged: { focused in
-                        heroControlFocused = focused
-                        onHeroFocusChanged?(focused)
-                        if focused {
-                            AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: "home_hero", scrollId: "home_top_anchor")
-                            if !items.isEmpty {
-                                updateHeroAmbientTheme(for: currentItem)
-                            }
-                        }
                     },
                     onContextMenuActions: {
                         [
@@ -734,53 +738,34 @@ struct SpotlightCarouselView: View {
     }
 }
 
-// MARK: - Native UIKit Full-Bleed Hero Focus & Press Control
+// MARK: - Native UIKit Horizontal UICollectionView Hero Carousel (Genuine tvOS Slide Focus)
 
-private struct AuraHeroBannerControlView: UIViewRepresentable {
-    let accessibilityId: String
-    let accessibilityLabel: String
-    let accessibilityHint: String
+private struct AuraHeroCarouselControlView: UIViewRepresentable {
+    let slideTitles: [String]
+    let activeIndex: Int
+    let slideSize: CGSize
     let allowsFocus: Bool
-    let canStepLeft: Bool
-    let canStepRight: Bool
-    let onSelect: () -> Void
-    let onStepSlide: (Int) -> Void
+    let onSelectSlide: (Int) -> Void
+    let onSlideFocused: (Int) -> Void
+    let onHeroBlurred: () -> Void
     let onPlayPause: () -> Void
-    let onFocusChanged: (Bool) -> Void
     let onContextMenuActions: () -> [AuraCardMenuAction]
 
     @MainActor
-    final class HeroButtonControl: UIButton {
+    final class HeroSlideButton: UIButton {
         var allowsFocus: Bool = true
-        var canStepLeft: Bool = false
-        var canStepRight: Bool = false
         var onSelect: (() -> Void)?
-        var onStepSlide: ((Int) -> Void)?
-        var onPlayPause: (() -> Void)?
         var onFocusChanged: ((Bool) -> Void)?
+        var onPlayPause: (() -> Void)?
         var onContextMenuActions: (() -> [AuraCardMenuAction])?
-        private var consumedPressTypes: Set<UIPress.PressType> = []
-        private var lastStepTimestamp: CFAbsoluteTime = 0
-        private var lastLeftStepTimestamp: CFAbsoluteTime = 0
-
-        private func triggerStepIfNotDebounced(_ delta: Int) {
-            let now = CFAbsoluteTimeGetCurrent()
-            guard (now - lastStepTimestamp) >= 0.08 else { return }
-            lastStepTimestamp = now
-            if delta < 0 {
-                lastLeftStepTimestamp = now
-            }
-            onStepSlide?(delta)
-        }
 
         override var canBecomeFocused: Bool { allowsFocus }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
             backgroundColor = .clear
-            isAccessibilityElement = true
             accessibilityTraits = .button
-            addTarget(self, action: #selector(handlePrimaryAction), for: .primaryActionTriggered)
+            addTarget(self, action: #selector(handleSelect), for: .primaryActionTriggered)
             addInteraction(UIContextMenuInteraction(delegate: self))
         }
 
@@ -789,7 +774,7 @@ private struct AuraHeroBannerControlView: UIViewRepresentable {
             fatalError("init(coder:) has not been implemented")
         }
 
-        @objc private func handlePrimaryAction() {
+        @objc private func handleSelect() {
             onSelect?()
         }
 
@@ -801,66 +786,12 @@ private struct AuraHeroBannerControlView: UIViewRepresentable {
             onFocusChanged?(isFocused)
         }
 
-        override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-            if context.previouslyFocusedView === self {
-                let now = CFAbsoluteTimeGetCurrent()
-                switch context.focusHeading {
-                case .left where canStepLeft || (now - lastLeftStepTimestamp) < 0.35:
-                    if canStepLeft {
-                        triggerStepIfNotDebounced(-1)
-                    }
-                    return false
-                case .right where canStepRight:
-                    triggerStepIfNotDebounced(1)
-                    return false
-                default:
-                    break
-                }
-            }
-            return super.shouldUpdateFocus(in: context)
-        }
-
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-            var remaining = presses
-            for press in presses {
-                switch press.type {
-                case .rightArrow where canStepRight:
-                    consumedPressTypes.insert(.rightArrow)
-                    remaining.remove(press)
-                    triggerStepIfNotDebounced(1)
-                case .playPause:
-                    consumedPressTypes.insert(.playPause)
-                    remaining.remove(press)
-                    onPlayPause?()
-                default:
-                    break
-                }
+            if presses.contains(where: { $0.type == .playPause }) {
+                onPlayPause?()
+                return
             }
-            if !remaining.isEmpty {
-                super.pressesBegan(remaining, with: event)
-            }
-        }
-
-        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-            var remaining = presses
-            for press in presses where consumedPressTypes.contains(press.type) {
-                consumedPressTypes.remove(press.type)
-                remaining.remove(press)
-            }
-            if !remaining.isEmpty {
-                super.pressesEnded(remaining, with: event)
-            }
-        }
-
-        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-            var remaining = presses
-            for press in presses where consumedPressTypes.contains(press.type) {
-                consumedPressTypes.remove(press.type)
-                remaining.remove(press)
-            }
-            if !remaining.isEmpty {
-                super.pressesCancelled(remaining, with: event)
-            }
+            super.pressesBegan(presses, with: event)
         }
 
         override func contextMenuInteraction(
@@ -883,26 +814,176 @@ private struct AuraHeroBannerControlView: UIViewRepresentable {
         }
     }
 
-    func makeUIView(context: Context) -> HeroButtonControl {
-        HeroButtonControl(frame: .zero)
+    @MainActor
+    final class HeroSlideCell: UICollectionViewCell {
+        static let reuseId = "AuraHeroSlideCell"
+        let slideButton = HeroSlideButton(frame: .zero)
+
+        override var preferredFocusEnvironments: [UIFocusEnvironment] {
+            slideButton.allowsFocus ? [slideButton] : []
+        }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            contentView.backgroundColor = .clear
+            isAccessibilityElement = false
+            slideButton.translatesAutoresizingMaskIntoConstraints = false
+            contentView.addSubview(slideButton)
+            NSLayoutConstraint.activate([
+                slideButton.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+                slideButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+                slideButton.topAnchor.constraint(equalTo: contentView.topAnchor),
+                slideButton.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
+            ])
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
     }
 
-    func updateUIView(_ uiView: HeroButtonControl, context: Context) {
-        let wasAllowed = uiView.allowsFocus
-        uiView.allowsFocus = allowsFocus
-        uiView.canStepLeft = canStepLeft
-        uiView.canStepRight = canStepRight
-        uiView.accessibilityIdentifier = accessibilityId
-        uiView.accessibilityLabel = accessibilityLabel
-        uiView.accessibilityHint = accessibilityHint
-        uiView.onSelect = onSelect
-        uiView.onStepSlide = onStepSlide
-        uiView.onPlayPause = onPlayPause
-        uiView.onFocusChanged = onFocusChanged
-        uiView.onContextMenuActions = onContextMenuActions
-        if wasAllowed && !allowsFocus && uiView.isFocused {
-            uiView.setNeedsFocusUpdate()
-            uiView.updateFocusIfNeeded()
+    @MainActor
+    final class Coordinator: NSObject, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+        var slideTitles: [String] = []
+        var activeIndex: Int = 0
+        var slideSize: CGSize = CGSize(width: 1920, height: 1080)
+        var allowsFocus: Bool = true
+        var onSelectSlide: (Int) -> Void = { _ in }
+        var onSlideFocused: (Int) -> Void = { _ in }
+        var onHeroBlurred: () -> Void = {}
+        var onPlayPause: () -> Void = {}
+        var onContextMenuActions: () -> [AuraCardMenuAction] = { [] }
+        var focusedSlideIndex: Int? = nil
+
+        func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+            max(slideTitles.count, 1)
+        }
+
+        func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: HeroSlideCell.reuseId,
+                for: indexPath
+            ) as? HeroSlideCell else {
+                return UICollectionViewCell()
+            }
+            configure(cell: cell, at: indexPath.item, in: collectionView)
+            return cell
+        }
+
+        func configure(cell: HeroSlideCell, at index: Int, in collectionView: UICollectionView) {
+            let title = slideTitles.indices.contains(index) ? slideTitles[index] : "Featured"
+            let isActive = (index == activeIndex)
+            let btn = cell.slideButton
+            btn.allowsFocus = allowsFocus
+            btn.isAccessibilityElement = isActive
+            btn.accessibilityIdentifier = isActive ? "home-ambient-hero" : "home-ambient-hero-slide-\(index)"
+            btn.accessibilityLabel = title
+            btn.accessibilityHint = "Opens featured title details"
+            btn.onSelect = { [weak self] in
+                self?.onSelectSlide(index)
+            }
+            btn.onPlayPause = { [weak self] in
+                self?.onPlayPause()
+            }
+            btn.onContextMenuActions = { [weak self] in
+                self?.onContextMenuActions() ?? []
+            }
+            btn.onFocusChanged = { [weak self, weak collectionView] focused in
+                guard let self else { return }
+                if focused {
+                    self.focusedSlideIndex = index
+                    self.activeIndex = index
+                    if let cv = collectionView {
+                        for visible in cv.visibleCells {
+                            if let slideCell = visible as? HeroSlideCell, let ip = cv.indexPath(for: slideCell) {
+                                let cellActive = (ip.item == index)
+                                slideCell.slideButton.isAccessibilityElement = cellActive
+                                slideCell.slideButton.accessibilityIdentifier = cellActive
+                                    ? "home-ambient-hero"
+                                    : "home-ambient-hero-slide-\(ip.item)"
+                            }
+                        }
+                    }
+                    self.onSlideFocused(index)
+                } else if self.focusedSlideIndex == index {
+                    self.focusedSlideIndex = nil
+                    DispatchQueue.main.async { [weak self] in
+                        if self?.focusedSlideIndex == nil {
+                            self?.onHeroBlurred()
+                        }
+                    }
+                }
+            }
+        }
+
+        func collectionView(_ collectionView: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
+            false
+        }
+
+        func collectionView(
+            _ collectionView: UICollectionView,
+            layout collectionViewLayout: UICollectionViewLayout,
+            sizeForItemAt indexPath: IndexPath
+        ) -> CGSize {
+            slideSize
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> UICollectionView {
+        let layout = UICollectionViewFlowLayout()
+        layout.scrollDirection = .horizontal
+        layout.minimumLineSpacing = 0
+        layout.minimumInteritemSpacing = 0
+        layout.itemSize = slideSize
+        let cv = UICollectionView(frame: CGRect(origin: .zero, size: slideSize), collectionViewLayout: layout)
+        cv.backgroundColor = .clear
+        cv.showsHorizontalScrollIndicator = false
+        cv.showsVerticalScrollIndicator = false
+        cv.contentInsetAdjustmentBehavior = .never
+        cv.remembersLastFocusedIndexPath = true
+        cv.register(HeroSlideCell.self, forCellWithReuseIdentifier: HeroSlideCell.reuseId)
+        cv.dataSource = context.coordinator
+        cv.delegate = context.coordinator
+        return cv
+    }
+
+    func updateUIView(_ collectionView: UICollectionView, context: Context) {
+        let coord = context.coordinator
+        let countChanged = coord.slideTitles.count != slideTitles.count
+        let sizeChanged = coord.slideSize != slideSize
+        let indexChanged = coord.activeIndex != activeIndex
+        coord.slideTitles = slideTitles
+        coord.activeIndex = activeIndex
+        coord.slideSize = slideSize
+        coord.allowsFocus = allowsFocus
+        coord.onSelectSlide = onSelectSlide
+        coord.onSlideFocused = onSlideFocused
+        coord.onHeroBlurred = onHeroBlurred
+        coord.onPlayPause = onPlayPause
+        coord.onContextMenuActions = onContextMenuActions
+
+        if sizeChanged, let flow = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
+            flow.itemSize = slideSize
+            flow.invalidateLayout()
+        }
+        if countChanged {
+            collectionView.reloadData()
+        } else {
+            for visible in collectionView.visibleCells {
+                if let slideCell = visible as? HeroSlideCell, let ip = collectionView.indexPath(for: slideCell) {
+                    coord.configure(cell: slideCell, at: ip.item, in: collectionView)
+                }
+            }
+        }
+        if indexChanged && activeIndex < max(slideTitles.count, 1) && coord.focusedSlideIndex != activeIndex {
+            let ip = IndexPath(item: activeIndex, section: 0)
+            collectionView.scrollToItem(at: ip, at: .centeredHorizontally, animated: false)
         }
     }
 }
