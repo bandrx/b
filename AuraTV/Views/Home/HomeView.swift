@@ -768,7 +768,7 @@ struct HomeView: View {
     private func scheduleHeroFocusFailsafe() {
         heroFocusFailsafeTask?.cancel()
         heroFocusFailsafeTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(750))
+            try? await Task.sleep(for: .milliseconds(2800))
             guard !Task.isCancelled else { return }
             if suppressHeroFocus {
                 suppressHeroFocus = false
@@ -782,12 +782,24 @@ struct HomeView: View {
         suppressHeroFocus = true
         scheduleHeroFocusFailsafe()
         pendingShelfRestoreTask = Task { @MainActor in
-            // 1. Scroll the target shelf into view while Hero UICollectionView is disabled, then bump
-            //    homeFocusRequestTick so the target card synchronously positions the UIScrollView & focuses.
-            scrollProxy.scrollTo(scrollId, anchor: .center)
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            homeFocusRequestTick &+= 1
+            // Use non-animated SwiftUI ScrollViewReader transactions so SwiftUI owns the scroll offset
+            // and brings the target row cleanly inside 0...1080 before requesting focus. Retry briefly if
+            // the row wasn't laid out yet on frame 0; cancelled immediately once onCardFocused fires.
+            let retryDelaysMs: [Int] = [0, 120, 180]
+            for delayMs in retryDelaysMs {
+                if delayMs > 0 {
+                    try? await Task.sleep(for: .milliseconds(delayMs))
+                }
+                guard !Task.isCancelled, suppressHeroFocus else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    scrollProxy.scrollTo(scrollId, anchor: .center)
+                }
+                await Task.yield()
+                guard !Task.isCancelled, suppressHeroFocus else { return }
+                homeFocusRequestTick &+= 1
+            }
         }
     }
 

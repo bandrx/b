@@ -1425,12 +1425,25 @@ final class AuraParallaxCardControl: UIButton {
         }
     }
 
+    var allowsDirectFocus: Bool = true
+
+    override var canBecomeFocused: Bool {
+        allowsDirectFocus && isEnabled && !isHidden && alpha > 0.01
+    }
+
     override func didUpdateFocus(
         in context: UIFocusUpdateContext,
         with coordinator: UIFocusAnimationCoordinator
     ) {
         super.didUpdateFocus(in: context, with: coordinator)
-        let focusedNow = isFocused
+        guard allowsDirectFocus else { return }
+        applyFocusVisualState(focused: isFocused, coordinator: coordinator)
+    }
+
+    func applyFocusVisualState(
+        focused focusedNow: Bool,
+        coordinator: UIFocusAnimationCoordinator
+    ) {
         onFocusChanged?(focusedNow)
 
         let showPlay = focusedNow && currentOverlaySpec.showPlayIconOnFocus && !currentOverlaySpec.spoilerBlurActive
@@ -1861,9 +1874,36 @@ struct AuraFocusableParallaxCardView: UIViewRepresentable {
 final class AuraCompositionalCardCell: UICollectionViewCell {
     static let reuseIdentifier = "AuraCompositionalCardCell"
     let hostView = AuraParallaxCaptionHostView()
+    var cellOwnsFocus: Bool = false {
+        didSet {
+            hostView.cardControl.allowsDirectFocus = !cellOwnsFocus
+            hostView.cardControl.isAccessibilityElement = !cellOwnsFocus
+            isAccessibilityElement = cellOwnsFocus
+            accessibilityTraits = cellOwnsFocus ? .button : []
+        }
+    }
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
-        [hostView.cardControl]
+        cellOwnsFocus ? [self] : [hostView.cardControl]
+    }
+
+    func applyCellFocusAccessibility(for item: AuraParallaxCardItem) {
+        accessibilityIdentifier = item.accessibilityId
+        accessibilityLabel = item.accessibilityLabel
+        accessibilityValue = item.accessibilityValue
+        accessibilityHint = item.accessibilityHint
+        accessibilityTraits = .button
+        isAccessibilityElement = true
+    }
+
+    override func didUpdateFocus(
+        in context: UIFocusUpdateContext,
+        with coordinator: UIFocusAnimationCoordinator
+    ) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        if cellOwnsFocus {
+            hostView.cardControl.applyFocusVisualState(focused: isFocused, coordinator: coordinator)
+        }
     }
 
     override init(frame: CGRect) {
@@ -1906,6 +1946,11 @@ private enum AuraUIKitFocusScrollHelper {
                scrollView.contentSize.height > scrollView.bounds.height + 10 {
                 let targetRect = scrollView.convert(view.bounds, from: view)
                 let visibleHeight = scrollView.bounds.height
+                let visibleMinY = scrollView.contentOffset.y
+                let visibleMaxY = visibleMinY + visibleHeight
+                if targetRect.minY >= visibleMinY && targetRect.maxY <= visibleMaxY {
+                    return true
+                }
                 let maxOffsetY = max(0, scrollView.contentSize.height - visibleHeight)
                 let desiredY = min(maxOffsetY, max(0, targetRect.midY - (visibleHeight * 0.55)))
                 scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: desiredY), animated: false)
@@ -1951,9 +1996,11 @@ final class AuraFocusCollectionView: UICollectionView {
         if !hasHadFocus,
            let firstVisible = visibleCells
             .compactMap({ $0 as? AuraCompositionalCardCell })
-            .min(by: { $0.frame.minX < $1.frame.minX }),
-           firstVisible.hostView.cardControl.canBecomeFocused {
-            return [firstVisible.hostView.cardControl]
+            .min(by: { $0.frame.minX < $1.frame.minX }) {
+            let focusTarget: UIView = firstVisible.cellOwnsFocus ? firstVisible : firstVisible.hostView.cardControl
+            if focusTarget.canBecomeFocused {
+                return [focusTarget]
+            }
         }
         return super.preferredFocusEnvironments
     }
@@ -2011,6 +2058,7 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
         var requestedFocusIndexPath: IndexPath?
         var lastFocusTick: Int = -1
         var lastSnapshotIds: [String] = []
+        var isShelfEnabled: Bool = true
 
         func makeDataSource(for collectionView: UICollectionView) -> UICollectionViewDiffableDataSource<Int, String> {
             let ds = UICollectionViewDiffableDataSource<Int, String>(collectionView: collectionView) { [weak self] cv, indexPath, itemId in
@@ -2030,6 +2078,7 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
         }
 
         func configure(cell: AuraCompositionalCardCell, with item: AuraParallaxCardItem) {
+            cell.cellOwnsFocus = true
             cell.hostView.configure(
                 item: item,
                 cardSize: cardSize,
@@ -2046,16 +2095,42 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
                         self.onBlurItem?(item)
                     }
                 },
-                onContextMenuActions: onContextMenu.map { provider in
-                    { provider(item) }
-                }
+                onContextMenuActions: nil
             )
+            cell.applyCellFocusAccessibility(for: item)
         }
 
         func collectionView(_ collectionView: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
-            // Forward focus directly to `cell.hostView.cardControl` (UIButton) so XCUITest sees `.button`
-            // and UIKit still tracks the cell's IndexPath for `remembersLastFocusedIndexPath`.
-            false
+            isShelfEnabled
+        }
+
+        func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+            guard isShelfEnabled, indexPath.item < items.count else { return }
+            onSelect(items[indexPath.item])
+        }
+
+        func collectionView(
+            _ collectionView: UICollectionView,
+            contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
+            point: CGPoint
+        ) -> UIContextMenuConfiguration? {
+            guard isShelfEnabled,
+                  let indexPath = indexPaths.first,
+                  indexPath.item < items.count,
+                  let actions = onContextMenu?(items[indexPath.item]),
+                  !actions.isEmpty else { return nil }
+            return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+                let uiActions = actions.map { action in
+                    UIAction(
+                        title: action.title,
+                        image: UIImage(systemName: action.systemImage),
+                        attributes: action.isDestructive ? .destructive : []
+                    ) { _ in
+                        action.handler()
+                    }
+                }
+                return UIMenu(title: "", children: uiActions)
+            }
         }
 
         func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? {
@@ -2144,6 +2219,7 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
         coord.onBlurItem = onBlurItem
         coord.onContextMenu = onContextMenu
         let shelfEnabled = context.environment.isEnabled
+        coord.isShelfEnabled = shelfEnabled
         collectionView.isUserInteractionEnabled = shelfEnabled
         for visibleCell in collectionView.visibleCells {
             if let cardCell = visibleCell as? AuraCompositionalCardCell {
@@ -2191,11 +2267,11 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
             collectionView.scrollToItem(at: ip, at: .centeredHorizontally, animated: false)
             collectionView.layoutIfNeeded()
             if let cell = collectionView.cellForItem(at: ip) as? AuraCompositionalCardCell {
-                collectionView.explicitPreferredFocusView = cell.hostView.cardControl
+                collectionView.explicitPreferredFocusView = cell
             }
             DispatchQueue.main.async {
                 if let cell = collectionView.cellForItem(at: ip) as? AuraCompositionalCardCell {
-                    collectionView.explicitPreferredFocusView = cell.hostView.cardControl
+                    collectionView.explicitPreferredFocusView = cell
                 }
                 AuraUIKitFocusScrollHelper.scrollAndFocus(collectionView)
             }
