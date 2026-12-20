@@ -311,8 +311,14 @@ struct HomeView: View {
                                 focusRequestTick: homeFocusRequestTick,
                                 isIsolatingFocusForRestore: suppressHeroFocus && (requestedHomeCardId?.hasPrefix("cw_") ?? false),
                                 onCardFocused: { cardId in
+                                    let wasAlreadyCW = activeHomeCardId?.hasPrefix("cw_") ?? false
                                     activeHomeCardId = cardId
                                     releaseHeroFocusSuppression()
+                                    if !wasAlreadyCW {
+                                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) {
+                                            scrollProxy.scrollTo("home_row_cw", anchor: UnitPoint(x: 0.5, y: 0.16))
+                                        }
+                                    }
                                 },
                                 onPlayItem: { historyItem, forcePicker in
                                     let artworkKey = CustomArtwork.makeKey(tmdbId: historyItem.tmdbId, mediaType: historyItem.mediaType)

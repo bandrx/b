@@ -183,7 +183,7 @@ enum AuraDesignMetrics {
     /// Text-to-text spacing between bare `.plain` capsule season tabs accounting for tvOS 27.2's
     /// outward `.plain` focus capsule projection so adjacent focus frames never overlap.
     static let detailSeasonTextSpacing: CGFloat = 62
-    static let detailCastAvatarSize: CGFloat = 172
+    static let detailCastAvatarSize: CGFloat = 150
 
     /// Featured 16:9 Continue Watching card geometry aligned with Home shelves.
     static let continueWatchingCardSize = CGSize(width: 336, height: 189)
@@ -2549,14 +2549,53 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
         var onFocusChanged: ((Bool) -> Void)?
         nonisolated(unsafe) private var imageLoadTask: Task<Void, Never>?
         private var currentKey: String = ""
+        private let footerStackView = UIStackView()
+        private let nameLabel = UILabel()
+        private let characterLabel = UILabel()
 
         override var canBecomeFocused: Bool { allowsFocus }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
+            overrideUserInterfaceStyle = .dark
+            clipsToBounds = false
             addTarget(self, action: #selector(handleSelect), for: .primaryActionTriggered)
             isAccessibilityElement = true
             accessibilityTraits = .button
+
+            footerStackView.translatesAutoresizingMaskIntoConstraints = false
+            footerStackView.axis = .vertical
+            footerStackView.alignment = .center
+            footerStackView.spacing = 2
+            footerStackView.isUserInteractionEnabled = false
+            addSubview(footerStackView)
+
+            nameLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
+                for: UIFont.systemFont(ofSize: 20, weight: .semibold)
+            )
+            nameLabel.adjustsFontForContentSizeCategory = true
+            nameLabel.textColor = UIColor.white.withAlphaComponent(0.92)
+            nameLabel.textAlignment = .center
+            nameLabel.numberOfLines = 1
+            nameLabel.lineBreakMode = .byTruncatingTail
+
+            characterLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
+                for: UIFont.systemFont(ofSize: 18, weight: .regular)
+            )
+            characterLabel.adjustsFontForContentSizeCategory = true
+            characterLabel.textColor = UIColor.white.withAlphaComponent(0.68)
+            characterLabel.textAlignment = .center
+            characterLabel.numberOfLines = 1
+            characterLabel.lineBreakMode = .byTruncatingTail
+
+            footerStackView.addArrangedSubview(nameLabel)
+            footerStackView.addArrangedSubview(characterLabel)
+
+            NSLayoutConstraint.activate([
+                footerStackView.topAnchor.constraint(equalTo: contentView.focusedFrameGuide.bottomAnchor, constant: 16),
+                footerStackView.centerXAnchor.constraint(equalTo: centerXAnchor),
+                footerStackView.widthAnchor.constraint(equalToConstant: 210)
+            ])
         }
 
         @available(*, unavailable)
@@ -2577,6 +2616,13 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
             with coordinator: UIFocusAnimationCoordinator
         ) {
             super.didUpdateFocus(in: context, with: coordinator)
+            coordinator.addCoordinatedAnimations {
+                self.nameLabel.textColor = self.isFocused ? .white : UIColor.white.withAlphaComponent(0.92)
+                self.characterLabel.textColor = self.isFocused
+                    ? UIColor.white.withAlphaComponent(0.84)
+                    : UIColor.white.withAlphaComponent(0.68)
+                self.layoutIfNeeded()
+            }
             onFocusChanged?(isFocused)
         }
 
@@ -2589,17 +2635,17 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
             displayScale: CGFloat
         ) {
             contentSize = CGSize(width: imageSize, height: imageSize)
-            title = name
-            subtitle = (character?.isEmpty == false) ? character : nil
+            title = nil
+            subtitle = nil
+            personNameComponents = nil
 
-            var nameComponents = PersonNameComponents()
-            let parts = name.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
-            if let first = parts.first { nameComponents.givenName = String(first) }
-            if parts.count > 1 { nameComponents.familyName = String(parts[1]) }
-            personNameComponents = nameComponents
+            nameLabel.text = name
+            let cleanCharacter = character?.trimmingCharacters(in: .whitespacesAndNewlines)
+            characterLabel.text = cleanCharacter
+            characterLabel.isHidden = (cleanCharacter?.isEmpty ?? true)
 
             accessibilityIdentifier = "card-cast-\(personId)"
-            accessibilityLabel = (character?.isEmpty == false) ? "\(name) as \(character!)" : name
+            accessibilityLabel = (cleanCharacter?.isEmpty == false) ? "\(name) as \(cleanCharacter!)" : name
 
             let urls = AuraArtworkURLBuilder.candidateURLs(paths: [profilePath], role: .castAvatar)
             let newKey = "\(personId)|\(profilePath ?? "none")|\(Int(imageSize))"
@@ -2621,7 +2667,7 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
                 displayScale: displayScale
             )
             if let warm = AuraImageCache.shared.cachedUIImage(for: req, markPresentationAccess: true) {
-                image = warm
+                image = Self.makeCircularPortrait(from: warm, size: imageSize, scale: displayScale)
                 return
             }
 
@@ -2640,11 +2686,37 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
                     },
                     onProvisional: { [weak self] _, _, provisionalImage in
                         guard !Task.isCancelled, let self, self.currentKey == expectedKey else { return }
-                        self.image = provisionalImage
+                        self.image = Self.makeCircularPortrait(from: provisionalImage, size: imageSize, scale: displayScale)
                     }
                 )
                 guard !Task.isCancelled, let self, self.currentKey == expectedKey, let resolved else { return }
-                self.image = resolved.image
+                let circular = await Task.detached(priority: .userInitiated) {
+                    Self.makeCircularPortrait(from: resolved.image, size: imageSize, scale: displayScale)
+                }.value
+                guard !Task.isCancelled, self.currentKey == expectedKey else { return }
+                self.image = circular
+            }
+        }
+
+        private nonisolated static func makeCircularPortrait(from source: UIImage, size: CGFloat, scale: CGFloat) -> UIImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = max(scale, 1.0)
+            format.opaque = false
+            let rect = CGRect(origin: .zero, size: CGSize(width: size, height: size))
+            return UIGraphicsImageRenderer(bounds: rect, format: format).image { ctx in
+                UIBezierPath(ovalIn: rect).addClip()
+                let srcSize = source.size
+                guard srcSize.width > 0, srcSize.height > 0 else {
+                    source.draw(in: rect)
+                    return
+                }
+                let scaleFactor = max(size / srcSize.width, size / srcSize.height)
+                let drawW = srcSize.width * scaleFactor
+                let drawH = srcSize.height * scaleFactor
+                let drawX = (size - drawW) * 0.5
+                // Top-weighted crop so faces/heads stay centered cleanly in the circle
+                let drawY = min(0, (size - drawH) * 0.22)
+                source.draw(in: CGRect(x: drawX, y: drawY, width: drawW, height: drawH))
             }
         }
 
@@ -2714,7 +2786,7 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: MonogramHostControl, context: Context) -> CGSize? {
-        CGSize(width: max(imageSize + 24, 196), height: min(imageSize + 72, 248))
+        CGSize(width: max(imageSize + 60, 210), height: imageSize + 88)
     }
 }
 
