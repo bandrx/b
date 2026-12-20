@@ -2465,9 +2465,9 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
                         let r = AuraArtworkRequest.make(url: url, role: .castAvatar, logicalSize: targetSize, displayScale: displayScale)
                         return await AuraImageCache.shared.loadUIImage(for: r, isPrefetch: false)
                     },
-                    onProvisional: { [weak self] provisional in
+                    onProvisional: { [weak self] _, _, provisionalImage in
                         guard !Task.isCancelled, let self, self.currentKey == expectedKey else { return }
-                        self.image = provisional.image
+                        self.image = provisionalImage
                     }
                 )
                 guard !Task.isCancelled, let self, self.currentKey == expectedKey, let resolved else { return }
