@@ -26,7 +26,7 @@ struct PhoneQRSetupView: View {
 
     var body: some View {
         ZStack {
-            Color.auraBackground.ignoresSafeArea()
+            AuraColorSystem.charcoalCanvas.ignoresSafeArea()
 
             HStack(spacing: 56) {
                 // LEFT: QR Code Card + URL + On-TV Pairing Code
@@ -61,7 +61,7 @@ struct PhoneQRSetupView: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 24)
                                 .padding(.vertical, 10)
-                                .background(Color.white.opacity(0.10), in: Capsule())
+                                .auraNativeMaterialContainerSurface(cornerRadius: 28)
                         }
                     }
 
@@ -71,7 +71,7 @@ struct PhoneQRSetupView: View {
                             .foregroundStyle(.white.opacity(0.88))
                             .padding(.horizontal, 18)
                             .padding(.vertical, 8)
-                            .background(Color.white.opacity(0.06), in: Capsule())
+                            .auraNativeMaterialContainerSurface(cornerRadius: 24)
 
                         HStack(spacing: 8) {
                             Circle()
@@ -143,11 +143,7 @@ struct PhoneQRSetupView: View {
                             }
                         }
                         .padding(22)
-                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 18)
-                                .stroke(Color.white.opacity(0.16), lineWidth: 1)
-                        )
+                        .auraNativeMaterialContainerSurface(cornerRadius: 18)
                     } else {
                         VStack(alignment: .leading, spacing: 12) {
                             statusRow(
@@ -254,11 +250,7 @@ struct PhoneQRSetupView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.white.opacity(0.08), lineWidth: 1)
-        )
+        .auraNativeMaterialContainerSurface(cornerRadius: 14)
     }
 
     private func generateQRCode(from text: String) -> CGImage? {

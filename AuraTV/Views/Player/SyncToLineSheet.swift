@@ -94,12 +94,11 @@ struct SyncToLineSheet: View {
             }
             .padding(26)
             .frame(width: 600)
-            .auraNativeGlassContainerSurface(cornerRadius: 22)
+            .auraNativeMaterialContainerSurface(cornerRadius: 22)
             .padding(.trailing, 70)
             .padding(.bottom, 64)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .focusSection()
         .onAppear {
             prepareSnapshotIfNeeded()
         }

@@ -6009,4 +6009,52 @@ final class Phase3RatingsAndScrubberTests: XCTestCase {
         XCTAssertNil(vm.timeline.scrubChapterTitle)
         XCTAssertNil(vm.timeline.scrubPreviewImage)
     }
+
+    @MainActor
+    func testOverhaulTopShelfAutoPlayDeepLinkParsing() {
+        let playSeriesURL = URL(string: "auratv://detail?type=series&id=1396&autoPlay=1")!
+        let parsedPlaySeries = ContentView.parseDeepLink(playSeriesURL)
+        XCTAssertEqual(parsedPlaySeries?.mediaType, "series")
+        XCTAssertEqual(parsedPlaySeries?.tmdbId, 1396)
+        XCTAssertEqual(parsedPlaySeries?.autoPlay, true)
+
+        let displayMovieURL = URL(string: "auratv://detail?type=movie&id=335984")!
+        let parsedDisplayMovie = ContentView.parseDeepLink(displayMovieURL)
+        XCTAssertEqual(parsedDisplayMovie?.mediaType, "movie")
+        XCTAssertEqual(parsedDisplayMovie?.tmdbId, 335984)
+        XCTAssertEqual(parsedDisplayMovie?.autoPlay, false)
+
+        let legacyPlayURL = URL(string: "auratv://movie/37724?autoPlay=true")!
+        let parsedLegacy = ContentView.parseDeepLink(legacyPlayURL)
+        XCTAssertEqual(parsedLegacy?.mediaType, "movie")
+        XCTAssertEqual(parsedLegacy?.tmdbId, 37724)
+        XCTAssertEqual(parsedLegacy?.autoPlay, true)
+    }
+
+    @MainActor
+    func testOverhaulMetadataAttributedStringAndSeekThumbnailErrorClassification() {
+        let rendered = AuraMetadataAttributedStringBuilder.make(text: "2017 · ★ 4.2/5 · Sci-Fi")
+        XCTAssertFalse(rendered.string.contains("★"), "Star glyph should be replaced by SF Symbol NSTextAttachment")
+        XCTAssertTrue(rendered.string.contains("4.2/5"))
+
+        let unsupportedFormat = NSError(
+            domain: AVFoundationErrorDomain,
+            code: AVError.fileFormatNotRecognized.rawValue
+        )
+        let transientTimeout = NSError(
+            domain: NSURLErrorDomain,
+            code: NSURLErrorTimedOut
+        )
+        XCTAssertTrue(SeekThumbnailService.isDefinitiveUnsupportedFormatError(unsupportedFormat))
+        XCTAssertFalse(SeekThumbnailService.isDefinitiveUnsupportedFormatError(transientTimeout))
+    }
+
+    func testOverhaulMDBListPrefetchSafetyWithoutAPIKey() async {
+        let originalKey = MDBListService.shared.apiKey
+        defer { MDBListService.shared.apiKey = originalKey }
+        MDBListService.shared.apiKey = ""
+        await MDBListService.shared.prefetchMovieRatings(tmdbIds: [335984, 37724, 335984], limit: 2)
+        // Must cleanly no-op without throwing or writing invalid records
+        XCTAssertNil(MDBListService.shared.cachedRecord(mediaType: "movie", tmdbId: 999_999_991))
+    }
 }

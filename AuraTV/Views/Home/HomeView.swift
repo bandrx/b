@@ -44,7 +44,10 @@ struct HomeView: View {
 
     @State private var artworkDate = Date()
     @State private var navMemory = AuraNavigationMemory.shared
+    @State private var ratingsNotifier = MDBListRatingCacheNotifier.shared
     @State private var layoutStore = HomeCatalogLayoutStore.shared
+    @State private var selectedHomeMovie: TMDBMovie?
+    @State private var selectedHomeSeries: TMDBSeries?
     @FocusState private var focusedHomeItem: String?
     @Namespace private var homeFocusNamespace
     @State private var didApplyInitialDebugFocus = false
@@ -257,17 +260,6 @@ struct HomeView: View {
                                         }
                                     )
                                     .id("home_top_anchor")
-
-                                    // Native UIFocusGuide at the bottom seam of the 1080pt full-bleed hero
-                                    // deterministically routes Down focus directly to the first shelf row with zero extra gap.
-                                    AuraFocusGuideBridge(isEnabled: focusedHomeItem == "home_hero") {
-                                        moveFocusDownFromHero(
-                                            scrollProxy: scrollProxy,
-                                            visibleRows: visibleLayoutRows,
-                                            catalogsByConfigID: catalogsByConfigID
-                                        )
-                                    }
-                                    .frame(maxWidth: .infinity, maxHeight: 2)
                                 }
                             } else {
                                 Color.clear
@@ -1143,412 +1135,274 @@ struct HomeView: View {
 
     @ViewBuilder
     private func tvShowsShelf(title: String) -> some View {
-        let firstSeriesId = viewModel.trendingSeries.first?.id
-        MediaRowView(title: title) {
-            ForEach(Array(viewModel.trendingSeries.enumerated()), id: \.element.id) { idx, series in
-                HomeLandscapeSeriesCard(
-                    series: series,
-                    overrideBackdropPath: customSeriesBackdrops[series.id],
-                    overrideLogoPath: customSeriesLogos[series.id] ?? viewModel.rowLogos["series_\(series.id)"],
-                    isWatched: viewModel.watchedSeriesIds.contains(series.id),
-                    showWatchedBadge: showWatchedIndicators,
-                    includeLogo: includeLogos,
-                    autoPlayTrailersOnFocus: autoPlayTrailersOnFocus,
-                    isFirstInRow: series.id == firstSeriesId,
-                    zoomNamespace: resolvedZoomNamespace,
-                    focusedItem: $focusedHomeItem,
-                    onPlayItem: { selectedSeries, forcePicker in
-                        launchPlayback(
-                            HomePlaybackRequest(
-                                tmdbId: selectedSeries.id,
-                                mediaType: "series",
-                                title: selectedSeries.name,
-                                overview: selectedSeries.overview ?? "",
-                                posterPath: selectedSeries.posterPath,
-                                backdropPath: customSeriesBackdrops[selectedSeries.id] ?? selectedSeries.backdropPath,
-                                logoPath: includeLogos ? (customSeriesLogos[selectedSeries.id] ?? viewModel.rowLogos["series_\(selectedSeries.id)"]) : nil,
-                                seasonNumber: nil,
-                                episodeNumber: nil,
-                                episodeTitle: nil,
-                                episodeStillPath: nil,
-                                resumeFrom: 0
-                            ),
-                            forcePicker: forcePicker
-                        )
-                    }
+        let seriesById = Dictionary(
+            viewModel.trendingSeries.map { ("home_series_\($0.id)", $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let cardItems: [AuraParallaxCardItem] = viewModel.trendingSeries.map { series in
+            let cardYear = series.firstAirDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
+            let cardGenre = TMDBGenres.tvGenreNames(for: series.genreIds).first
+            let subtitle = AuraMediaMetadataLineView.accessibleText(
+                year: cardYear,
+                rating: series.voteAverage,
+                genre: cardGenre,
+                fallbackText: "TV Series",
+                placement: .afterYear
+            )
+            let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
+                paths: [customSeriesBackdrops[series.id] ?? series.backdropPath, series.posterPath],
+                role: .shelfCard
+            )
+            return AuraParallaxCardItem(
+                id: "home_series_\(series.id)",
+                accessibilityId: "card-home-series-\(series.id)",
+                accessibilityLabel: "\(series.name), \(subtitle)",
+                accessibilityHint: "Opens series details",
+                candidateURLs: candidateURLs,
+                role: .shelfCard,
+                cropAlignment: .top,
+                placeholderIcon: "tv",
+                title: series.name,
+                subtitle: subtitle,
+                overlaySpec: AuraParallaxCardOverlaySpec(
+                    isWatched: viewModel.watchedSeriesIds.contains(series.id) && showWatchedIndicators
                 )
-                .equatable()
-                .id("home_series_\(series.id)")
-                .onAppear {
-                    AuraImageCache.shared.prefetchWindow(
-                        items: viewModel.trendingSeries,
-                        currentIndex: idx,
-                        lookahead: 6,
-                        role: .shelfCard
-                    ) { candidate in
-                        let path = customSeriesBackdrops[candidate.id] ?? candidate.backdropPath ?? candidate.posterPath
-                        return AuraArtworkURLBuilder.primaryURL(path: path, role: .shelfCard)
-                    }
+            )
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 25, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
+
+            AuraCompositionalShelfView(
+                items: cardItems,
+                cardSize: AuraDesignMetrics.homeShelfCardSize,
+                cornerRadius: AuraDesignMetrics.cardCornerRadius,
+                spacing: AuraDesignMetrics.homeShelfCardSpacing,
+                horizontalInset: AuraDesignMetrics.screenHorizontalInset,
+                topInset: 18,
+                bottomInset: 24,
+                hasExternalCaption: true,
+                preferredFocusItemId: requestedShelfFocusId(in: cardItems),
+                focusRequestTick: navMemory.restoreTick(for: "Home"),
+                onSelect: { cardItem in
+                    selectedHomeSeries = seriesById[cardItem.id]
+                },
+                onFocusItem: { cardItem in
+                    focusedHomeItem = cardItem.id
+                    AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id)
+                },
+                onContextMenu: { cardItem in
+                    guard let selectedSeries = seriesById[cardItem.id] else { return [] }
+                    return [
+                        AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                            launchPlayback(
+                                HomePlaybackRequest(
+                                    tmdbId: selectedSeries.id,
+                                    mediaType: "series",
+                                    title: selectedSeries.name,
+                                    overview: selectedSeries.overview ?? "",
+                                    posterPath: selectedSeries.posterPath,
+                                    backdropPath: customSeriesBackdrops[selectedSeries.id] ?? selectedSeries.backdropPath,
+                                    logoPath: includeLogos ? (customSeriesLogos[selectedSeries.id] ?? viewModel.rowLogos["series_\(selectedSeries.id)"]) : nil,
+                                    seasonNumber: nil,
+                                    episodeNumber: nil,
+                                    episodeTitle: nil,
+                                    episodeStillPath: nil,
+                                    resumeFrom: 0
+                                ),
+                                forcePicker: false
+                            )
+                        },
+                        AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                            launchPlayback(
+                                HomePlaybackRequest(
+                                    tmdbId: selectedSeries.id,
+                                    mediaType: "series",
+                                    title: selectedSeries.name,
+                                    overview: selectedSeries.overview ?? "",
+                                    posterPath: selectedSeries.posterPath,
+                                    backdropPath: customSeriesBackdrops[selectedSeries.id] ?? selectedSeries.backdropPath,
+                                    logoPath: includeLogos ? (customSeriesLogos[selectedSeries.id] ?? viewModel.rowLogos["series_\(selectedSeries.id)"]) : nil,
+                                    seasonNumber: nil,
+                                    episodeNumber: nil,
+                                    episodeTitle: nil,
+                                    episodeStillPath: nil,
+                                    resumeFrom: 0
+                                ),
+                                forcePicker: true
+                            )
+                        },
+                        AuraCardMenuAction(title: "Refresh Library", systemImage: "arrow.clockwise") {
+                            AuraLibraryRefreshCoordinator.shared.requestRefresh()
+                        }
+                    ]
                 }
-            }
+            )
+        }
+        .navigationDestination(item: $selectedHomeSeries) { series in
+            SeriesDetailView(
+                tmdbId: series.id,
+                initialTitle: series.name,
+                initialOverview: series.overview,
+                initialPosterPath: series.posterPath,
+                initialBackdropPath: customSeriesBackdrops[series.id] ?? series.backdropPath,
+                initialLogoPath: includeLogos ? (customSeriesLogos[series.id] ?? viewModel.rowLogos["series_\(series.id)"]) : nil,
+                initialYear: series.firstAirDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
+                initialVoteAverage: series.voteAverage
+            )
         }
     }
 
     @ViewBuilder
     private func moviesShelf(title: String) -> some View {
-        let firstMovieId = viewModel.trendingMovies.first?.id
-        MediaRowView(title: title) {
-            ForEach(Array(viewModel.trendingMovies.enumerated()), id: \.element.id) { idx, movie in
-                HomeLandscapeMovieCard(
-                    movie: movie,
-                    overrideBackdropPath: customMovieBackdrops[movie.id],
-                    overrideLogoPath: customMovieLogos[movie.id] ?? viewModel.rowLogos["movie_\(movie.id)"] ?? viewModel.spotlightLogos[movie.id],
-                    isWatched: viewModel.watchedMovieIds.contains(movie.id),
-                    showWatchedBadge: showWatchedIndicators,
-                    includeLogo: includeLogos,
-                    autoPlayTrailersOnFocus: autoPlayTrailersOnFocus,
-                    isFirstInRow: movie.id == firstMovieId,
-                    zoomNamespace: resolvedZoomNamespace,
-                    focusedItem: $focusedHomeItem,
-                    onPlayItem: { selectedMovie, forcePicker in
-                        launchPlayback(
-                            HomePlaybackRequest(
-                                tmdbId: selectedMovie.id,
-                                mediaType: "movie",
-                                title: selectedMovie.title,
-                                overview: selectedMovie.overview ?? "",
-                                posterPath: selectedMovie.posterPath,
-                                backdropPath: customMovieBackdrops[selectedMovie.id] ?? selectedMovie.backdropPath,
-                                logoPath: includeLogos ? (customMovieLogos[selectedMovie.id] ?? viewModel.rowLogos["movie_\(selectedMovie.id)"] ?? viewModel.spotlightLogos[selectedMovie.id]) : nil,
-                                seasonNumber: nil,
-                                episodeNumber: nil,
-                                episodeTitle: nil,
-                                episodeStillPath: nil,
-                                resumeFrom: 0
-                            ),
-                            forcePicker: forcePicker
-                        )
-                    }
-                )
-                .equatable()
-                .id("home_movie_\(movie.id)")
-                .onAppear {
-                    AuraImageCache.shared.prefetchWindow(
-                        items: viewModel.trendingMovies,
-                        currentIndex: idx,
-                        lookahead: 6,
-                        role: .shelfCard
-                    ) { candidate in
-                        let path = customMovieBackdrops[candidate.id] ?? candidate.backdropPath ?? candidate.posterPath
-                        return AuraArtworkURLBuilder.primaryURL(path: path, role: .shelfCard)
-                    }
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Home 16:9 Landscape Shelf Cards (336x189pt exact 16:9, CornerRadius 14pt)
-
-private struct HomeLandscapeMovieCard: View, Equatable {
-    let movie: TMDBMovie
-    var overrideBackdropPath: String? = nil
-    var overrideLogoPath: String? = nil
-    var isWatched: Bool = false
-    var showWatchedBadge: Bool = true
-    var includeLogo: Bool = true
-    var autoPlayTrailersOnFocus: Bool = false
-    var isFirstInRow: Bool = false
-    var zoomNamespace: Namespace.ID? = nil
-    var focusedItem: FocusState<String?>.Binding
-    var onPlayItem: ((TMDBMovie, Bool) -> Void)? = nil
-
-    @FocusState private var isLocalCardFocused: Bool
-
-    private var focusId: String { "home_movie_\(movie.id)" }
-
-    static func == (lhs: HomeLandscapeMovieCard, rhs: HomeLandscapeMovieCard) -> Bool {
-        lhs.movie == rhs.movie &&
-        lhs.overrideBackdropPath == rhs.overrideBackdropPath &&
-        lhs.overrideLogoPath == rhs.overrideLogoPath &&
-        lhs.isWatched == rhs.isWatched &&
-        lhs.showWatchedBadge == rhs.showWatchedBadge &&
-        lhs.includeLogo == rhs.includeLogo &&
-        lhs.autoPlayTrailersOnFocus == rhs.autoPlayTrailersOnFocus &&
-        lhs.isFirstInRow == rhs.isFirstInRow &&
-        lhs.zoomNamespace == rhs.zoomNamespace
-    }
-
-    private var cardYear: String? {
-        movie.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
-    }
-
-    private var cardGenre: String? {
-        TMDBGenres.movieGenreNames(for: movie.genreIds).first
-    }
-
-    private var subtitleLine: String {
-        AuraMediaMetadataLineView.accessibleText(
-            year: cardYear,
-            rating: movie.voteAverage,
-            genre: cardGenre,
-            fallbackText: "Movie",
-            placement: .afterYear
+        let _ = ratingsNotifier.revision
+        let movieById = Dictionary(
+            viewModel.trendingMovies.map { ("home_movie_\($0.id)", $0) },
+            uniquingKeysWith: { first, _ in first }
         )
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            NavigationLink(
-                destination: MovieDetailView(
-                    tmdbId: movie.id,
-                    initialTitle: movie.title,
-                    initialOverview: movie.overview,
-                    initialPosterPath: movie.posterPath,
-                    initialBackdropPath: overrideBackdropPath ?? movie.backdropPath,
-                    initialLogoPath: includeLogo ? overrideLogoPath : nil,
-                    initialYear: cardYear,
-                    initialVoteAverage: movie.voteAverage
-                )
-            ) {
-                HomeLandscapeCardArtwork(
-                    backdropPath: overrideBackdropPath ?? movie.backdropPath ?? movie.posterPath,
-                    fallbackPath: movie.posterPath,
-                    isWatched: isWatched && showWatchedBadge,
-                    placeholderIcon: "film"
-                )
-            }
-            .auraNativeParallaxCardStyle(cornerRadius: AuraDesignMetrics.cardCornerRadius)
-            .focused(focusedItem, equals: focusId)
-            .focused($isLocalCardFocused)
-            .auraMatchedZoomSource(
-                id: AuraZoomTransitionID.homeShelf(mediaType: "movie", tmdbId: movie.id),
-                in: zoomNamespace
-            )
-            .accessibilityIdentifier("card-home-movie-\(movie.id)")
-            .accessibilityLabel("\(movie.title), \(subtitleLine)")
-            .accessibilityHint("Opens movie details")
-            .onPlayPauseCommand {
-                onPlayItem?(movie, false)
-            }
-            .modifier(MediaPosterContextMenuModifier(
-                tmdbId: movie.id,
-                mediaType: "movie",
-                title: movie.title,
-                posterPath: movie.posterPath,
-                backdropPath: overrideBackdropPath ?? movie.backdropPath,
-                initialWatched: isWatched
-            ) {
-                Button {
-                    AuraLibraryRefreshCoordinator.shared.requestRefresh()
-                } label: {
-                    Label("Refresh Library", systemImage: "arrow.clockwise")
-                }
-            })
-
+        let cardItems: [AuraParallaxCardItem] = viewModel.trendingMovies.map { movie in
+            let cardYear = movie.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
+            let cardGenre = TMDBGenres.movieGenreNames(for: movie.genreIds).first
             let resolvedMovieRating = MDBListService.shared.cachedMovieRating(
                 tmdbId: movie.id,
                 fallbackVoteAverage: movie.voteAverage
             )
-            HomeLandscapeCardCaption(
-                title: movie.title,
+            let subtitle = AuraMediaMetadataLineView.accessibleText(
                 year: cardYear,
                 rating: resolvedMovieRating?.value,
                 ratingScale: resolvedMovieRating?.scale ?? .ten,
                 genre: cardGenre,
-                fallbackSubtitle: "Movie",
-                isFocused: isLocalCardFocused
+                fallbackText: "Movie",
+                placement: .afterYear
             )
-        }
-    }
-}
-
-private struct HomeLandscapeSeriesCard: View, Equatable {
-    let series: TMDBSeries
-    var overrideBackdropPath: String? = nil
-    var overrideLogoPath: String? = nil
-    var isWatched: Bool = false
-    var showWatchedBadge: Bool = true
-    var includeLogo: Bool = true
-    var autoPlayTrailersOnFocus: Bool = false
-    var isFirstInRow: Bool = false
-    var zoomNamespace: Namespace.ID? = nil
-    var focusedItem: FocusState<String?>.Binding
-    var onPlayItem: ((TMDBSeries, Bool) -> Void)? = nil
-
-    @FocusState private var isLocalCardFocused: Bool
-
-    private var focusId: String { "home_series_\(series.id)" }
-
-    static func == (lhs: HomeLandscapeSeriesCard, rhs: HomeLandscapeSeriesCard) -> Bool {
-        lhs.series == rhs.series &&
-        lhs.overrideBackdropPath == rhs.overrideBackdropPath &&
-        lhs.overrideLogoPath == rhs.overrideLogoPath &&
-        lhs.isWatched == rhs.isWatched &&
-        lhs.showWatchedBadge == rhs.showWatchedBadge &&
-        lhs.includeLogo == rhs.includeLogo &&
-        lhs.autoPlayTrailersOnFocus == rhs.autoPlayTrailersOnFocus &&
-        lhs.isFirstInRow == rhs.isFirstInRow &&
-        lhs.zoomNamespace == rhs.zoomNamespace
-    }
-
-    private var cardYear: String? {
-        series.firstAirDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
-    }
-
-    private var cardGenre: String? {
-        TMDBGenres.tvGenreNames(for: series.genreIds).first
-    }
-
-    private var subtitleLine: String {
-        AuraMediaMetadataLineView.accessibleText(
-            year: cardYear,
-            rating: series.voteAverage,
-            genre: cardGenre,
-            fallbackText: "TV Series",
-            placement: .afterYear
-        )
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            NavigationLink(
-                destination: SeriesDetailView(
-                    tmdbId: series.id,
-                    initialTitle: series.name,
-                    initialOverview: series.overview,
-                    initialPosterPath: series.posterPath,
-                    initialBackdropPath: overrideBackdropPath ?? series.backdropPath,
-                    initialLogoPath: includeLogo ? overrideLogoPath : nil,
-                    initialYear: cardYear,
-                    initialVoteAverage: series.voteAverage
+            let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
+                paths: [customMovieBackdrops[movie.id] ?? movie.backdropPath, movie.posterPath],
+                role: .shelfCard
+            )
+            return AuraParallaxCardItem(
+                id: "home_movie_\(movie.id)",
+                accessibilityId: "card-home-movie-\(movie.id)",
+                accessibilityLabel: "\(movie.title), \(subtitle)",
+                accessibilityHint: "Opens movie details",
+                candidateURLs: candidateURLs,
+                role: .shelfCard,
+                cropAlignment: .top,
+                placeholderIcon: "film",
+                title: movie.title,
+                subtitle: subtitle,
+                overlaySpec: AuraParallaxCardOverlaySpec(
+                    isWatched: viewModel.watchedMovieIds.contains(movie.id) && showWatchedIndicators
                 )
-            ) {
-                HomeLandscapeCardArtwork(
-                    backdropPath: overrideBackdropPath ?? series.backdropPath ?? series.posterPath,
-                    fallbackPath: series.posterPath,
-                    isWatched: isWatched && showWatchedBadge,
-                    placeholderIcon: "tv"
-                )
-            }
-            .auraNativeParallaxCardStyle(cornerRadius: AuraDesignMetrics.cardCornerRadius)
-            .focused(focusedItem, equals: focusId)
-            .focused($isLocalCardFocused)
-            .auraMatchedZoomSource(
-                id: AuraZoomTransitionID.homeShelf(mediaType: "series", tmdbId: series.id),
-                in: zoomNamespace
-            )
-            .accessibilityIdentifier("card-home-series-\(series.id)")
-            .accessibilityLabel("\(series.name), \(subtitleLine)")
-            .accessibilityHint("Opens series details")
-            .onPlayPauseCommand {
-                onPlayItem?(series, false)
-            }
-            .modifier(MediaPosterContextMenuModifier(
-                tmdbId: series.id,
-                mediaType: "series",
-                title: series.name,
-                posterPath: series.posterPath,
-                backdropPath: overrideBackdropPath ?? series.backdropPath,
-                initialWatched: isWatched
-            ) {
-                Button {
-                    AuraLibraryRefreshCoordinator.shared.requestRefresh()
-                } label: {
-                    Label("Refresh Library", systemImage: "arrow.clockwise")
-                }
-            })
-
-            HomeLandscapeCardCaption(
-                title: series.name,
-                year: cardYear,
-                rating: series.voteAverage,
-                genre: cardGenre,
-                fallbackSubtitle: "TV Series",
-                isFocused: isLocalCardFocused
             )
         }
-    }
-}
 
-private struct HomeLandscapeCardArtwork: View {
-    let backdropPath: String?
-    var fallbackPath: String? = nil
-    let isWatched: Bool
-    let placeholderIcon: String
-
-    private let cardSize = AuraDesignMetrics.homeShelfCardSize
-
-    var body: some View {
-        let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
-            paths: [backdropPath, fallbackPath],
-            role: .shelfCard
-        )
-        AuraParallaxArtworkView(
-            candidateURLs: candidateURLs,
-            role: .shelfCard,
-            cardSize: cardSize,
-            cornerRadius: AuraDesignMetrics.cardCornerRadius,
-            cropAlignment: .top,
-            placeholderIcon: placeholderIcon,
-            hasOverlay: isWatched
-        ) {
-            if isWatched {
-                ZStack(alignment: .topTrailing) {
-                    Color.clear
-                    Image(systemName: AuraSymbols.checkmark)
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 32, height: 32)
-                        .background(Color.black.opacity(0.65), in: Circle())
-                        .padding(10)
-                }
-            }
-        }
-    }
-}
-
-private struct HomeLandscapeCardCaption: View {
-    let title: String
-    let year: String?
-    let rating: Double?
-    var ratingScale: AuraRatingScale = .ten
-    let genre: String?
-    let fallbackSubtitle: String
-    let isFocused: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .callout) private var titleFontSize: CGFloat = 19
-    @ScaledMetric(relativeTo: .caption) private var subtitleFontSize: CGFloat = 18
-
-    private let cardWidth = AuraDesignMetrics.homeShelfCardSize.width
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: titleFontSize, weight: .semibold))
-                .foregroundStyle(isFocused ? Color.white : Color.white.opacity(0.92))
-                .lineLimit(1)
+                .font(.system(size: 25, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
-            AuraMediaMetadataLineView(
-                year: year,
-                rating: rating,
-                ratingScale: ratingScale,
-                genre: genre,
-                fallbackText: fallbackSubtitle,
-                placement: .afterYear,
-                fontSize: subtitleFontSize,
-                foregroundColor: AuraColorSystem.metadataGray,
-                starColor: AuraColorSystem.metadataGray
+            AuraCompositionalShelfView(
+                items: cardItems,
+                cardSize: AuraDesignMetrics.homeShelfCardSize,
+                cornerRadius: AuraDesignMetrics.cardCornerRadius,
+                spacing: AuraDesignMetrics.homeShelfCardSpacing,
+                horizontalInset: AuraDesignMetrics.screenHorizontalInset,
+                topInset: 18,
+                bottomInset: 24,
+                hasExternalCaption: true,
+                preferredFocusItemId: requestedShelfFocusId(in: cardItems),
+                focusRequestTick: navMemory.restoreTick(for: "Home"),
+                onSelect: { cardItem in
+                    selectedHomeMovie = movieById[cardItem.id]
+                },
+                onFocusItem: { cardItem in
+                    focusedHomeItem = cardItem.id
+                    AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id)
+                },
+                onContextMenu: { cardItem in
+                    guard let selectedMovie = movieById[cardItem.id] else { return [] }
+                    return [
+                        AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                            launchPlayback(
+                                HomePlaybackRequest(
+                                    tmdbId: selectedMovie.id,
+                                    mediaType: "movie",
+                                    title: selectedMovie.title,
+                                    overview: selectedMovie.overview ?? "",
+                                    posterPath: selectedMovie.posterPath,
+                                    backdropPath: customMovieBackdrops[selectedMovie.id] ?? selectedMovie.backdropPath,
+                                    logoPath: includeLogos ? (customMovieLogos[selectedMovie.id] ?? viewModel.rowLogos["movie_\(selectedMovie.id)"] ?? viewModel.spotlightLogos[selectedMovie.id]) : nil,
+                                    seasonNumber: nil,
+                                    episodeNumber: nil,
+                                    episodeTitle: nil,
+                                    episodeStillPath: nil,
+                                    resumeFrom: 0
+                                ),
+                                forcePicker: false
+                            )
+                        },
+                        AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                            launchPlayback(
+                                HomePlaybackRequest(
+                                    tmdbId: selectedMovie.id,
+                                    mediaType: "movie",
+                                    title: selectedMovie.title,
+                                    overview: selectedMovie.overview ?? "",
+                                    posterPath: selectedMovie.posterPath,
+                                    backdropPath: customMovieBackdrops[selectedMovie.id] ?? selectedMovie.backdropPath,
+                                    logoPath: includeLogos ? (customMovieLogos[selectedMovie.id] ?? viewModel.rowLogos["movie_\(selectedMovie.id)"] ?? viewModel.spotlightLogos[selectedMovie.id]) : nil,
+                                    seasonNumber: nil,
+                                    episodeNumber: nil,
+                                    episodeTitle: nil,
+                                    episodeStillPath: nil,
+                                    resumeFrom: 0
+                                ),
+                                forcePicker: true
+                            )
+                        },
+                        AuraCardMenuAction(title: "Refresh Library", systemImage: "arrow.clockwise") {
+                            AuraLibraryRefreshCoordinator.shared.requestRefresh()
+                        }
+                    ]
+                }
             )
         }
-        .frame(width: cardWidth, alignment: .leading)
-        .offset(y: isFocused ? 14 : 0)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isFocused)
-        .allowsHitTesting(false)
+        .onAppear {
+            MDBListService.shared.prefetchMovieRatings(tmdbIds: viewModel.trendingMovies.map(\.id), limit: 12)
+        }
+        .onChange(of: viewModel.trendingMovies.map(\.id)) { _, ids in
+            MDBListService.shared.prefetchMovieRatings(tmdbIds: ids, limit: 12)
+        }
+        .navigationDestination(item: $selectedHomeMovie) { movie in
+            MovieDetailView(
+                tmdbId: movie.id,
+                initialTitle: movie.title,
+                initialOverview: movie.overview,
+                initialPosterPath: movie.posterPath,
+                initialBackdropPath: customMovieBackdrops[movie.id] ?? movie.backdropPath,
+                initialLogoPath: includeLogos ? (customMovieLogos[movie.id] ?? viewModel.rowLogos["movie_\(movie.id)"] ?? viewModel.spotlightLogos[movie.id]) : nil,
+                initialYear: movie.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
+                initialVoteAverage: movie.voteAverage
+            )
+        }
+    }
+
+    private func requestedShelfFocusId(in cardItems: [AuraParallaxCardItem]) -> String? {
+        if let remembered = AuraNavigationMemory.shared.lastFocusedId(for: "Home"),
+           cardItems.contains(where: { $0.id == remembered }) {
+            return remembered
+        }
+        if let active = focusedHomeItem,
+           cardItems.contains(where: { $0.id == active }) {
+            return active
+        }
+        return nil
     }
 }
-
 
 // MARK: - Shared Catalog JSON Addon Shelf & Destination Resolver
 
@@ -1558,260 +1412,101 @@ struct AddonCatalogShelfView: View {
     var memoryTabKey: String = "Home"
     var zoomNamespace: Namespace.ID? = nil
     var focusedItem: FocusState<String?>.Binding? = nil
-    @Environment(\.auraZoomNamespace) private var envZoomNamespace
 
-    private var resolvedZoomNamespace: Namespace.ID? {
-        zoomNamespace ?? envZoomNamespace
-    }
+    @State private var selectedAddonItem: StremioMetaPreview? = nil
+    @State private var navMemory = AuraNavigationMemory.shared
 
     private var shelfCardSize: CGSize {
         memoryTabKey == "Home" ? AuraDesignMetrics.homeShelfCardSize : AuraDesignMetrics.landscapeCardSize
     }
 
     var body: some View {
-        let firstItemId = catalog.items.first?.id
         let targetCardSize = shelfCardSize
-        let activeZoomNamespace = resolvedZoomNamespace
-        MediaRowView(title: titleOverride ?? catalog.catalogName) {
-            ForEach(Array(catalog.items.enumerated()), id: \.element.id) { idx, item in
-                AddonCatalogMediaCard(
-                    item: item,
-                    catalogKey: catalog.id,
-                    memoryTabKey: memoryTabKey,
-                    isFirstInRow: item.id == firstItemId,
-                    cardSize: targetCardSize,
-                    zoomNamespace: activeZoomNamespace,
-                    focusedItem: focusedItem
-                )
-                .equatable()
-                .id("addon_\(catalog.id)_\(item.id)")
-                .onAppear {
-                    AuraImageCache.shared.prefetchWindow(
-                        items: catalog.items,
-                        currentIndex: idx,
-                        lookahead: 6,
-                        role: .shelfCard,
-                        logicalSize: targetCardSize
-                    ) { candidate in
-                        AuraArtworkURLBuilder.primaryURL(path: candidate.background ?? candidate.poster, role: .shelfCard)
-                    }
-                }
-            }
-        }
-    }
-}
-
-struct AddonCatalogMediaCard: View, Equatable {
-    let item: StremioMetaPreview
-    let catalogKey: String
-    var memoryTabKey: String = "Home"
-    var isFirstInRow: Bool = false
-    var cardSize: CGSize = AuraDesignMetrics.homeShelfCardSize
-    var zoomNamespace: Namespace.ID? = nil
-    var focusedItem: FocusState<String?>.Binding? = nil
-    @Environment(\.auraZoomNamespace) private var envZoomNamespace
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var isLocalAddonFocused: Bool
-    @ScaledMetric(relativeTo: .callout) private var titleFontSize: CGFloat = 19
-    @ScaledMetric(relativeTo: .caption) private var subtitleFontSize: CGFloat = 18
-
-    private var focusId: String { "addon_\(catalogKey)_\(item.id)" }
-
-    static func == (lhs: AddonCatalogMediaCard, rhs: AddonCatalogMediaCard) -> Bool {
-        lhs.item == rhs.item &&
-        lhs.catalogKey == rhs.catalogKey &&
-        lhs.memoryTabKey == rhs.memoryTabKey &&
-        lhs.isFirstInRow == rhs.isFirstInRow &&
-        lhs.cardSize == rhs.cardSize &&
-        lhs.zoomNamespace == rhs.zoomNamespace
-    }
-
-    private var cardYear: String? {
-        item.releaseInfo ?? item.year
-    }
-
-    private var cardRating: Double? {
-        item.imdbRating.flatMap(Double.init)
-    }
-
-    private var cardGenre: String? {
-        item.genres?.first
-    }
-
-    private var typeLabel: String {
-        item.normalizedMediaType == "series" ? "Series" : "Movie"
-    }
-
-    private var subtitleLine: String {
-        AuraMediaMetadataLineView.accessibleText(
-            year: cardYear,
-            rating: cardRating,
-            genre: cardGenre,
-            fallbackText: typeLabel,
-            placement: .afterYear
+        let itemById = Dictionary(
+            catalog.items.map { ("addon_\(catalog.id)_\($0.id)", $0) },
+            uniquingKeysWith: { first, _ in first }
         )
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            NavigationLink(destination: CatalogItemDestinationView(item: item)) {
-                let addonURLs = AuraArtworkURLBuilder.candidateURLs(
-                    paths: [item.background, item.poster],
-                    role: .shelfCard
-                )
-                AuraParallaxArtworkView(
-                    candidateURLs: addonURLs,
-                    role: .shelfCard,
-                    cardSize: cardSize,
-                    cornerRadius: AuraDesignMetrics.cardCornerRadius,
-                    cropAlignment: .top,
-                    placeholderIcon: item.normalizedMediaType == "series" ? "tv" : "film"
-                )
-            }
-            .auraNativeParallaxCardStyle(cornerRadius: AuraDesignMetrics.cardCornerRadius)
-            .modifier(
-                OptionalAddonFocusModifier(
-                    focusedItem: focusedItem,
-                    focusId: focusId,
-                    memoryTabKey: memoryTabKey
-                )
+        let cardItems: [AuraParallaxCardItem] = catalog.items.map { item in
+            let cardYear = item.releaseInfo ?? item.year
+            let cardRating = item.imdbRating.flatMap(Double.init)
+            let cardGenre = item.genres?.first
+            let typeLabel = item.normalizedMediaType == "series" ? "Series" : "Movie"
+            let subtitle = AuraMediaMetadataLineView.accessibleText(
+                year: cardYear,
+                rating: cardRating,
+                genre: cardGenre,
+                fallbackText: typeLabel,
+                placement: .afterYear
             )
-            .focused($isLocalAddonFocused)
-            .auraMatchedZoomSource(
-                id: AuraZoomTransitionID.addon(tabKey: memoryTabKey, catalogKey: catalogKey, itemId: item.id),
-                in: zoomNamespace ?? envZoomNamespace
+            let addonURLs = AuraArtworkURLBuilder.candidateURLs(
+                paths: [item.background, item.poster],
+                role: .shelfCard
             )
-            .accessibilityLabel("\(item.displayName), \(subtitleLine)")
-            .accessibilityHint("Opens details")
-            .modifier(AddonCatalogContextMenuModifier(item: item))
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.displayName)
-                    .font(.system(size: titleFontSize, weight: .semibold))
-                    .foregroundStyle(isLocalAddonFocused ? Color.white : Color.white.opacity(0.92))
-                    .lineLimit(1)
-
-                AuraMediaMetadataLineView(
-                    year: cardYear,
-                    rating: cardRating,
-                    genre: cardGenre,
-                    fallbackText: typeLabel,
-                    placement: .afterYear,
-                    fontSize: subtitleFontSize,
-                    foregroundColor: AuraColorSystem.metadataGray,
-                    starColor: AuraColorSystem.metadataGray
-                )
-            }
-            .frame(width: cardSize.width, alignment: .leading)
-            .offset(y: isLocalAddonFocused ? 14 : 0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isLocalAddonFocused)
-            .allowsHitTesting(false)
+            return AuraParallaxCardItem(
+                id: "addon_\(catalog.id)_\(item.id)",
+                accessibilityId: "card-addon-\(catalog.id)-\(item.id)",
+                accessibilityLabel: "\(item.displayName), \(subtitle)",
+                accessibilityHint: "Opens details",
+                candidateURLs: addonURLs,
+                role: .shelfCard,
+                cropAlignment: .top,
+                placeholderIcon: item.normalizedMediaType == "series" ? "tv" : "film",
+                title: item.displayName,
+                subtitle: subtitle
+            )
         }
-    }
-}
 
-private struct OptionalAddonFocusModifier: ViewModifier {
-    let focusedItem: FocusState<String?>.Binding?
-    let focusId: String
-    let memoryTabKey: String
-    @FocusState private var localFocused: Bool
-    @State private var navMemory = AuraNavigationMemory.shared
+        VStack(alignment: .leading, spacing: 6) {
+            Text(titleOverride ?? catalog.catalogName)
+                .font(.system(size: 25, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
-    func body(content: Content) -> some View {
-        if let focusedItem {
-            content.focused(focusedItem, equals: focusId)
-        } else {
-            content
-                .focused($localFocused)
-                .onChange(of: localFocused) { _, focused in
-                    if focused {
-                        AuraNavigationMemory.shared.recordFocus(tab: memoryTabKey, itemId: focusId)
-                    }
-                }
-                .onChange(of: navMemory.restoreTick(for: memoryTabKey)) { _, _ in
-                    if AuraNavigationMemory.shared.lastFocusedId(for: memoryTabKey) == focusId {
-                        Task { @MainActor in
-                            await Task.yield()
-                            localFocused = true
+            AuraCompositionalShelfView(
+                items: cardItems,
+                cardSize: targetCardSize,
+                cornerRadius: AuraDesignMetrics.cardCornerRadius,
+                spacing: AuraDesignMetrics.homeShelfCardSpacing,
+                horizontalInset: AuraDesignMetrics.screenHorizontalInset,
+                topInset: 18,
+                bottomInset: 24,
+                hasExternalCaption: true,
+                preferredFocusItemId: AuraNavigationMemory.shared.lastFocusedId(for: memoryTabKey),
+                focusRequestTick: navMemory.restoreTick(for: memoryTabKey),
+                onSelect: { cardItem in
+                    selectedAddonItem = itemById[cardItem.id]
+                },
+                onFocusItem: { cardItem in
+                    focusedItem?.wrappedValue = cardItem.id
+                    AuraNavigationMemory.shared.recordFocus(tab: memoryTabKey, itemId: cardItem.id)
+                },
+                onContextMenu: { cardItem in
+                    guard let item = itemById[cardItem.id], let tmdbId = item.tmdbIdIfAvailable else { return [] }
+                    return [
+                        AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                            AuraNavigationMemory.shared.pendingContextNavigation = AuraContextNavigationTarget(
+                                tmdbId: tmdbId,
+                                mediaType: item.normalizedMediaType,
+                                autoPlay: true,
+                                forcePicker: false,
+                                title: item.displayName
+                            )
+                        },
+                        AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                            AuraNavigationMemory.shared.pendingContextNavigation = AuraContextNavigationTarget(
+                                tmdbId: tmdbId,
+                                mediaType: item.normalizedMediaType,
+                                autoPlay: true,
+                                forcePicker: true,
+                                title: item.displayName
+                            )
                         }
-                    }
+                    ]
                 }
-        }
-    }
-}
-
-private struct AddonCatalogContextMenuModifier: ViewModifier {
-    let item: StremioMetaPreview
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if let tmdbId = item.tmdbIdIfAvailable {
-            content.modifier(
-                MediaPosterContextMenuModifier(
-                    tmdbId: tmdbId,
-                    mediaType: item.normalizedMediaType,
-                    title: item.displayName,
-                    posterPath: nil,
-                    backdropPath: nil
-                )
             )
-        } else {
-            content
-                .contextMenu {
-                    Button {
-                        Task { await resolveAndNavigate(autoPlay: true, forcePicker: false) }
-                    } label: {
-                        Label("Play Best Stream", systemImage: "play.fill")
-                    }
-
-                    Button {
-                        Task { await resolveAndNavigate(autoPlay: true, forcePicker: true) }
-                    } label: {
-                        Label("Choose Stream Source...", systemImage: "list.bullet.rectangle")
-                    }
-
-                    Button {
-                        Task { await resolveAndNavigate(autoPlay: false, forcePicker: false) }
-                    } label: {
-                        Label("Details", systemImage: "info.circle")
-                    }
-                }
         }
-    }
-
-    @MainActor
-    private func resolveAndNavigate(autoPlay: Bool, forcePicker: Bool) async {
-        let normalizedType = item.normalizedMediaType
-        var resolvedId: Int? = item.tmdbIdIfAvailable
-
-        if resolvedId == nil,
-           let imdb = item.imdbIdIfAvailable,
-           let found = try? await TMDBService.shared.findByIMDbId(imdb) {
-            if normalizedType == "series" {
-                resolvedId = found.tvResults?.first?.id ?? found.movieResults?.first?.id
-            } else {
-                resolvedId = found.movieResults?.first?.id ?? found.tvResults?.first?.id
-            }
-        }
-
-        if resolvedId == nil,
-           let searchResp = try? await TMDBService.shared.searchMulti(query: item.displayName, page: 1) {
-            let targetMedia = normalizedType == "series" ? "tv" : "movie"
-            let match = searchResp.results.first(where: { $0.mediaType == targetMedia })
-                ?? searchResp.results.first(where: { $0.mediaType == "movie" || $0.mediaType == "tv" })
-            resolvedId = match?.id
-        }
-
-        if let resolvedId {
-            AuraNavigationMemory.shared.pendingContextNavigation = AuraContextNavigationTarget(
-                tmdbId: resolvedId,
-                mediaType: normalizedType,
-                autoPlay: autoPlay,
-                forcePicker: forcePicker,
-                title: item.displayName
-            )
-        } else {
-            AuraNavigationMemory.shared.pendingAddonNavigation = item
+        .navigationDestination(item: $selectedAddonItem) { item in
+            CatalogItemDestinationView(item: item)
         }
     }
 }

@@ -48,7 +48,6 @@ struct PostMovieRecommendationsOverlay: View {
                     }
                 }
                 .padding(.horizontal, 80)
-                .focusSection()
 
                 if !recommendations.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -64,7 +63,6 @@ struct PostMovieRecommendationsOverlay: View {
                         .padding(.vertical, 16)
                     }
                     .scrollClipDisabled()
-                    .focusSection()
                 } else if isLoading {
                     HStack(spacing: 14) {
                         ProgressView()

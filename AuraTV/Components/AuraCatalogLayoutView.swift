@@ -43,7 +43,7 @@ struct AuraCatalogCardModel: Identifiable, Equatable, Sendable {
     }
 }
 
-// MARK: - Shared 16:9 Catalog Card View (Zero Image Overlays, Title + Neutral Gray Rating Below)
+// MARK: - Shared 16:9 Catalog Card View (Native UIKit 3D Parallax + focusedFrameGuide Captions)
 
 struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
     let model: AuraCatalogCardModel
@@ -52,105 +52,88 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
     var zoomNamespace: Namespace.ID? = nil
     @ViewBuilder let destination: () -> Destination
     @ViewBuilder let extraMenuContent: () -> ExtraMenu
+
     @Environment(\.auraZoomNamespace) private var envZoomNamespace
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .callout) private var titleFontSize: CGFloat = 20
-    @ScaledMetric(relativeTo: .caption) private var subtitleFontSize: CGFloat = 18
-
-    private var isCardFocused: Bool {
-        focusedItem.wrappedValue == model.id
-    }
+    @State private var navigateToDetail: Bool = false
+    @State private var ratingsNotifier = MDBListRatingCacheNotifier.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            NavigationLink(destination: destination()) {
-                AuraCatalogCardVisualBody(model: model, cardSize: cardSize)
-                    .equatable()
-            }
-            .auraNativeParallaxCardStyle(cornerRadius: AuraDesignMetrics.cardCornerRadius)
-            .focused(focusedItem, equals: model.id)
-            .auraMatchedZoomSource(
-                id: AuraZoomTransitionID.catalog(tabKey: model.accessibilityId, mediaType: model.mediaType, tmdbId: model.tmdbId),
-                in: zoomNamespace ?? envZoomNamespace
-            )
-            .accessibilityIdentifier(model.accessibilityId)
-            .accessibilityLabel("\(model.title), \(model.accessibleSubtitle)")
-            .accessibilityHint("Opens \(model.mediaType == "series" ? "series" : "movie") details")
-            .modifier(
-                MediaPosterContextMenuModifier(
-                    tmdbId: model.tmdbId,
-                    mediaType: model.mediaType,
-                    title: model.title,
-                    posterPath: model.posterPath,
-                    backdropPath: model.backdropPath,
-                    initialWatched: model.isWatched,
-                    extraMenuContent: extraMenuContent
-                )
-            )
+        let _ = ratingsNotifier.revision
+        let resolvedCatalogRating: AuraResolvedRating? = (model.mediaType == "movie")
+            ? MDBListService.shared.cachedMovieRating(tmdbId: model.tmdbId, fallbackVoteAverage: model.rating)
+            : model.rating.flatMap { $0 > 0 ? AuraResolvedRating(value: $0, scale: .ten) : nil }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(model.title)
-                    .font(.system(size: titleFontSize, weight: .semibold))
-                    .foregroundStyle(isCardFocused ? Color.white : Color.white.opacity(0.92))
-                    .lineLimit(1)
-
-                let resolvedCatalogRating: AuraResolvedRating? = (model.mediaType == "movie")
-                    ? MDBListService.shared.cachedMovieRating(tmdbId: model.tmdbId, fallbackVoteAverage: model.rating)
-                    : model.rating.flatMap { $0 > 0 ? AuraResolvedRating(value: $0, scale: .ten) : nil }
-
-                AuraMediaMetadataLineView(
-                    year: model.year,
-                    rating: resolvedCatalogRating?.value,
-                    ratingScale: resolvedCatalogRating?.scale ?? .ten,
-                    genre: model.genre,
-                    fallbackText: model.fallbackSubtitle,
-                    placement: .afterYear,
-                    fontSize: subtitleFontSize,
-                    foregroundColor: AuraColorSystem.metadataGray,
-                    starColor: AuraColorSystem.metadataGray
-                )
-            }
-            .frame(width: cardSize.width, alignment: .leading)
-            .offset(y: isCardFocused ? 16 : 0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isCardFocused)
-            .allowsHitTesting(false)
-        }
-    }
-}
-
-private struct AuraCatalogCardVisualBody: View, Equatable {
-    let model: AuraCatalogCardModel
-    let cardSize: CGSize
-
-    static func == (lhs: AuraCatalogCardVisualBody, rhs: AuraCatalogCardVisualBody) -> Bool {
-        lhs.model == rhs.model && lhs.cardSize == rhs.cardSize
-    }
-
-    var body: some View {
+        let subtitle = AuraMediaMetadataLineView.accessibleText(
+            year: model.year,
+            rating: resolvedCatalogRating?.value,
+            ratingScale: resolvedCatalogRating?.scale ?? .ten,
+            genre: model.genre,
+            fallbackText: model.fallbackSubtitle,
+            placement: .afterYear
+        )
         let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
             paths: model.orderedBackdropCandidatePaths,
             role: .catalogCard
         )
-        AuraParallaxArtworkView(
+        let cardItem = AuraParallaxCardItem(
+            id: model.id,
+            accessibilityId: model.accessibilityId,
+            accessibilityLabel: "\(model.title), \(subtitle)",
+            accessibilityHint: "Opens \(model.mediaType == "series" ? "series" : "movie") details",
             candidateURLs: candidateURLs,
             role: .catalogCard,
-            cardSize: cardSize,
-            cornerRadius: AuraDesignMetrics.cardCornerRadius,
             cropAlignment: .top,
             placeholderIcon: model.placeholderIcon,
-            hasOverlay: model.isWatched
-        ) {
-            if model.isWatched {
-                ZStack(alignment: .topTrailing) {
-                    Color.clear
-                    Image(systemName: AuraSymbols.checkmark)
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 32, height: 32)
-                        .background(Color.black.opacity(0.65), in: Circle())
-                        .padding(10)
+            title: model.title,
+            subtitle: subtitle,
+            overlaySpec: AuraParallaxCardOverlaySpec(
+                isWatched: model.isWatched
+            )
+        )
+
+        AuraFocusableParallaxCardView(
+            item: cardItem,
+            cardSize: cardSize,
+            cornerRadius: AuraDesignMetrics.cardCornerRadius,
+            onSelect: { navigateToDetail = true },
+            onFocusChanged: { focused in
+                if focused {
+                    focusedItem.wrappedValue = model.id
                 }
+            },
+            onContextMenuActions: {
+                [
+                    AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                        AuraNavigationMemory.shared.pendingContextNavigation = AuraContextNavigationTarget(
+                            tmdbId: model.tmdbId,
+                            mediaType: model.mediaType,
+                            autoPlay: true,
+                            forcePicker: false,
+                            title: model.title,
+                            posterPath: model.posterPath,
+                            backdropPath: model.backdropPath
+                        )
+                    },
+                    AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                        AuraNavigationMemory.shared.pendingContextNavigation = AuraContextNavigationTarget(
+                            tmdbId: model.tmdbId,
+                            mediaType: model.mediaType,
+                            autoPlay: true,
+                            forcePicker: true,
+                            title: model.title,
+                            posterPath: model.posterPath,
+                            backdropPath: model.backdropPath
+                        )
+                    }
+                ]
             }
+        )
+        .auraMatchedZoomSource(
+            id: AuraZoomTransitionID.catalog(tabKey: model.accessibilityId, mediaType: model.mediaType, tmdbId: model.tmdbId),
+            in: zoomNamespace ?? envZoomNamespace
+        )
+        .navigationDestination(isPresented: $navigateToDetail) {
+            destination()
         }
     }
 }
@@ -407,7 +390,6 @@ struct AuraCatalogLayoutView<
                             if items.isEmpty {
                                 emptyStateBuilder()
                                     .padding(.top, 120)
-                                    .focusSection()
                             } else if useListMode {
                                 listBuilder($focusedItemId)
                                     .padding(.horizontal, horizontalInset)
@@ -442,7 +424,14 @@ struct AuraCatalogLayoutView<
                         backdropScrollProgress = newProgress
                     }
                     .scrollClipDisabled()
-                    .focusSection()
+                    .onAppear {
+                        let movieIds = items.filter { $0.mediaType == "movie" }.map(\.tmdbId)
+                        MDBListService.shared.prefetchMovieRatings(tmdbIds: movieIds, limit: 12)
+                    }
+                    .onChange(of: items.count) { _, _ in
+                        let movieIds = items.filter { $0.mediaType == "movie" }.map(\.tmdbId)
+                        MDBListService.shared.prefetchMovieRatings(tmdbIds: movieIds, limit: 12)
+                    }
                     .onChange(of: navMemory.restoreTick(for: tabKey)) { _, _ in
                         if let scrollTarget = AuraNavigationMemory.shared.lastScrollId(for: tabKey) {
                             scrollProxy.scrollTo(scrollTarget, anchor: .center)

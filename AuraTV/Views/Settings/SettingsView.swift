@@ -146,7 +146,6 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.auraExpandSidebarAction) private var expandSidebarAction
     @Query private var artworkOverrides: [CustomArtwork]
     @Query(sort: \WatchHistory.lastWatched, order: .reverse) private var recentHistory: [WatchHistory]
 
@@ -205,9 +204,6 @@ struct SettingsView: View {
                 AuraColorSystem.charcoalCanvas.ignoresSafeArea()
 
                 twoColumnRootLayout
-                    .auraSidebarRootTriggers { trigger in
-                        expandSidebarAction?(trigger)
-                    }
             }
             .navigationDestination(for: SettingsRoute.self) { route in
                 destinationView(for: route)
@@ -337,11 +333,9 @@ struct SettingsView: View {
         HStack(alignment: .top, spacing: 52) {
             leftCategoryColumn
                 .frame(width: 520, alignment: .topLeading)
-                .focusSection()
 
             rightContextPanel
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .focusSection()
         }
         .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
         .padding(.top, 104)
@@ -409,17 +403,12 @@ struct SettingsView: View {
                             panelShape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
                         )
                 } else {
-                    ZStack {
-                        panelShape
-                            .fill(cardSurface.opacity(0.92))
-                            .glassEffect(.regular, in: panelShape)
-
-                        panelShape
-                            .fill(harmony.deepCanvas.opacity(0.45))
-                    }
-                    .overlay(
-                        panelShape.strokeBorder(harmony.borderTint.opacity(0.18), lineWidth: 1)
-                    )
+                    panelShape
+                        .fill(harmony.deepCanvas.opacity(0.24))
+                        .glassEffect(.regular, in: panelShape)
+                        .overlay(
+                            panelShape.strokeBorder(harmony.borderTint.opacity(0.18), lineWidth: 1)
+                        )
                 }
             }
             .allowsHitTesting(false)
@@ -1672,15 +1661,7 @@ struct SettingsView: View {
     }
 }
 
-// MARK: - Left-Column Category Row (Strictly Single White Focus Highlight)
-
-private struct SettingsCategoryCapsuleButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
-            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
-    }
-}
+// MARK: - Left-Column Category Row (Native tvOS 27.2 Capsule Control)
 
 private struct SettingsCategoryRowButton: View, Equatable {
     let category: SettingsCategory
@@ -1689,44 +1670,11 @@ private struct SettingsCategoryRowButton: View, Equatable {
     let reduceTransparency: Bool
     let action: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     static func == (lhs: SettingsCategoryRowButton, rhs: SettingsCategoryRowButton) -> Bool {
         lhs.category == rhs.category &&
         lhs.visualState == rhs.visualState &&
         lhs.isSelected == rhs.isSelected &&
         lhs.reduceTransparency == rhs.reduceTransparency
-    }
-
-    private var foregroundColor: Color {
-        switch visualState {
-        case .focused:
-            return .black
-        case .selectedInactive:
-            return .white
-        case .idle:
-            return Color.white.opacity(0.78)
-        }
-    }
-
-    private var surfaceFill: Color {
-        switch visualState {
-        case .focused:
-            return Color(white: 0.94)
-        case .selectedInactive:
-            return reduceTransparency ? AuraColorSystem.reducedTransparencySurface : Color.white.opacity(0.08)
-        case .idle:
-            return .clear
-        }
-    }
-
-    private var strokeColor: Color {
-        switch visualState {
-        case .selectedInactive:
-            return Color.white.opacity(0.16)
-        case .focused, .idle:
-            return .clear
-        }
     }
 
     private var accessibilityStateValue: String {
@@ -1741,51 +1689,44 @@ private struct SettingsCategoryRowButton: View, Equatable {
     }
 
     var body: some View {
-        let shape = Capsule(style: .continuous)
-        let isFocused = visualState == .focused
+        let rowContent = HStack(spacing: 18) {
+            Image(systemName: category.iconName)
+                .font(.system(size: 25, weight: visualState == .idle ? .medium : .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 34)
 
-        Button(action: action) {
-            HStack(spacing: 18) {
-                Image(systemName: category.iconName)
-                    .font(.system(size: 25, weight: isFocused ? .semibold : .medium))
-                    .foregroundStyle(foregroundColor)
-                    .frame(width: 34)
+            Text(category.rawValue)
+                .font(.system(size: 25, weight: visualState == .idle ? .medium : .semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
 
-                Text(category.rawValue)
-                    .font(.system(size: 25, weight: visualState == .idle ? .medium : .semibold))
-                    .foregroundStyle(foregroundColor)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+            Spacer(minLength: 8)
 
-                Spacer(minLength: 8)
-
-                if visualState == .selectedInactive {
-                    Circle()
-                        .fill(Color.white.opacity(0.76))
-                        .frame(width: 8, height: 8)
-                }
+            if visualState == .selectedInactive {
+                Circle()
+                    .fill(Color.primary.opacity(0.76))
+                    .frame(width: 8, height: 8)
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
-            .background {
-                if visualState == .selectedInactive && !reduceTransparency {
-                    shape
-                        .fill(surfaceFill)
-                        .glassEffect(.regular, in: shape)
-                } else {
-                    shape.fill(surfaceFill)
-                }
-            }
-            .overlay(shape.strokeBorder(strokeColor, lineWidth: 1))
-            .clipShape(shape)
-            .contentShape(shape)
-            .scaleEffect(isFocused && !reduceMotion ? 1.015 : 1.0)
-            .shadow(color: isFocused ? Color.black.opacity(0.32) : .clear, radius: 10, y: 4)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isFocused)
         }
-        .buttonStyle(SettingsCategoryCapsuleButtonStyle())
-        .focusEffectDisabled()
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+
+        Group {
+            if isSelected {
+                Button(action: action) {
+                    rowContent
+                }
+                .buttonStyle(.glass)
+            } else {
+                Button(action: action) {
+                    rowContent
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .buttonBorderShape(.capsule)
         .accessibilityIdentifier("settings-cat-\(category.accessibilitySlug)")
         .accessibilityLabel(category.rawValue)
         .accessibilityValue(accessibilityStateValue)
@@ -1801,10 +1742,6 @@ private struct SettingsSummaryTileButton: View {
     let harmony: AuraArtworkColorHarmony
     let reduceTransparency: Bool
 
-    private var unfocusedFill: Color {
-        reduceTransparency ? AuraColorSystem.reducedTransparencySurface : harmony.cardTint.opacity(0.56)
-    }
-
     var body: some View {
         let tileShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
@@ -1812,13 +1749,13 @@ private struct SettingsSummaryTileButton: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(tile.label)
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(isFocused ? Color.black.opacity(0.64) : AuraColorSystem.metadataGray)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 Text(tile.value)
                     .font(.system(size: 23, weight: .semibold))
-                    .foregroundStyle(isFocused ? .black : .white)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .minimumScaleFactor(0.86)
@@ -1827,22 +1764,20 @@ private struct SettingsSummaryTileButton: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 18)
             .background {
-                if isFocused {
-                    tileShape.fill(Color.white)
-                } else if reduceTransparency {
+                if reduceTransparency {
                     tileShape
-                        .fill(unfocusedFill)
+                        .fill(AuraColorSystem.reducedTransparencySurface)
                         .overlay(tileShape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
                 } else {
                     tileShape
-                        .fill(unfocusedFill)
+                        .fill(.clear)
                         .glassEffect(.regular, in: tileShape)
                         .overlay(tileShape.strokeBorder(harmony.borderTint.opacity(0.22), lineWidth: 1))
                 }
             }
-            .clipShape(tileShape)
         }
         .buttonStyle(.card)
+        .buttonBorderShape(.roundedRectangle(radius: 18))
         .accessibilityIdentifier(tile.accessibilityId)
         .accessibilityLabel("\(tile.label), \(tile.value)")
     }

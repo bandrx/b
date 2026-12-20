@@ -1875,23 +1875,17 @@ final class PlayerRemoteTests: XCTestCase {
             XCTFail("Expected native Audio Menu to open with 'Enhance Dialogue'")
             return
         }
-        guard let reduceLoudItem = waitForMenuOption(titled: "Reduce Loud Sounds", exactMatch: false, in: app, timeout: 6) else {
-            logAccessibilitySnapshot(in: app, context: "Phase10_2->AudioMenuReduceLoud")
-            XCTFail("Expected native Audio Menu to include 'Reduce Loud Sounds'")
-            return
-        }
         XCTAssertTrue(enhanceDialogueItem.exists)
-        XCTAssertTrue(reduceLoudItem.exists)
         let audioTrackSectionPresent =
             waitForMenuOption(titled: "Audio Track", exactMatch: false, in: app, timeout: 4) != nil
             || waitForMenuOption(titled: "Audio Adjustments", exactMatch: false, in: app, timeout: 2) != nil
-            || app.cells.count >= 3
+            || app.cells.count >= 2
         XCTAssertTrue(audioTrackSectionPresent, "Expected native Audio Menu sections (Audio Adjustments / Audio Track)")
         settleArtwork(seconds: 0.4)
         attachScreenshot(named: "Phase10_2_07_PlayerHUD_AudioPopoverOpened", in: app)
 
-        // Move down past Audio Adjustments (Enhance Dialogue -> Reduce Loud Sounds -> Track 1 -> Track 2)
-        for _ in 0..<3 {
+        // Move down past Audio Adjustments (Enhance Dialogue -> Track 1 -> Track 2)
+        for _ in 0..<2 {
             remote.press(.down)
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }

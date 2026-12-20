@@ -101,6 +101,8 @@ struct MovieDetailView: View {
     @FocusState private var focusedCastMemberId: Int?
     @State private var lastActionButton: AuraDetailFocusButton = .play
     @State private var lastFocusedCastMemberId: Int?
+    @State private var selectedCastMember: TMDBCastMember?
+    @State private var ratingsNotifier = MDBListRatingCacheNotifier.shared
     @State private var didApplyInitialFocus: Bool = false
 
     private var resolvedTitle: String? {
@@ -166,32 +168,9 @@ struct MovieDetailView: View {
                     .padding(.top, 4)
             }
         } sectionsContent: {
-            let isReduceMotion = reduceMotion
-
             similarMoviesSection
-                .focusSection()
-                .scrollTransition(.interactive, axis: .vertical) { content, phase in
-                    content
-                        .opacity(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.80))
-                        .scaleEffect(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.985))
-                }
-
             castSection
-                .focusSection()
-                .scrollTransition(.interactive, axis: .vertical) { content, phase in
-                    content
-                        .opacity(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.80))
-                        .scaleEffect(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.985))
-                }
-
             collectionSection
-                .focusSection()
-                .scrollTransition(.interactive, axis: .vertical) { content, phase in
-                    content
-                        .opacity(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.80))
-                        .scaleEffect(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.985))
-                }
-
             AuraDetailSynopsisSection(overview: resolvedOverview)
         }
         .defaultFocus(
@@ -525,21 +504,23 @@ struct MovieDetailView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 32) {
                         ForEach(Array(castList.enumerated()), id: \.element.id) { idx, member in
-                            NavigationLink(
-                                destination: PersonDetailView(
-                                    personId: member.id,
-                                    initialName: member.name,
-                                    initialProfilePath: member.profilePath
-                                )
-                            ) {
-                                CastCardView(member: member, imageSize: AuraDesignMetrics.detailCastAvatarSize, wrapInButton: false)
-                                    .equatable()
-                            }
-                            .buttonStyle(.borderless)
-                            .buttonBorderShape(.circle)
+                            AuraNativeMonogramCardView(
+                                personId: member.id,
+                                name: member.name,
+                                character: member.character,
+                                profilePath: member.profilePath,
+                                imageSize: AuraDesignMetrics.detailCastAvatarSize,
+                                onSelect: {
+                                    lastFocusedCastMemberId = member.id
+                                    selectedCastMember = member
+                                },
+                                onFocusChanged: { focused in
+                                    if focused {
+                                        lastFocusedCastMemberId = member.id
+                                    }
+                                }
+                            )
                             .focused($focusedCastMemberId, equals: member.id)
-                            .accessibilityIdentifier("card-cast-\(member.id)")
-                            .accessibilityLabel(member.character.map { "\(member.name) as \($0)" } ?? member.name)
                             .onAppear {
                                 AuraImageCache.shared.prefetchWindow(
                                     items: castList,
@@ -553,9 +534,16 @@ struct MovieDetailView: View {
                         }
                     }
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 18)
                 }
                 .scrollClipDisabled()
+                .navigationDestination(item: $selectedCastMember) { member in
+                    PersonDetailView(
+                        personId: member.id,
+                        initialName: member.name,
+                        initialProfilePath: member.profilePath
+                    )
+                }
             }
         }
     }
@@ -634,6 +622,7 @@ struct MovieDetailView: View {
 
     @ViewBuilder
     private var similarMoviesSection: some View {
+        let _ = ratingsNotifier.revision
         let collectionIds = Set(viewModel.collectionParts.map(\.id))
         let similar = viewModel.similarMovies.filter { $0.id != tmdbId && !collectionIds.contains($0.id) }
         if !similar.isEmpty {
@@ -709,17 +698,6 @@ struct MovieDetailView: View {
     private func restoreCastFocusAfterNavigationPop(castId: Int) {
         focusedButton = nil
         focusedCastMemberId = castId
-        focusRestoreTask?.cancel()
-        focusRestoreTask = Task { @MainActor in
-            await Task.yield()
-            guard !Task.isCancelled, !showPlayer, !showStreamPicker, !showChangeArtwork, activeTrailer == nil else { return }
-            focusedButton = nil
-            focusedCastMemberId = castId
-            try? await Task.sleep(for: .milliseconds(100))
-            guard !Task.isCancelled, !showPlayer, !showStreamPicker, !showChangeArtwork, activeTrailer == nil else { return }
-            focusedButton = nil
-            focusedCastMemberId = castId
-        }
     }
 
     private func launchMovieTrailer() {

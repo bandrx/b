@@ -15,13 +15,10 @@ struct PosterCardView: View, Equatable {
     var memoryTabKey: String? = "Movies"
     var zoomNamespace: Namespace.ID? = nil
 
-    @FocusState private var isFocused: Bool
-    @State private var isTrailerExpanded: Bool = false
+    @State private var navigateToDetail: Bool = false
     @State private var navMemory = AuraNavigationMemory.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var ratingsNotifier = MDBListRatingCacheNotifier.shared
     @Environment(\.auraZoomNamespace) private var envZoomNamespace
-    @ScaledMetric(relativeTo: .callout) private var titleFontSize: CGFloat = 19
-    @ScaledMetric(relativeTo: .caption) private var subtitleFontSize: CGFloat = 18
 
     private var cardHeight: CGFloat { (posterWidth * 9.0 / 16.0).rounded() }
 
@@ -46,148 +43,111 @@ struct PosterCardView: View, Equatable {
         TMDBGenres.movieGenreNames(for: movie.genreIds).first
     }
 
+    private var subtitleLine: String {
+        _ = ratingsNotifier.revision
+        let resolved = MDBListService.shared.cachedMovieRating(
+            tmdbId: movie.id,
+            fallbackVoteAverage: movie.voteAverage
+        )
+        return AuraMediaMetadataLineView.accessibleText(
+            year: cardYear,
+            rating: resolved?.value,
+            ratingScale: resolved?.scale ?? .ten,
+            genre: cardGenre,
+            fallbackText: "Movie",
+            placement: .afterYear
+        )
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            NavigationLink(
-                destination: MovieDetailView(
-                    tmdbId: movie.id,
-                    initialTitle: movie.title,
-                    initialOverview: movie.overview,
-                    initialPosterPath: overridePosterPath ?? movie.posterPath,
-                    initialBackdropPath: movie.backdropPath,
-                    initialYear: cardYear,
-                    initialVoteAverage: movie.voteAverage
-                )
-            ) {
-                let landscapeURLs = AuraArtworkURLBuilder.candidateURLs(
-                    paths: [movie.backdropPath, overridePosterPath, movie.posterPath],
-                    role: .catalogCard
-                )
-                AuraParallaxArtworkView(
-                    candidateURLs: landscapeURLs,
-                    role: .catalogCard,
-                    cardSize: CGSize(width: posterWidth, height: cardHeight),
-                    cornerRadius: 14,
-                    cropAlignment: .top,
-                    placeholderIcon: "film",
-                    hasOverlay: isTrailerExpanded || (isWatched && showWatchedBadge)
-                ) {
-                    ZStack(alignment: .topTrailing) {
-                        Color.clear
+        let landscapeURLs = AuraArtworkURLBuilder.candidateURLs(
+            paths: [movie.backdropPath, overridePosterPath, movie.posterPath],
+            role: .catalogCard
+        )
+        let cardItem = AuraParallaxCardItem(
+            id: focusId,
+            accessibilityId: "card-poster-\(movie.id)",
+            accessibilityLabel: movie.title,
+            accessibilityHint: "Opens movie details",
+            candidateURLs: landscapeURLs,
+            role: .catalogCard,
+            cropAlignment: .top,
+            placeholderIcon: "film",
+            title: movie.title,
+            subtitle: subtitleLine,
+            overlaySpec: AuraParallaxCardOverlaySpec(
+                isWatched: isWatched && showWatchedBadge
+            )
+        )
 
-                        if isTrailerExpanded {
-                            VStack {
-                                HStack {
-                                    Label("Trailer", systemImage: "play.fill")
-                                        .font(.system(size: 18, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 5)
-                                        .background(Color.black.opacity(0.75), in: Capsule())
-                                        .padding(10)
-                                    Spacer()
-                                }
-                                Spacer()
-                            }
-                            .transition(reduceMotion ? .identity : .opacity)
-                        }
-
-                        // Watched indicator badge (top-right circle checkmark)
-                        if isWatched && showWatchedBadge {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 32, height: 32)
-                                .background(Color.black.opacity(0.65), in: Circle())
-                                .padding(10)
-                        }
+        AuraFocusableParallaxCardView(
+            item: cardItem,
+            cardSize: CGSize(width: posterWidth, height: cardHeight),
+            cornerRadius: 14,
+            requestFocusTick: navMemory.restoreTick(for: memoryTabKey ?? ""),
+            shouldFocus: memoryTabKey.map { AuraNavigationMemory.shared.lastFocusedId(for: $0) == focusId } ?? false,
+            onSelect: { navigateToDetail = true },
+            onFocusChanged: { focused in
+                if focused {
+                    if let tabKey = memoryTabKey {
+                        AuraNavigationMemory.shared.recordFocus(tab: tabKey, itemId: focusId)
                     }
+                    AppThemeCoordinator.shared.onHomeCardFocused(
+                        mediaType: "movie",
+                        tmdbId: movie.id,
+                        title: movie.title,
+                        overview: movie.overview,
+                        posterPath: overridePosterPath ?? movie.posterPath,
+                        backdropPath: movie.backdropPath,
+                        releaseYear: movie.releaseDate.map { String($0.prefix(4)) },
+                        voteAverage: movie.voteAverage,
+                        autoPlayTrailers: autoPlayTrailersOnFocus
+                    )
+                } else if autoPlayTrailersOnFocus {
+                    AppThemeCoordinator.shared.onHomeCardBlurred(mediaType: "movie", tmdbId: movie.id)
                 }
+            },
+            onContextMenuActions: {
+                [
+                    AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                        AuraNavigationMemory.shared.pendingContextNavigation = AuraContextNavigationTarget(
+                            tmdbId: movie.id,
+                            mediaType: "movie",
+                            autoPlay: true,
+                            forcePicker: false,
+                            title: movie.title,
+                            posterPath: overridePosterPath ?? movie.posterPath,
+                            backdropPath: movie.backdropPath
+                        )
+                    },
+                    AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                        AuraNavigationMemory.shared.pendingContextNavigation = AuraContextNavigationTarget(
+                            tmdbId: movie.id,
+                            mediaType: "movie",
+                            autoPlay: true,
+                            forcePicker: true,
+                            title: movie.title,
+                            posterPath: overridePosterPath ?? movie.posterPath,
+                            backdropPath: movie.backdropPath
+                        )
+                    }
+                ]
             }
-            .auraNativeParallaxCardStyle(cornerRadius: 14)
-            .focused($isFocused)
-            .auraMatchedZoomSource(
-                id: AuraZoomTransitionID.poster(tmdbId: movie.id),
-                in: zoomNamespace ?? envZoomNamespace
-            )
-            .accessibilityIdentifier("card-poster-\(movie.id)")
-            .accessibilityLabel(movie.title)
-            .accessibilityHint("Opens movie details")
-            .modifier(MediaPosterContextMenuModifier(
+        )
+        .auraMatchedZoomSource(
+            id: AuraZoomTransitionID.poster(tmdbId: movie.id),
+            in: zoomNamespace ?? envZoomNamespace
+        )
+        .navigationDestination(isPresented: $navigateToDetail) {
+            MovieDetailView(
                 tmdbId: movie.id,
-                mediaType: "movie",
-                title: movie.title,
-                posterPath: overridePosterPath ?? movie.posterPath,
-                backdropPath: movie.backdropPath,
-                initialWatched: isWatched
-            ))
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(movie.title)
-                    .font(.system(size: titleFontSize, weight: .semibold))
-                    .foregroundStyle(isFocused ? Color.white : Color.white.opacity(0.92))
-                    .lineLimit(1)
-
-                let resolvedMovieRating = MDBListService.shared.cachedMovieRating(
-                    tmdbId: movie.id,
-                    fallbackVoteAverage: movie.voteAverage
-                )
-                AuraMediaMetadataLineView(
-                    year: cardYear,
-                    rating: resolvedMovieRating?.value,
-                    ratingScale: resolvedMovieRating?.scale ?? .ten,
-                    genre: cardGenre,
-                    fallbackText: "Movie",
-                    placement: .afterYear,
-                    fontSize: subtitleFontSize,
-                    foregroundColor: AuraColorSystem.metadataGray,
-                    starColor: AuraColorSystem.metadataGray
-                )
-            }
-            .frame(width: posterWidth, alignment: .leading)
-            .offset(y: isFocused ? 14 : 0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isFocused)
-            .allowsHitTesting(false)
-        }
-        .task(id: isFocused) {
-            guard isFocused else {
-                isTrailerExpanded = false
-                return
-            }
-            if let tabKey = memoryTabKey {
-                AuraNavigationMemory.shared.recordFocus(tab: tabKey, itemId: focusId)
-            }
-            AppThemeCoordinator.shared.onHomeCardFocused(
-                mediaType: "movie",
-                tmdbId: movie.id,
-                title: movie.title,
-                overview: movie.overview,
-                posterPath: overridePosterPath ?? movie.posterPath,
-                backdropPath: movie.backdropPath,
-                releaseYear: movie.releaseDate.map { String($0.prefix(4)) },
-                voteAverage: movie.voteAverage,
-                autoPlayTrailers: autoPlayTrailersOnFocus
+                initialTitle: movie.title,
+                initialOverview: movie.overview,
+                initialPosterPath: overridePosterPath ?? movie.posterPath,
+                initialBackdropPath: movie.backdropPath,
+                initialYear: cardYear,
+                initialVoteAverage: movie.voteAverage
             )
-            if autoPlayTrailersOnFocus {
-                try? await Task.sleep(for: .seconds(2.0))
-                if !Task.isCancelled && isFocused {
-                    isTrailerExpanded = true
-                }
-            }
-        }
-        .onChange(of: navMemory.restoreTick(for: memoryTabKey ?? "")) { _, _ in
-            if let tabKey = memoryTabKey,
-               AuraNavigationMemory.shared.lastFocusedId(for: tabKey) == focusId {
-                DispatchQueue.main.async {
-                    isFocused = true
-                }
-            }
-        }
-        .onChange(of: isFocused) { _, focused in
-            if !focused && autoPlayTrailersOnFocus {
-                isTrailerExpanded = false
-                AppThemeCoordinator.shared.onHomeCardBlurred(mediaType: "movie", tmdbId: movie.id)
-            }
         }
     }
 }

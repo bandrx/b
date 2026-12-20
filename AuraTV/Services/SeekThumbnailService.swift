@@ -73,11 +73,13 @@ final class SeekThumbnailService {
 
     private var configuredURL: URL?
     private var generator: AVAssetImageGenerator?
+    private var externalFrameProvider: (@Sendable (Double) async -> UIImage?)?
     private let cache: NSCache<NSNumber, UIImage>
     private var activeRequestTask: Task<Void, Never>?
     private var lastRequestedBucket: Int?
     private var generation: UInt64 = 0
-    private var consecutiveFailureCount: Int = 0
+    private var consecutiveTransientErrors: Int = 0
+    private var transientCooldownUntil: Date?
     private var isCurrentAssetUnsupported: Bool = false
 
     init(cacheLimit: Int = 48) {
@@ -152,14 +154,36 @@ final class SeekThumbnailService {
 
         guard let url = streamURL else { return }
         let ext = url.pathExtension.lowercased()
-        // Matroska / AVI streams are played by AetherEngine and not natively decodable by AVAssetImageGenerator;
-        // mark unsupported immediately so we avoid pointless network probes and fall back to cached artwork cleanly.
         if ext == "mkv" || ext == "avi" || ext == "wmv" || ext == "flv" {
+            // Non-AVFoundation containers wait for optional external (AetherEngine) frame provider
             isCurrentAssetUnsupported = true
             return
         }
 
-        let asset = AVURLAsset(url: url)
+        installGenerator(for: AVURLAsset(url: url))
+    }
+
+    /// Reuses an existing `AVPlayerItem.asset` directly without opening a second network asset.
+    func configure(avAsset: AVAsset?) {
+        guard let avAsset else { return }
+        cancelPendingRequests()
+        isCurrentAssetUnsupported = false
+        consecutiveTransientErrors = 0
+        transientCooldownUntil = nil
+        installGenerator(for: avAsset)
+    }
+
+    /// Optional engine-supplied async frame extractor (e.g. AetherEngine FFmpeg keyframe decode).
+    func configure(externalFrameProvider: (@Sendable (Double) async -> UIImage?)?) {
+        self.externalFrameProvider = externalFrameProvider
+        if externalFrameProvider != nil {
+            isCurrentAssetUnsupported = false
+            consecutiveTransientErrors = 0
+            transientCooldownUntil = nil
+        }
+    }
+
+    private func installGenerator(for asset: AVAsset) {
         let imageGenerator = AVAssetImageGenerator(asset: asset)
         imageGenerator.appliesPreferredTrackTransform = true
         imageGenerator.maximumSize = CGSize(width: 320, height: 180)
@@ -188,15 +212,21 @@ final class SeekThumbnailService {
             return
         }
 
-        guard !isCurrentAssetUnsupported, let imageGenerator = generator else { return }
+        if let cooldown = transientCooldownUntil, Date() < cooldown {
+            return
+        }
+
+        let externalProvider = externalFrameProvider
+        guard externalProvider != nil || (!isCurrentAssetUnsupported && generator != nil) else { return }
         if lastRequestedBucket == bucketKey && activeRequestTask != nil {
             return
         }
 
         activeRequestTask?.cancel()
-        imageGenerator.cancelAllCGImageGeneration()
+        generator?.cancelAllCGImageGeneration()
         lastRequestedBucket = bucketKey
         let requestGen = generation
+        let imageGenerator = generator
         let cmTime = CMTime(seconds: bucketSeconds, preferredTimescale: 600)
 
         activeRequestTask = Task { @MainActor [weak self] in
@@ -207,23 +237,57 @@ final class SeekThumbnailService {
                 }
             }
 
+            if let externalProvider {
+                if let frame = await externalProvider(bucketSeconds),
+                   !Task.isCancelled,
+                   self.generation == requestGen {
+                    self.cache.setObject(frame, forKey: cacheKey)
+                    self.consecutiveTransientErrors = 0
+                    self.transientCooldownUntil = nil
+                    onReady(frame)
+                    return
+                }
+            }
+
+            guard let imageGenerator, !self.isCurrentAssetUnsupported else { return }
+
             do {
                 let (cgImage, _) = try await imageGenerator.image(at: cmTime)
                 guard !Task.isCancelled, self.generation == requestGen else { return }
                 let uiImage = UIImage(cgImage: cgImage)
                 self.cache.setObject(uiImage, forKey: cacheKey)
-                self.consecutiveFailureCount = 0
+                self.consecutiveTransientErrors = 0
+                self.transientCooldownUntil = nil
                 onReady(uiImage)
             } catch is CancellationError {
                 return
             } catch {
                 guard !Task.isCancelled, self.generation == requestGen else { return }
-                self.consecutiveFailureCount += 1
-                if self.consecutiveFailureCount >= 2 {
+                if Self.isDefinitiveUnsupportedFormatError(error) {
                     self.isCurrentAssetUnsupported = true
-                    Self.logger.debug("Seek thumbnail extraction unavailable for current stream; using artwork fallback.")
+                    Self.logger.debug("Seek thumbnail format unsupported; falling back to artwork.")
+                } else {
+                    // Transient network/timeout error: apply short 8s cooldown instead of permanently disabling.
+                    self.consecutiveTransientErrors += 1
+                    if self.consecutiveTransientErrors >= 3 {
+                        self.transientCooldownUntil = Date().addingTimeInterval(8.0)
+                        self.consecutiveTransientErrors = 0
+                    }
                 }
             }
+        }
+    }
+
+    nonisolated static func isDefinitiveUnsupportedFormatError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        guard nsError.domain == AVFoundationErrorDomain else { return false }
+        switch nsError.code {
+        case AVError.fileFormatNotRecognized.rawValue,
+             AVError.decoderNotFound.rawValue,
+             AVError.contentIsNotAuthorized.rawValue:
+            return true
+        default:
+            return false
         }
     }
 
@@ -238,8 +302,10 @@ final class SeekThumbnailService {
         generation &+= 1
         cancelPendingRequests()
         generator = nil
+        externalFrameProvider = nil
         configuredURL = nil
-        consecutiveFailureCount = 0
+        consecutiveTransientErrors = 0
+        transientCooldownUntil = nil
         isCurrentAssetUnsupported = false
         cache.removeAllObjects()
     }

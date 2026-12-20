@@ -791,7 +791,6 @@ struct ChangeArtworkView: View {
                 .accessibilityValue(hasAnyUncommittedChange ? "Uncommitted Preview" : "Applied")
             }
         }
-        .focusSection()
     }
 
     // MARK: - Lower-Left Live Logo (Clean — Zero Committed/Resolution Subtitle Text)
@@ -848,7 +847,7 @@ struct ChangeArtworkView: View {
                             .font(.system(size: 20, weight: .bold))
                             .foregroundStyle(.white)
                         Text(errorMessage)
-                            .font(.system(size: 16, weight: .regular))
+                            .font(.system(size: 18, weight: .regular))
                             .foregroundStyle(AuraColorSystem.metadataGray)
                     }
                     .frame(width: 640, height: 236)
@@ -905,7 +904,6 @@ struct ChangeArtworkView: View {
                     }
                     .scrollClipDisabled()
                     .frame(width: resolvedDockWidth, height: 258)
-                    .focusSection()
                 }
             }
             .background {
@@ -916,17 +914,12 @@ struct ChangeArtworkView: View {
                             dockShape.strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
                         )
                 } else {
-                    ZStack {
-                        dockShape
-                            .fill(harmony.deepCanvas.opacity(0.76))
-                            .glassEffect(.regular, in: dockShape)
-
-                        dockShape
-                            .fill(harmony.cardTint.opacity(0.26))
-                    }
-                    .overlay(
-                        dockShape.strokeBorder(harmony.borderTint.opacity(0.24), lineWidth: 1)
-                    )
+                    dockShape
+                        .fill(harmony.deepCanvas.opacity(0.22))
+                        .glassEffect(.regular, in: dockShape)
+                        .overlay(
+                            dockShape.strokeBorder(harmony.borderTint.opacity(0.24), lineWidth: 1)
+                        )
                 }
             }
 
@@ -989,12 +982,6 @@ struct ChangeArtworkView: View {
         isLoading = false
         await Task.yield()
         focusInitialAssetForCurrentTab()
-        // When opened from a native Menu, UIKit's menu-dismiss + fullScreenCover presentation
-        // transition can settle after the initial yield and fall back to the top-left Back button.
-        try? await Task.sleep(for: .milliseconds(300))
-        if !Task.isCancelled && (focusTarget == nil || focusTarget == .back) {
-            focusInitialAssetForCurrentTab()
-        }
     }
 
     private func ensureFallbackArtworkIfNeeded() {
@@ -1229,8 +1216,8 @@ private struct ArtworkThumbnailCardView: View, Equatable {
             .overlay(
                 cardShape
                     .strokeBorder(
-                        isFocused ? Color.white : (isPreviewed ? Color.white.opacity(0.45) : Color.white.opacity(0.14)),
-                        lineWidth: isFocused ? 3.5 : (isPreviewed ? 1.5 : 1.0)
+                        isPreviewed ? Color.white.opacity(0.55) : Color.white.opacity(0.14),
+                        lineWidth: isPreviewed ? 1.5 : 1.0
                     )
             )
             .contentShape(.hoverEffect, cardShape)

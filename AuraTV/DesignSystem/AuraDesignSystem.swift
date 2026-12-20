@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import TVUIKit
 import Observation
 
 // MARK: - Global Monochrome Color System
@@ -1026,237 +1027,706 @@ final class AuraParallaxCardImageCache: @unchecked Sendable {
     }
 }
 
-/// Reusable tvOS native 3D parallax artwork card view backed by `UIImageView(adjustsImageWhenAncestorFocused = true)`
-/// connected directly to `AuraImageCache`. Supports optional SwiftUI overlays hosted inside `imageView.overlayContentView`
-/// so inset progress bars, titles, and watched indicators lift and tilt in 3D lockstep with the artwork.
-struct AuraParallaxArtworkView<Overlay: View>: View {
+// MARK: - Native UIKit Focusable 3D Parallax Card & UICollectionView Compositional Core
+
+struct AuraParallaxCardOverlaySpec: Equatable, Sendable {
+    var insetBottomScrimTitle: String? = nil
+    var progress: Double? = nil
+    var topLeadingBadge: String? = nil
+    var isWatched: Bool = false
+    var showPlayIconOnFocus: Bool = false
+    var spoilerBlurActive: Bool = false
+}
+
+struct AuraParallaxCardItem: Identifiable, Equatable, Sendable {
+    let id: String
+    let accessibilityId: String
+    let accessibilityLabel: String
+    var accessibilityValue: String? = nil
+    var accessibilityHint: String? = nil
     let candidateURLs: [URL]
     let role: AuraArtworkRole
-    let cardSize: CGSize
-    var cornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius
     var cropAlignment: AuraParallaxCropAlignment = .top
     var placeholderIcon: String = "film"
-    var hasOverlay: Bool = true
-    @ViewBuilder let overlay: () -> Overlay
+    var title: String? = nil
+    var subtitle: String? = nil
+    var overlaySpec: AuraParallaxCardOverlaySpec = AuraParallaxCardOverlaySpec()
+}
 
-    @Environment(\.displayScale) private var displayScale
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var revisionStore = AuraArtworkRevisionStore.shared
-    @State private var renderedImage: UIImage?
-    @State private var renderedKey: String?
+struct AuraCardMenuAction: Sendable {
+    let title: String
+    let systemImage: String
+    let isDestructive: Bool
+    let handler: @MainActor @Sendable () -> Void
 
     init(
-        candidateURLs: [URL],
-        role: AuraArtworkRole,
-        cardSize: CGSize,
-        cornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius,
-        cropAlignment: AuraParallaxCropAlignment = .top,
-        placeholderIcon: String = "film",
-        hasOverlay: Bool = true,
-        @ViewBuilder overlay: @escaping () -> Overlay
+        title: String,
+        systemImage: String,
+        isDestructive: Bool = false,
+        handler: @escaping @MainActor @Sendable () -> Void
     ) {
-        self.candidateURLs = candidateURLs
-        self.role = role
-        self.cardSize = cardSize
-        self.cornerRadius = cornerRadius
-        self.cropAlignment = cropAlignment
-        self.placeholderIcon = placeholderIcon
-        self.hasOverlay = hasOverlay
-        self.overlay = overlay
+        self.title = title
+        self.systemImage = systemImage
+        self.isDestructive = isDestructive
+        self.handler = handler
     }
+}
 
-    private func buildRequest(for candidate: URL) -> AuraArtworkRequest {
-        let effectiveRev = revisionStore.effectiveRevisionToken(
-            for: candidate.absoluteString,
-            explicit: nil
-        )
-        return AuraArtworkRequest.make(
-            url: candidate,
-            role: role,
-            logicalSize: cardSize,
-            displayScale: displayScale,
-            cropMode: .none,
-            revisionToken: effectiveRev
-        )
-    }
-
-    private var requestKey: String {
-        guard !candidateURLs.isEmpty else { return "empty" }
-        let part = candidateURLs.map { buildRequest(for: $0).memoryCacheKey }.joined(separator: ",")
-        return "\(part)|\(Int(cardSize.width.rounded()))x\(Int(cardSize.height.rounded()))|r\(Int(cornerRadius.rounded()))|\(cropAlignment.rawValue)"
-    }
-
-    private var synchronousWarmImage: UIImage? {
-        if let renderedImage, renderedKey == requestKey {
-            return renderedImage
+enum AuraMetadataAttributedStringBuilder {
+    @MainActor
+    static func make(
+        text: String,
+        fontSize: CGFloat = 18,
+        textColor: UIColor = UIColor(white: 0.64, alpha: 1.0)
+    ) -> NSAttributedString {
+        let font = UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .medium)
+        let baseAttributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: textColor
+        ]
+        guard text.contains("★") else {
+            return NSAttributedString(string: text, attributes: baseAttributes)
         }
-        for candidate in candidateURLs {
-            let req = buildRequest(for: candidate)
-            let renderCacheKey = AuraParallaxCardImageCache.shared.cacheKey(
+
+        let result = NSMutableAttributedString()
+        let parts = text.components(separatedBy: "★")
+        let symbolConfig = UIImage.SymbolConfiguration(pointSize: max(fontSize - 1, 16), weight: .semibold)
+        let starImage = UIImage(systemName: AuraSymbols.rating, withConfiguration: symbolConfig)?
+            .withTintColor(textColor, renderingMode: .alwaysOriginal)
+
+        for (index, part) in parts.enumerated() {
+            if !part.isEmpty {
+                result.append(NSAttributedString(string: part, attributes: baseAttributes))
+            }
+            if index < parts.count - 1, let starImage {
+                let attachment = NSTextAttachment()
+                attachment.image = starImage
+                let yOffset = (font.capHeight - starImage.size.height) * 0.5
+                attachment.bounds = CGRect(x: 0, y: yOffset, width: starImage.size.width, height: starImage.size.height)
+                result.append(NSAttributedString(attachment: attachment))
+            }
+        }
+        return result
+    }
+}
+
+/// Genuine UIKit focusable `UIButton` owning `UIImageView(adjustsImageWhenAncestorFocused = true)`
+/// directly as a child subview so tvOS UIFocusSystem activates real `_UIStackedImageContainerLayer`
+/// 3D parallax tilt, specular highlight sweep, luminous rim, elevation shadow, and `focusedFrameGuide`.
+@MainActor
+final class AuraParallaxCardControl: UIButton, UIContextMenuInteractionDelegate {
+    let posterImageView = UIImageView()
+
+    private let overlayClipContainer = UIView()
+    private let bottomScrimLayer = CAGradientLayer()
+    private let insetStackView = UIStackView()
+    private let insetTitleLabel = UILabel()
+    private let progressTrackView = UIView()
+    private let progressFillView = UIView()
+    private var progressFillWidthConstraint: NSLayoutConstraint?
+
+    private let topLeadingBadgeContainer = UIView()
+    private let topLeadingBadgeLabel = UILabel()
+
+    private let watchedBadgeContainer = UIView()
+    private let watchedIconView = UIImageView()
+
+    private let focusPlayContainer = UIView()
+    private let focusPlayIconView = UIImageView()
+
+    private let spoilerBlurView = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
+    private let spoilerPillView = UIView()
+    private let spoilerIconView = UIImageView()
+    private let spoilerLabel = UILabel()
+
+    private var contextMenuInteractionRef: UIContextMenuInteraction?
+    nonisolated(unsafe) private var imageLoadTask: Task<Void, Never>?
+    private var currentRequestKey: String = ""
+    private var currentOverlaySpec = AuraParallaxCardOverlaySpec()
+    private var currentCornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius
+    private var currentCardSize: CGSize = AuraDesignMetrics.homeShelfCardSize
+
+    var onSelect: (() -> Void)?
+    var onFocusChanged: ((Bool) -> Void)?
+    var onContextMenuActions: (() -> [AuraCardMenuAction])? {
+        didSet {
+            updateContextMenuInteraction()
+        }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        setupHierarchy()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        imageLoadTask?.cancel()
+    }
+
+    private func setupHierarchy() {
+        backgroundColor = .clear
+        clipsToBounds = false
+        isUserInteractionEnabled = true
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+
+        addTarget(self, action: #selector(handlePrimaryAction), for: .primaryActionTriggered)
+
+        posterImageView.translatesAutoresizingMaskIntoConstraints = false
+        posterImageView.backgroundColor = .clear
+        posterImageView.contentMode = .scaleToFill
+        posterImageView.clipsToBounds = false
+        posterImageView.adjustsImageWhenAncestorFocused = true
+        posterImageView.isUserInteractionEnabled = false
+        addSubview(posterImageView)
+
+        NSLayoutConstraint.activate([
+            posterImageView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            posterImageView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            posterImageView.topAnchor.constraint(equalTo: topAnchor),
+            posterImageView.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+
+        let hostOverlay = posterImageView.overlayContentView
+        hostOverlay.clipsToBounds = false
+        hostOverlay.isUserInteractionEnabled = false
+
+        overlayClipContainer.translatesAutoresizingMaskIntoConstraints = false
+        overlayClipContainer.backgroundColor = .clear
+        overlayClipContainer.clipsToBounds = true
+        overlayClipContainer.layer.cornerCurve = .continuous
+        overlayClipContainer.isUserInteractionEnabled = false
+        hostOverlay.addSubview(overlayClipContainer)
+
+        NSLayoutConstraint.activate([
+            overlayClipContainer.leadingAnchor.constraint(equalTo: hostOverlay.leadingAnchor),
+            overlayClipContainer.trailingAnchor.constraint(equalTo: hostOverlay.trailingAnchor),
+            overlayClipContainer.topAnchor.constraint(equalTo: hostOverlay.topAnchor),
+            overlayClipContainer.bottomAnchor.constraint(equalTo: hostOverlay.bottomAnchor)
+        ])
+
+        // Bottom dark scrim gradient for inset Continue Watching title / Episode progress
+        bottomScrimLayer.colors = [
+            UIColor.clear.cgColor,
+            UIColor.black.withAlphaComponent(0.45).cgColor,
+            UIColor.black.withAlphaComponent(0.84).cgColor
+        ]
+        bottomScrimLayer.locations = [0.42, 0.72, 1.0]
+        bottomScrimLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
+        bottomScrimLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
+        bottomScrimLayer.isHidden = true
+        overlayClipContainer.layer.addSublayer(bottomScrimLayer)
+
+        // Genuine UIVisualEffectView(.dark) Spoiler Shield overlay
+        spoilerBlurView.translatesAutoresizingMaskIntoConstraints = false
+        spoilerBlurView.isHidden = true
+        spoilerBlurView.isUserInteractionEnabled = false
+        overlayClipContainer.addSubview(spoilerBlurView)
+        NSLayoutConstraint.activate([
+            spoilerBlurView.leadingAnchor.constraint(equalTo: overlayClipContainer.leadingAnchor),
+            spoilerBlurView.trailingAnchor.constraint(equalTo: overlayClipContainer.trailingAnchor),
+            spoilerBlurView.topAnchor.constraint(equalTo: overlayClipContainer.topAnchor),
+            spoilerBlurView.bottomAnchor.constraint(equalTo: overlayClipContainer.bottomAnchor)
+        ])
+
+        spoilerPillView.translatesAutoresizingMaskIntoConstraints = false
+        spoilerPillView.backgroundColor = UIColor.white.withAlphaComponent(0.14)
+        spoilerPillView.layer.cornerRadius = 18
+        spoilerPillView.layer.cornerCurve = .continuous
+        spoilerBlurView.contentView.addSubview(spoilerPillView)
+
+        let spoilerStack = UIStackView()
+        spoilerStack.translatesAutoresizingMaskIntoConstraints = false
+        spoilerStack.axis = .horizontal
+        spoilerStack.alignment = .center
+        spoilerStack.spacing = 8
+
+        let eyeConfig = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
+        spoilerIconView.image = UIImage(systemName: "eye.slash.fill", withConfiguration: eyeConfig)?
+            .withTintColor(UIColor.white.withAlphaComponent(0.92), renderingMode: .alwaysOriginal)
+        spoilerLabel.text = "Spoiler Shield"
+        spoilerLabel.font = UIFont.systemFont(ofSize: 18, weight: .semibold)
+        spoilerLabel.textColor = UIColor.white.withAlphaComponent(0.92)
+        spoilerStack.addArrangedSubview(spoilerIconView)
+        spoilerStack.addArrangedSubview(spoilerLabel)
+        spoilerPillView.addSubview(spoilerStack)
+
+        NSLayoutConstraint.activate([
+            spoilerPillView.centerXAnchor.constraint(equalTo: spoilerBlurView.contentView.centerXAnchor),
+            spoilerPillView.centerYAnchor.constraint(equalTo: spoilerBlurView.contentView.centerYAnchor),
+            spoilerStack.leadingAnchor.constraint(equalTo: spoilerPillView.leadingAnchor, constant: 14),
+            spoilerStack.trailingAnchor.constraint(equalTo: spoilerPillView.trailingAnchor, constant: -14),
+            spoilerStack.topAnchor.constraint(equalTo: spoilerPillView.topAnchor, constant: 8),
+            spoilerStack.bottomAnchor.constraint(equalTo: spoilerPillView.bottomAnchor, constant: -8)
+        ])
+
+        // Inset title & progress bar stack
+        insetStackView.translatesAutoresizingMaskIntoConstraints = false
+        insetStackView.axis = .vertical
+        insetStackView.alignment = .fill
+        insetStackView.spacing = 7
+        insetStackView.isHidden = true
+        overlayClipContainer.addSubview(insetStackView)
+
+        insetTitleLabel.font = UIFont.systemFont(ofSize: 18, weight: .semibold)
+        insetTitleLabel.textColor = .white
+        insetTitleLabel.numberOfLines = 1
+        insetTitleLabel.lineBreakMode = .byTruncatingTail
+        insetTitleLabel.layer.shadowColor = UIColor.black.cgColor
+        insetTitleLabel.layer.shadowOpacity = 0.55
+        insetTitleLabel.layer.shadowRadius = 2
+        insetTitleLabel.layer.shadowOffset = CGSize(width: 0, height: 1)
+
+        progressTrackView.translatesAutoresizingMaskIntoConstraints = false
+        progressTrackView.backgroundColor = UIColor.white.withAlphaComponent(0.30)
+        progressTrackView.layer.cornerRadius = 2
+        progressTrackView.clipsToBounds = true
+        progressTrackView.heightAnchor.constraint(equalToConstant: 4).isActive = true
+
+        progressFillView.translatesAutoresizingMaskIntoConstraints = false
+        progressFillView.backgroundColor = UIColor.white.withAlphaComponent(0.96)
+        progressFillView.layer.cornerRadius = 2
+        progressTrackView.addSubview(progressFillView)
+
+        let fillWidth = progressFillView.widthAnchor.constraint(equalToConstant: 8)
+        progressFillWidthConstraint = fillWidth
+        NSLayoutConstraint.activate([
+            progressFillView.leadingAnchor.constraint(equalTo: progressTrackView.leadingAnchor),
+            progressFillView.topAnchor.constraint(equalTo: progressTrackView.topAnchor),
+            progressFillView.bottomAnchor.constraint(equalTo: progressTrackView.bottomAnchor),
+            fillWidth
+        ])
+
+        insetStackView.addArrangedSubview(insetTitleLabel)
+        insetStackView.addArrangedSubview(progressTrackView)
+
+        NSLayoutConstraint.activate([
+            insetStackView.leadingAnchor.constraint(equalTo: overlayClipContainer.leadingAnchor, constant: 14),
+            insetStackView.trailingAnchor.constraint(equalTo: overlayClipContainer.trailingAnchor, constant: -14),
+            insetStackView.bottomAnchor.constraint(equalTo: overlayClipContainer.bottomAnchor, constant: -12)
+        ])
+
+        // Top-leading pill badge ("New Episode", "This Film")
+        topLeadingBadgeContainer.translatesAutoresizingMaskIntoConstraints = false
+        topLeadingBadgeContainer.backgroundColor = UIColor.white.withAlphaComponent(0.94)
+        topLeadingBadgeContainer.layer.cornerRadius = 15
+        topLeadingBadgeContainer.layer.cornerCurve = .continuous
+        topLeadingBadgeContainer.isHidden = true
+        overlayClipContainer.addSubview(topLeadingBadgeContainer)
+
+        topLeadingBadgeLabel.translatesAutoresizingMaskIntoConstraints = false
+        topLeadingBadgeLabel.font = UIFont.systemFont(ofSize: 18, weight: .bold)
+        topLeadingBadgeLabel.textColor = .black
+        topLeadingBadgeContainer.addSubview(topLeadingBadgeLabel)
+
+        NSLayoutConstraint.activate([
+            topLeadingBadgeContainer.leadingAnchor.constraint(equalTo: overlayClipContainer.leadingAnchor, constant: 10),
+            topLeadingBadgeContainer.topAnchor.constraint(equalTo: overlayClipContainer.topAnchor, constant: 10),
+            topLeadingBadgeLabel.leadingAnchor.constraint(equalTo: topLeadingBadgeContainer.leadingAnchor, constant: 12),
+            topLeadingBadgeLabel.trailingAnchor.constraint(equalTo: topLeadingBadgeContainer.trailingAnchor, constant: -12),
+            topLeadingBadgeLabel.topAnchor.constraint(equalTo: topLeadingBadgeContainer.topAnchor, constant: 4),
+            topLeadingBadgeLabel.bottomAnchor.constraint(equalTo: topLeadingBadgeContainer.bottomAnchor, constant: -4)
+        ])
+
+        // Top-trailing watched checkmark circle
+        watchedBadgeContainer.translatesAutoresizingMaskIntoConstraints = false
+        watchedBadgeContainer.backgroundColor = UIColor.black.withAlphaComponent(0.65)
+        watchedBadgeContainer.layer.cornerRadius = 16
+        watchedBadgeContainer.isHidden = true
+        overlayClipContainer.addSubview(watchedBadgeContainer)
+
+        let checkConfig = UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)
+        watchedIconView.translatesAutoresizingMaskIntoConstraints = false
+        watchedIconView.image = UIImage(systemName: AuraSymbols.watchedFill, withConfiguration: checkConfig)?
+            .withTintColor(.white, renderingMode: .alwaysOriginal)
+        watchedBadgeContainer.addSubview(watchedIconView)
+
+        NSLayoutConstraint.activate([
+            watchedBadgeContainer.trailingAnchor.constraint(equalTo: overlayClipContainer.trailingAnchor, constant: -10),
+            watchedBadgeContainer.topAnchor.constraint(equalTo: overlayClipContainer.topAnchor, constant: 10),
+            watchedBadgeContainer.widthAnchor.constraint(equalToConstant: 32),
+            watchedBadgeContainer.heightAnchor.constraint(equalToConstant: 32),
+            watchedIconView.centerXAnchor.constraint(equalTo: watchedBadgeContainer.centerXAnchor),
+            watchedIconView.centerYAnchor.constraint(equalTo: watchedBadgeContainer.centerYAnchor)
+        ])
+
+        // Centered play icon circle shown when episode card is focused
+        focusPlayContainer.translatesAutoresizingMaskIntoConstraints = false
+        focusPlayContainer.backgroundColor = UIColor.black.withAlphaComponent(0.56)
+        focusPlayContainer.layer.cornerRadius = 24
+        focusPlayContainer.alpha = 0
+        focusPlayContainer.isHidden = true
+        overlayClipContainer.addSubview(focusPlayContainer)
+
+        let playConfig = UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)
+        focusPlayIconView.translatesAutoresizingMaskIntoConstraints = false
+        focusPlayIconView.image = UIImage(systemName: AuraSymbols.play, withConfiguration: playConfig)?
+            .withTintColor(.white, renderingMode: .alwaysOriginal)
+        focusPlayContainer.addSubview(focusPlayIconView)
+
+        NSLayoutConstraint.activate([
+            focusPlayContainer.centerXAnchor.constraint(equalTo: overlayClipContainer.centerXAnchor),
+            focusPlayContainer.centerYAnchor.constraint(equalTo: overlayClipContainer.centerYAnchor),
+            focusPlayContainer.widthAnchor.constraint(equalToConstant: 48),
+            focusPlayContainer.heightAnchor.constraint(equalToConstant: 48),
+            focusPlayIconView.centerXAnchor.constraint(equalTo: focusPlayContainer.centerXAnchor, constant: 1),
+            focusPlayIconView.centerYAnchor.constraint(equalTo: focusPlayContainer.centerYAnchor)
+        ])
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        bottomScrimLayer.frame = overlayClipContainer.bounds
+        CATransaction.commit()
+        updateProgressFillWidth()
+    }
+
+    @objc private func handlePrimaryAction() {
+        onSelect?()
+    }
+
+    private func updateContextMenuInteraction() {
+        if onContextMenuActions != nil {
+            if contextMenuInteractionRef == nil {
+                let interaction = UIContextMenuInteraction(delegate: self)
+                addInteraction(interaction)
+                contextMenuInteractionRef = interaction
+            }
+        } else if let existing = contextMenuInteractionRef {
+            removeInteraction(existing)
+            contextMenuInteractionRef = nil
+        }
+    }
+
+    func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        guard let actions = onContextMenuActions?(), !actions.isEmpty else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+            let uiActions = actions.map { action in
+                UIAction(
+                    title: action.title,
+                    image: UIImage(systemName: action.systemImage),
+                    attributes: action.isDestructive ? .destructive : []
+                ) { _ in
+                    action.handler()
+                }
+            }
+            return UIMenu(title: "", children: uiActions)
+        }
+    }
+
+    override func didUpdateFocus(
+        in context: UIFocusUpdateContext,
+        with coordinator: UIFocusAnimationCoordinator
+    ) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        let focusedNow = isFocused
+        onFocusChanged?(focusedNow)
+
+        let showPlay = focusedNow && currentOverlaySpec.showPlayIconOnFocus && !currentOverlaySpec.spoilerBlurActive
+        let showSpoiler = currentOverlaySpec.spoilerBlurActive && !focusedNow
+
+        coordinator.addCoordinatedAnimations {
+            self.focusPlayContainer.isHidden = !showPlay && self.focusPlayContainer.alpha < 0.01
+            self.focusPlayContainer.alpha = showPlay ? 1.0 : 0.0
+            self.spoilerBlurView.isHidden = false
+            self.spoilerBlurView.alpha = showSpoiler ? 1.0 : 0.0
+            self.superview?.layoutIfNeeded()
+        } completion: {
+            self.focusPlayContainer.isHidden = !showPlay
+            self.spoilerBlurView.isHidden = !showSpoiler
+        }
+    }
+
+    func prepareForReuse() {
+        imageLoadTask?.cancel()
+        imageLoadTask = nil
+        currentRequestKey = ""
+        onSelect = nil
+        onFocusChanged = nil
+        onContextMenuActions = nil
+    }
+
+    func configure(
+        item: AuraParallaxCardItem,
+        cardSize: CGSize,
+        cornerRadius: CGFloat,
+        displayScale: CGFloat
+    ) {
+        currentCardSize = cardSize
+        currentCornerRadius = cornerRadius
+        currentOverlaySpec = item.overlaySpec
+
+        accessibilityIdentifier = item.accessibilityId
+        accessibilityLabel = item.accessibilityLabel
+        accessibilityValue = item.accessibilityValue
+        accessibilityHint = item.accessibilityHint
+
+        overlayClipContainer.layer.cornerRadius = cornerRadius
+
+        // Configure overlays
+        let spec = item.overlaySpec
+        let hasInsetTitle = (spec.insetBottomScrimTitle?.isEmpty == false)
+        let hasProgress = (spec.progress ?? 0) > 0 && (spec.progress ?? 0) < 0.90
+        bottomScrimLayer.isHidden = !(hasInsetTitle || hasProgress)
+        insetStackView.isHidden = !(hasInsetTitle || hasProgress)
+        insetTitleLabel.isHidden = !hasInsetTitle
+        insetTitleLabel.text = spec.insetBottomScrimTitle
+        progressTrackView.isHidden = !hasProgress
+        updateProgressFillWidth()
+
+        if let badge = spec.topLeadingBadge, !badge.isEmpty {
+            topLeadingBadgeLabel.text = badge
+            topLeadingBadgeContainer.isHidden = false
+        } else {
+            topLeadingBadgeContainer.isHidden = true
+        }
+
+        watchedBadgeContainer.isHidden = !spec.isWatched
+
+        let showPlay = isFocused && spec.showPlayIconOnFocus && !spec.spoilerBlurActive
+        focusPlayContainer.isHidden = !showPlay
+        focusPlayContainer.alpha = showPlay ? 1.0 : 0.0
+
+        let showSpoiler = spec.spoilerBlurActive && !isFocused
+        spoilerBlurView.isHidden = !showSpoiler
+        spoilerBlurView.alpha = showSpoiler ? 1.0 : 0.0
+
+        // Resolve artwork synchronously from cache if warm, else load asynchronously
+        let revisionStore = AuraArtworkRevisionStore.shared
+        let requests: [AuraArtworkRequest] = item.candidateURLs.map { url in
+            let rev = revisionStore.effectiveRevisionToken(for: url.absoluteString, explicit: nil)
+            return AuraArtworkRequest.make(
+                url: url,
+                role: item.role,
+                logicalSize: cardSize,
+                displayScale: displayScale,
+                cropMode: .none,
+                revisionToken: rev
+            )
+        }
+
+        let newKey: String = {
+            if requests.isEmpty {
+                return "empty|\(Int(cardSize.width))x\(Int(cardSize.height))|\(item.placeholderIcon)"
+            }
+            let part = requests.map(\.memoryCacheKey).joined(separator: ",")
+            return "\(part)|\(Int(cardSize.width.rounded()))x\(Int(cardSize.height.rounded()))|r\(Int(cornerRadius.rounded()))|\(item.cropAlignment.rawValue)|@\(Int(max(displayScale, 1.0).rounded()))"
+        }()
+
+        guard newKey != currentRequestKey else { return }
+        currentRequestKey = newKey
+        imageLoadTask?.cancel()
+        imageLoadTask = nil
+
+        for req in requests {
+            let renderKey = AuraParallaxCardImageCache.shared.cacheKey(
                 sourceIdentity: req.memoryCacheKey,
                 size: cardSize,
                 cornerRadius: cornerRadius,
-                alignment: cropAlignment,
+                alignment: item.cropAlignment,
                 displayScale: displayScale
             )
-            if let hit = AuraParallaxCardImageCache.shared.cachedImage(for: renderCacheKey) {
-                return hit
-            }
-        }
-        return nil
-    }
-
-    var body: some View {
-        let resolvedImage: UIImage = synchronousWarmImage
-            ?? AuraParallaxCardImageCache.shared.placeholderImage(
-                size: cardSize,
-                cornerRadius: cornerRadius,
-                iconName: placeholderIcon,
-                displayScale: displayScale
-            )
-        let isPlaceholder = (synchronousWarmImage == nil)
-
-        AuraNativeParallaxUIImageView(
-            image: resolvedImage,
-            isPlaceholder: isPlaceholder,
-            cardSize: cardSize,
-            cornerRadius: cornerRadius,
-            reduceMotion: reduceMotion,
-            hasOverlay: hasOverlay,
-            overlay: overlay()
-        )
-        .frame(width: cardSize.width, height: cardSize.height)
-        .task(id: requestKey) {
-            AuraImageCache.shared.updateDisplayScale(displayScale)
-            let currentKey = requestKey
-            let candidates = candidateURLs
-            guard !candidates.isEmpty else {
-                renderedImage = nil
-                renderedKey = currentKey
+            if let hit = AuraParallaxCardImageCache.shared.cachedImage(for: renderKey) {
+                posterImageView.image = hit
                 return
             }
+        }
 
-            let targetSize = cardSize
-            let targetRadius = cornerRadius
-            let targetAlignment = cropAlignment
-            let scale = displayScale
+        posterImageView.image = AuraParallaxCardImageCache.shared.placeholderImage(
+            size: cardSize,
+            cornerRadius: cornerRadius,
+            iconName: item.placeholderIcon,
+            displayScale: displayScale
+        )
 
+        guard !item.candidateURLs.isEmpty else { return }
+        let expectedKey = newKey
+        let targetSize = cardSize
+        let targetRadius = cornerRadius
+        let targetAlignment = item.cropAlignment
+        let candidates = item.candidateURLs
+        let role = item.role
+
+        imageLoadTask = Task { @MainActor [weak self] in
+            AuraImageCache.shared.updateDisplayScale(displayScale)
             let resolved = await AuraImageLoadResolver.resolveOrderedWithProvisional(
                 candidates: candidates,
                 warmLookup: { candidate in
-                    let req = buildRequest(for: candidate)
+                    let rev = AuraArtworkRevisionStore.shared.effectiveRevisionToken(for: candidate.absoluteString, explicit: nil)
+                    let req = AuraArtworkRequest.make(
+                        url: candidate,
+                        role: role,
+                        logicalSize: targetSize,
+                        displayScale: displayScale,
+                        cropMode: .none,
+                        revisionToken: rev
+                    )
                     return AuraImageCache.shared.cachedUIImage(for: req, markPresentationAccess: true)
                 },
                 asyncLoader: { candidate in
-                    let req = buildRequest(for: candidate)
+                    let rev = AuraArtworkRevisionStore.shared.effectiveRevisionToken(for: candidate.absoluteString, explicit: nil)
+                    let req = AuraArtworkRequest.make(
+                        url: candidate,
+                        role: role,
+                        logicalSize: targetSize,
+                        displayScale: displayScale,
+                        cropMode: .none,
+                        revisionToken: rev
+                    )
                     return await AuraImageCache.shared.loadUIImage(for: req, isPrefetch: false)
                 },
-                onProvisional: { provisionalURL, _, provisionalImage in
-                    guard requestKey == currentKey else { return }
-                    let req = buildRequest(for: provisionalURL)
+                onProvisional: { [weak self] provisionalURL, _, provisionalImage in
+                    guard let self, self.currentRequestKey == expectedKey else { return }
+                    let rev = AuraArtworkRevisionStore.shared.effectiveRevisionToken(for: provisionalURL.absoluteString, explicit: nil)
+                    let req = AuraArtworkRequest.make(
+                        url: provisionalURL,
+                        role: role,
+                        logicalSize: targetSize,
+                        displayScale: displayScale,
+                        cropMode: .none,
+                        revisionToken: rev
+                    )
                     let renderKey = AuraParallaxCardImageCache.shared.cacheKey(
                         sourceIdentity: req.memoryCacheKey,
                         size: targetSize,
                         cornerRadius: targetRadius,
                         alignment: targetAlignment,
-                        displayScale: scale
+                        displayScale: displayScale
                     )
-                    if let cached = AuraParallaxCardImageCache.shared.cachedImage(for: renderKey) {
-                        renderedImage = cached
-                        renderedKey = currentKey
-                    } else {
-                        let rounded = AuraParallaxCardImageCache.shared.renderAndCache(
+                    let rounded = AuraParallaxCardImageCache.shared.cachedImage(for: renderKey)
+                        ?? AuraParallaxCardImageCache.shared.renderAndCache(
                             source: provisionalImage,
                             cacheKey: renderKey,
                             size: targetSize,
                             cornerRadius: targetRadius,
                             alignment: targetAlignment,
-                            displayScale: scale
+                            displayScale: displayScale
                         )
-                        renderedImage = rounded
-                        renderedKey = currentKey
-                    }
+                    self.posterImageView.image = rounded
                 }
             )
 
-            guard !Task.isCancelled, requestKey == currentKey else { return }
-            if let resolved {
-                let req = buildRequest(for: resolved.url)
-                let renderKey = AuraParallaxCardImageCache.shared.cacheKey(
-                    sourceIdentity: req.memoryCacheKey,
-                    size: targetSize,
-                    cornerRadius: targetRadius,
-                    alignment: targetAlignment,
-                    displayScale: scale
-                )
-                let rounded: UIImage
-                if let cached = AuraParallaxCardImageCache.shared.cachedImage(for: renderKey) {
-                    rounded = cached
-                } else {
-                    rounded = await Task.detached(priority: .userInitiated) {
-                        AuraParallaxCardImageCache.shared.renderAndCache(
-                            source: resolved.image,
-                            cacheKey: renderKey,
-                            size: targetSize,
-                            cornerRadius: targetRadius,
-                            alignment: targetAlignment,
-                            displayScale: scale
-                        )
-                    }.value
-                }
-                guard !Task.isCancelled, requestKey == currentKey else { return }
-                renderedImage = rounded
-                renderedKey = currentKey
+            guard !Task.isCancelled, let self, self.currentRequestKey == expectedKey, let resolved else { return }
+            let rev = AuraArtworkRevisionStore.shared.effectiveRevisionToken(for: resolved.url.absoluteString, explicit: nil)
+            let req = AuraArtworkRequest.make(
+                url: resolved.url,
+                role: role,
+                logicalSize: targetSize,
+                displayScale: displayScale,
+                cropMode: .none,
+                revisionToken: rev
+            )
+            let renderKey = AuraParallaxCardImageCache.shared.cacheKey(
+                sourceIdentity: req.memoryCacheKey,
+                size: targetSize,
+                cornerRadius: targetRadius,
+                alignment: targetAlignment,
+                displayScale: displayScale
+            )
+            let rounded: UIImage
+            if let hit = AuraParallaxCardImageCache.shared.cachedImage(for: renderKey) {
+                rounded = hit
             } else {
-                renderedImage = nil
-                renderedKey = currentKey
+                rounded = await Task.detached(priority: .userInitiated) {
+                    AuraParallaxCardImageCache.shared.renderAndCache(
+                        source: resolved.image,
+                        cacheKey: renderKey,
+                        size: targetSize,
+                        cornerRadius: targetRadius,
+                        alignment: targetAlignment,
+                        displayScale: displayScale
+                    )
+                }.value
             }
+            guard !Task.isCancelled, self.currentRequestKey == expectedKey else { return }
+            self.posterImageView.image = rounded
         }
     }
-}
 
-extension AuraParallaxArtworkView where Overlay == EmptyView {
-    init(
-        candidateURLs: [URL],
-        role: AuraArtworkRole,
-        cardSize: CGSize,
-        cornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius,
-        cropAlignment: AuraParallaxCropAlignment = .top,
-        placeholderIcon: String = "film"
-    ) {
-        self.candidateURLs = candidateURLs
-        self.role = role
-        self.cardSize = cardSize
-        self.cornerRadius = cornerRadius
-        self.cropAlignment = cropAlignment
-        self.placeholderIcon = placeholderIcon
-        self.hasOverlay = false
-        self.overlay = { EmptyView() }
+    private func updateProgressFillWidth() {
+        guard let progress = currentOverlaySpec.progress, progress > 0 else { return }
+        let trackWidth = max(currentCardSize.width - 28, 16)
+        progressFillWidthConstraint?.constant = max(trackWidth * min(progress, 1.0), 8)
     }
 }
 
-private final class AuraParallaxContainerView: UIView {
-    let imageView = UIImageView()
+/// Hosts `AuraParallaxCardControl` alongside optional external caption labels anchored directly
+/// to `cardControl.posterImageView.focusedFrameGuide.bottomAnchor` so captions move in hardware
+/// lockstep with tvOS 3D parallax elevation (zero fake `.offset(y:)` shifts).
+@MainActor
+final class AuraParallaxCaptionHostView: UIView {
+    let cardControl = AuraParallaxCardControl(type: .custom)
+    private let captionStackView = UIStackView()
+    private let titleLabel = UILabel()
+    private let subtitleLabel = UILabel()
+
+    private var cardWidthConstraint: NSLayoutConstraint?
+    private var cardHeightConstraint: NSLayoutConstraint?
+    private var lastTitle: String?
+    private var lastSubtitle: String?
+
+    var onFocusChanged: ((Bool) -> Void)?
+
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        [cardControl]
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
         clipsToBounds = false
-        isUserInteractionEnabled = false
+        isUserInteractionEnabled = true
 
-        imageView.translatesAutoresizingMaskIntoConstraints = false
-        imageView.backgroundColor = .clear
-        imageView.contentMode = .scaleToFill
-        imageView.clipsToBounds = false
-        imageView.adjustsImageWhenAncestorFocused = true
-        imageView.isUserInteractionEnabled = false
-        addSubview(imageView)
+        cardControl.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(cardControl)
+
+        let w = cardControl.widthAnchor.constraint(equalToConstant: AuraDesignMetrics.homeShelfCardSize.width)
+        let h = cardControl.heightAnchor.constraint(equalToConstant: AuraDesignMetrics.homeShelfCardSize.height)
+        cardWidthConstraint = w
+        cardHeightConstraint = h
+
+        captionStackView.translatesAutoresizingMaskIntoConstraints = false
+        captionStackView.axis = .vertical
+        captionStackView.alignment = .leading
+        captionStackView.spacing = 4
+        captionStackView.isUserInteractionEnabled = false
+        addSubview(captionStackView)
+
+        titleLabel.font = UIFont.systemFont(ofSize: 19, weight: .semibold)
+        titleLabel.textColor = UIColor.white.withAlphaComponent(0.92)
+        titleLabel.numberOfLines = 1
+        titleLabel.lineBreakMode = .byTruncatingTail
+
+        subtitleLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 18, weight: .medium)
+        subtitleLabel.textColor = UIColor(white: 0.64, alpha: 1.0)
+        subtitleLabel.numberOfLines = 1
+        subtitleLabel.lineBreakMode = .byTruncatingTail
+
+        captionStackView.addArrangedSubview(titleLabel)
+        captionStackView.addArrangedSubview(subtitleLabel)
 
         NSLayoutConstraint.activate([
-            imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            imageView.topAnchor.constraint(equalTo: topAnchor),
-            imageView.bottomAnchor.constraint(equalTo: bottomAnchor)
+            cardControl.topAnchor.constraint(equalTo: topAnchor),
+            cardControl.leadingAnchor.constraint(equalTo: leadingAnchor),
+            w,
+            h,
+            // Hardware-synchronized caption anchor pinned directly to UIImageView.focusedFrameGuide!
+            captionStackView.topAnchor.constraint(
+                equalTo: cardControl.posterImageView.focusedFrameGuide.bottomAnchor,
+                constant: 12
+            ),
+            captionStackView.leadingAnchor.constraint(equalTo: cardControl.leadingAnchor),
+            captionStackView.trailingAnchor.constraint(equalTo: cardControl.trailingAnchor)
         ])
     }
 
@@ -1264,94 +1734,770 @@ private final class AuraParallaxContainerView: UIView {
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+
+    func prepareForReuse() {
+        cardControl.prepareForReuse()
+        onFocusChanged = nil
+    }
+
+    func configure(
+        item: AuraParallaxCardItem,
+        cardSize: CGSize,
+        cornerRadius: CGFloat,
+        displayScale: CGFloat,
+        onSelect: @escaping () -> Void,
+        onFocusChanged: ((Bool) -> Void)?,
+        onContextMenuActions: (() -> [AuraCardMenuAction])?
+    ) {
+        if cardWidthConstraint?.constant != cardSize.width {
+            cardWidthConstraint?.constant = cardSize.width
+        }
+        if cardHeightConstraint?.constant != cardSize.height {
+            cardHeightConstraint?.constant = cardSize.height
+        }
+
+        self.onFocusChanged = onFocusChanged
+        cardControl.onSelect = onSelect
+        cardControl.onContextMenuActions = onContextMenuActions
+        cardControl.onFocusChanged = { [weak self] focused in
+            guard let self else { return }
+            self.titleLabel.textColor = focused ? .white : UIColor.white.withAlphaComponent(0.92)
+            self.onFocusChanged?(focused)
+        }
+        cardControl.configure(
+            item: item,
+            cardSize: cardSize,
+            cornerRadius: cornerRadius,
+            displayScale: displayScale
+        )
+
+        let hasTitle = (item.title?.isEmpty == false)
+        let hasSubtitle = (item.subtitle?.isEmpty == false)
+        captionStackView.isHidden = !(hasTitle || hasSubtitle)
+
+        if lastTitle != item.title {
+            lastTitle = item.title
+            titleLabel.isHidden = !hasTitle
+            titleLabel.text = item.title
+        }
+        titleLabel.textColor = cardControl.isFocused ? .white : UIColor.white.withAlphaComponent(0.92)
+
+        if lastSubtitle != item.subtitle {
+            lastSubtitle = item.subtitle
+            subtitleLabel.isHidden = !hasSubtitle
+            if let subtitle = item.subtitle, !subtitle.isEmpty {
+                subtitleLabel.attributedText = AuraMetadataAttributedStringBuilder.make(
+                    text: subtitle,
+                    fontSize: 18
+                )
+            } else {
+                subtitleLabel.attributedText = nil
+            }
+        }
+    }
 }
 
-private struct AuraNativeParallaxUIImageView<Overlay: View>: UIViewRepresentable {
-    let image: UIImage
-    let isPlaceholder: Bool
+/// Standalone SwiftUI bridge for a genuinely focusable UIKit 3D parallax card (`UIButton` + `UIImageView.adjustsImageWhenAncestorFocused`
+/// + `focusedFrameGuide` external captions). Use for isolated cards or non-collection surfaces.
+struct AuraFocusableParallaxCardView: UIViewRepresentable {
+    let item: AuraParallaxCardItem
     let cardSize: CGSize
-    let cornerRadius: CGFloat
-    let reduceMotion: Bool
-    let hasOverlay: Bool
-    let overlay: Overlay
+    var cornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius
+    var requestFocusTick: Int = 0
+    var shouldFocus: Bool = false
+    let onSelect: () -> Void
+    var onFocusChanged: ((Bool) -> Void)? = nil
+    var onContextMenuActions: (() -> [AuraCardMenuAction])? = nil
+
+    @Environment(\.displayScale) private var displayScale
+
+    static func totalHeight(for cardSize: CGSize, hasCaption: Bool) -> CGFloat {
+        hasCaption ? (cardSize.height + 64) : cardSize.height
+    }
 
     final class Coordinator {
-        var lastImageID: ObjectIdentifier?
-        var wasPlaceholder: Bool = true
-        var overlayHostingController: UIHostingController<Overlay>?
+        var lastFocusTick: Int = -1
     }
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
 
-    func makeUIView(context: Context) -> AuraParallaxContainerView {
-        let container = AuraParallaxContainerView(frame: CGRect(origin: .zero, size: cardSize))
-        container.imageView.image = image
-        context.coordinator.lastImageID = ObjectIdentifier(image)
-        context.coordinator.wasPlaceholder = isPlaceholder
-
-        if hasOverlay {
-            attachOverlay(to: container, coordinator: context.coordinator)
-        }
-
-        return container
+    func makeUIView(context: Context) -> AuraParallaxCaptionHostView {
+        let host = AuraParallaxCaptionHostView(frame: CGRect(origin: .zero, size: cardSize))
+        return host
     }
 
-    private func attachOverlay(to container: AuraParallaxContainerView, coordinator: Coordinator) {
-        let hosting = UIHostingController(rootView: overlay)
-        hosting.view.translatesAutoresizingMaskIntoConstraints = false
-        hosting.view.backgroundColor = .clear
-        hosting.view.isUserInteractionEnabled = false
-        hosting.view.layer.cornerRadius = cornerRadius
-        hosting.view.layer.cornerCurve = .continuous
-        hosting.view.layer.masksToBounds = true
+    func updateUIView(_ host: AuraParallaxCaptionHostView, context: Context) {
+        host.configure(
+            item: item,
+            cardSize: cardSize,
+            cornerRadius: cornerRadius,
+            displayScale: displayScale,
+            onSelect: onSelect,
+            onFocusChanged: onFocusChanged,
+            onContextMenuActions: onContextMenuActions
+        )
+        if shouldFocus && requestFocusTick != context.coordinator.lastFocusTick {
+            context.coordinator.lastFocusTick = requestFocusTick
+            host.setNeedsFocusUpdate()
+            host.updateFocusIfNeeded()
+        }
+    }
 
-        let hostOverlay = container.imageView.overlayContentView
-        hostOverlay.clipsToBounds = false
-        hostOverlay.addSubview(hosting.view)
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: AuraParallaxCaptionHostView, context: Context) -> CGSize? {
+        let hasCaption = (item.title?.isEmpty == false) || (item.subtitle?.isEmpty == false)
+        return CGSize(width: cardSize.width, height: Self.totalHeight(for: cardSize, hasCaption: hasCaption))
+    }
+}
+
+// MARK: - Native UICollectionView Compositional Shelf & Grid (remembersLastFocusedIndexPath + Prefetching)
+
+@MainActor
+final class AuraCompositionalCardCell: UICollectionViewCell {
+    static let reuseIdentifier = "AuraCompositionalCardCell"
+    let hostView = AuraParallaxCaptionHostView()
+
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        [hostView.cardControl]
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        clipsToBounds = false
+        contentView.backgroundColor = .clear
+        contentView.clipsToBounds = false
+        isAccessibilityElement = false
+
+        hostView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(hostView)
         NSLayoutConstraint.activate([
-            hosting.view.leadingAnchor.constraint(equalTo: hostOverlay.leadingAnchor),
-            hosting.view.trailingAnchor.constraint(equalTo: hostOverlay.trailingAnchor),
-            hosting.view.topAnchor.constraint(equalTo: hostOverlay.topAnchor),
-            hosting.view.bottomAnchor.constraint(equalTo: hostOverlay.bottomAnchor)
+            hostView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            hostView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            hostView.topAnchor.constraint(equalTo: contentView.topAnchor),
+            hostView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
         ])
-        coordinator.overlayHostingController = hosting
     }
 
-    func updateUIView(_ container: AuraParallaxContainerView, context: Context) {
-        let currentID = ObjectIdentifier(image)
-        if context.coordinator.lastImageID != currentID {
-            context.coordinator.lastImageID = currentID
-            context.coordinator.wasPlaceholder = isPlaceholder
-            container.imageView.image = image
-        }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
-        if hasOverlay {
-            if let hosting = context.coordinator.overlayHostingController {
-                hosting.rootView = overlay
-                if hosting.view.layer.cornerRadius != cornerRadius {
-                    hosting.view.layer.cornerRadius = cornerRadius
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        hostView.prepareForReuse()
+    }
+}
+
+/// Genuine UIKit `UICollectionView` horizontal shelf with `UICollectionViewCompositionalLayout`,
+/// `remembersLastFocusedIndexPath = true`, `UICollectionViewDataSourcePrefetching`, real cell recycling,
+/// and hardware 3D parallax cells (`UIButton` + `UIImageView.adjustsImageWhenAncestorFocused` + `focusedFrameGuide`).
+struct AuraCompositionalShelfView: UIViewRepresentable {
+    let items: [AuraParallaxCardItem]
+    let cardSize: CGSize
+    var cornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius
+    var spacing: CGFloat = AuraDesignMetrics.homeShelfCardSpacing
+    var horizontalInset: CGFloat = AuraDesignMetrics.screenHorizontalInset
+    var topInset: CGFloat = 18
+    var bottomInset: CGFloat = 24
+    var hasExternalCaption: Bool = true
+    var preferredFocusItemId: String? = nil
+    var focusRequestTick: Int = 0
+    let onSelect: (AuraParallaxCardItem) -> Void
+    var onFocusItem: ((AuraParallaxCardItem) -> Void)? = nil
+    var onBlurItem: ((AuraParallaxCardItem) -> Void)? = nil
+    var onContextMenu: ((AuraParallaxCardItem) -> [AuraCardMenuAction])? = nil
+
+    @Environment(\.displayScale) private var displayScale
+
+    var totalHeight: CGFloat {
+        let cellH = AuraFocusableParallaxCardView.totalHeight(for: cardSize, hasCaption: hasExternalCaption)
+        return cellH + topInset + bottomInset
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
+        var items: [AuraParallaxCardItem] = []
+        var itemsById: [String: AuraParallaxCardItem] = [:]
+        var cardSize: CGSize = AuraDesignMetrics.homeShelfCardSize
+        var cornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius
+        var displayScale: CGFloat = 2.0
+        var onSelect: (AuraParallaxCardItem) -> Void = { _ in }
+        var onFocusItem: ((AuraParallaxCardItem) -> Void)?
+        var onBlurItem: ((AuraParallaxCardItem) -> Void)?
+        var onContextMenu: ((AuraParallaxCardItem) -> [AuraCardMenuAction])?
+        var dataSource: UICollectionViewDiffableDataSource<Int, String>?
+        var requestedFocusIndexPath: IndexPath?
+        var lastFocusTick: Int = -1
+        var lastSnapshotIds: [String] = []
+
+        func makeDataSource(for collectionView: UICollectionView) -> UICollectionViewDiffableDataSource<Int, String> {
+            let ds = UICollectionViewDiffableDataSource<Int, String>(collectionView: collectionView) { [weak self] cv, indexPath, itemId in
+                guard let cell = cv.dequeueReusableCell(
+                    withReuseIdentifier: AuraCompositionalCardCell.reuseIdentifier,
+                    for: indexPath
+                ) as? AuraCompositionalCardCell,
+                      let self,
+                      let item = self.itemsById[itemId] else {
+                    return UICollectionViewCell()
                 }
-            } else {
-                attachOverlay(to: container, coordinator: context.coordinator)
+                self.configure(cell: cell, with: item)
+                return cell
             }
-        } else if let hosting = context.coordinator.overlayHostingController {
-            hosting.view.removeFromSuperview()
-            context.coordinator.overlayHostingController = nil
+            self.dataSource = ds
+            return ds
+        }
+
+        func configure(cell: AuraCompositionalCardCell, with item: AuraParallaxCardItem) {
+            cell.hostView.configure(
+                item: item,
+                cardSize: cardSize,
+                cornerRadius: cornerRadius,
+                displayScale: displayScale,
+                onSelect: { [weak self] in
+                    self?.onSelect(item)
+                },
+                onFocusChanged: { [weak self] focused in
+                    guard let self else { return }
+                    if focused {
+                        self.onFocusItem?(item)
+                    } else {
+                        self.onBlurItem?(item)
+                    }
+                },
+                onContextMenuActions: onContextMenu.map { provider in
+                    { provider(item) }
+                }
+            )
+        }
+
+        func collectionView(_ collectionView: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
+            // Forward focus directly to `cell.hostView.cardControl` (UIButton) so XCUITest sees `.button`
+            // and UIKit still tracks the cell's IndexPath for `remembersLastFocusedIndexPath`.
+            false
+        }
+
+        func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? {
+            if let requested = requestedFocusIndexPath,
+               requested.section == 0,
+               requested.item < items.count {
+                requestedFocusIndexPath = nil
+                return requested
+            }
+            return nil
+        }
+
+        func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
+            guard !indexPaths.isEmpty else { return }
+            var urlsByRole: [AuraArtworkRole: [URL]] = [:]
+            for ip in indexPaths where ip.item < items.count {
+                let item = items[ip.item]
+                if let url = item.candidateURLs.first {
+                    urlsByRole[item.role, default: []].append(url)
+                }
+            }
+            for (role, urls) in urlsByRole {
+                AuraImageCache.shared.prefetch(urls: urls, role: role, limit: urls.count)
+            }
         }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: AuraParallaxContainerView, context: Context) -> CGSize? {
-        cardSize
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    private func makeLayout() -> UICollectionViewCompositionalLayout {
+        let cellHeight = AuraFocusableParallaxCardView.totalHeight(for: cardSize, hasCaption: hasExternalCaption)
+        let itemSize = NSCollectionLayoutSize(
+            widthDimension: .absolute(cardSize.width),
+            heightDimension: .absolute(cellHeight)
+        )
+        let item = NSCollectionLayoutItem(layoutSize: itemSize)
+        let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
+        let section = NSCollectionLayoutSection(group: group)
+        section.interGroupSpacing = spacing
+        section.contentInsets = NSDirectionalEdgeInsets(
+            top: topInset,
+            leading: horizontalInset,
+            bottom: bottomInset,
+            trailing: horizontalInset
+        )
+        let config = UICollectionViewCompositionalLayoutConfiguration()
+        config.scrollDirection = .horizontal
+        return UICollectionViewCompositionalLayout(section: section, configuration: config)
+    }
+
+    func makeUIView(context: Context) -> UICollectionView {
+        let collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
+        collectionView.backgroundColor = .clear
+        collectionView.clipsToBounds = false
+        collectionView.showsHorizontalScrollIndicator = false
+        collectionView.showsVerticalScrollIndicator = false
+        collectionView.remembersLastFocusedIndexPath = true
+        collectionView.isPrefetchingEnabled = true
+        collectionView.register(
+            AuraCompositionalCardCell.self,
+            forCellWithReuseIdentifier: AuraCompositionalCardCell.reuseIdentifier
+        )
+        collectionView.delegate = context.coordinator
+        collectionView.prefetchDataSource = context.coordinator
+        _ = context.coordinator.makeDataSource(for: collectionView)
+        return collectionView
+    }
+
+    func updateUIView(_ collectionView: UICollectionView, context: Context) {
+        let coord = context.coordinator
+        let previousById = coord.itemsById
+        var seenIds = Set<String>()
+        let uniqueItems = items.filter { seenIds.insert($0.id).inserted }
+        coord.items = uniqueItems
+        coord.itemsById = Dictionary(uniqueKeysWithValues: uniqueItems.map { ($0.id, $0) })
+        coord.cardSize = cardSize
+        coord.cornerRadius = cornerRadius
+        coord.displayScale = displayScale
+        coord.onSelect = onSelect
+        coord.onFocusItem = onFocusItem
+        coord.onBlurItem = onBlurItem
+        coord.onContextMenu = onContextMenu
+
+        let newIds = uniqueItems.map(\.id)
+        if let ds = coord.dataSource {
+            if newIds != coord.lastSnapshotIds {
+                coord.lastSnapshotIds = newIds
+                var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+                snapshot.appendSections([0])
+                snapshot.appendItems(newIds, toSection: 0)
+                ds.apply(snapshot, animatingDifferences: false)
+            } else {
+                // Reconfigure only changed visible cells in-place without ever dropping focus!
+                for visibleCell in collectionView.visibleCells {
+                    guard let cardCell = visibleCell as? AuraCompositionalCardCell,
+                          let ip = collectionView.indexPath(for: cardCell),
+                          ip.item < uniqueItems.count else { continue }
+                    let current = uniqueItems[ip.item]
+                    if previousById[current.id] != current {
+                        coord.configure(cell: cardCell, with: current)
+                    }
+                }
+            }
+        }
+
+        if let targetId = preferredFocusItemId,
+           focusRequestTick != coord.lastFocusTick,
+           let idx = uniqueItems.firstIndex(where: { $0.id == targetId }) {
+            coord.lastFocusTick = focusRequestTick
+            let ip = IndexPath(item: idx, section: 0)
+            coord.requestedFocusIndexPath = ip
+            collectionView.scrollToItem(at: ip, at: .centeredHorizontally, animated: false)
+            collectionView.setNeedsFocusUpdate()
+            collectionView.updateFocusIfNeeded()
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UICollectionView, context: Context) -> CGSize? {
+        let w = proposal.width ?? 1920
+        return CGSize(width: w, height: totalHeight)
+    }
+}
+
+/// Genuine UIKit 4-column `UICollectionView` (`UICollectionViewCompositionalLayout`) grid with
+/// `remembersLastFocusedIndexPath = true`, `UICollectionViewDataSourcePrefetching`, pagination,
+/// and throttled scroll-offset reporting (zero SwiftUI `GeometryReader` / O(N) focus storms).
+struct AuraCompositionalGridView: UIViewRepresentable {
+    let items: [AuraParallaxCardItem]
+    let columns: Int
+    let cardSize: CGSize
+    var cornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius
+    var horizontalSpacing: CGFloat = AuraDesignMetrics.catalogGridSpacing
+    var verticalSpacing: CGFloat = AuraDesignMetrics.catalogRowVerticalSpacing
+    var horizontalInset: CGFloat = AuraDesignMetrics.screenHorizontalInset
+    var topInset: CGFloat = 32
+    var bottomInset: CGFloat = 96
+    var isScrollEnabled: Bool = true
+    var preferredFocusItemId: String? = nil
+    var focusRequestTick: Int = 0
+    let onSelect: (AuraParallaxCardItem) -> Void
+    var onFocusItem: ((AuraParallaxCardItem) -> Void)? = nil
+    var onContextMenu: ((AuraParallaxCardItem) -> [AuraCardMenuAction])? = nil
+    var onLoadMore: (() -> Void)? = nil
+    var onScrollOffsetChanged: ((CGFloat) -> Void)? = nil
+
+    @Environment(\.displayScale) private var displayScale
+
+    var intrinsicGridHeight: CGFloat {
+        let safeCols = max(columns, 1)
+        let rowCount = max(Int(ceil(Double(items.count) / Double(safeCols))), 1)
+        let cellH = AuraFocusableParallaxCardView.totalHeight(for: cardSize, hasCaption: true)
+        return topInset + bottomInset + CGFloat(rowCount) * cellH + CGFloat(max(rowCount - 1, 0)) * verticalSpacing
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
+        var items: [AuraParallaxCardItem] = []
+        var itemsById: [String: AuraParallaxCardItem] = [:]
+        var cardSize: CGSize = AuraDesignMetrics.homeShelfCardSize
+        var cornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius
+        var displayScale: CGFloat = 2.0
+        var onSelect: (AuraParallaxCardItem) -> Void = { _ in }
+        var onFocusItem: ((AuraParallaxCardItem) -> Void)?
+        var onContextMenu: ((AuraParallaxCardItem) -> [AuraCardMenuAction])?
+        var onLoadMore: (() -> Void)?
+        var onScrollOffsetChanged: ((CGFloat) -> Void)?
+        var dataSource: UICollectionViewDiffableDataSource<Int, String>?
+        var requestedFocusIndexPath: IndexPath?
+        var lastFocusTick: Int = -1
+        var lastSnapshotIds: [String] = []
+        var lastLayoutSignature: String = ""
+        var lastPublishedScrollStep: Int = -1
+
+        func makeDataSource(for collectionView: UICollectionView) -> UICollectionViewDiffableDataSource<Int, String> {
+            let ds = UICollectionViewDiffableDataSource<Int, String>(collectionView: collectionView) { [weak self] cv, indexPath, itemId in
+                guard let cell = cv.dequeueReusableCell(
+                    withReuseIdentifier: AuraCompositionalCardCell.reuseIdentifier,
+                    for: indexPath
+                ) as? AuraCompositionalCardCell,
+                      let self,
+                      let item = self.itemsById[itemId] else {
+                    return UICollectionViewCell()
+                }
+                self.configure(cell: cell, with: item)
+                return cell
+            }
+            self.dataSource = ds
+            return ds
+        }
+
+        func configure(cell: AuraCompositionalCardCell, with item: AuraParallaxCardItem) {
+            cell.hostView.configure(
+                item: item,
+                cardSize: cardSize,
+                cornerRadius: cornerRadius,
+                displayScale: displayScale,
+                onSelect: { [weak self] in
+                    self?.onSelect(item)
+                },
+                onFocusChanged: { [weak self] focused in
+                    if focused {
+                        self?.onFocusItem?(item)
+                    }
+                },
+                onContextMenuActions: onContextMenu.map { provider in
+                    { provider(item) }
+                }
+            )
+        }
+
+        func collectionView(_ collectionView: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
+            false
+        }
+
+        func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? {
+            if let requested = requestedFocusIndexPath,
+               requested.section == 0,
+               requested.item < items.count {
+                requestedFocusIndexPath = nil
+                return requested
+            }
+            return nil
+        }
+
+        func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+            if indexPath.item >= max(0, items.count - 8) {
+                onLoadMore?()
+            }
+        }
+
+        func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
+            guard !indexPaths.isEmpty else { return }
+            var urlsByRole: [AuraArtworkRole: [URL]] = [:]
+            for ip in indexPaths where ip.item < items.count {
+                let item = items[ip.item]
+                if let url = item.candidateURLs.first {
+                    urlsByRole[item.role, default: []].append(url)
+                }
+            }
+            for (role, urls) in urlsByRole {
+                AuraImageCache.shared.prefetch(urls: urls, role: role, limit: urls.count)
+            }
+        }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            guard let onScrollOffsetChanged else { return }
+            let offset = max(0, scrollView.contentOffset.y + scrollView.adjustedContentInset.top)
+            let step = Int((offset / 8.0).rounded())
+            guard step != lastPublishedScrollStep else { return }
+            lastPublishedScrollStep = step
+            onScrollOffsetChanged(offset)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    private func makeLayout() -> UICollectionViewCompositionalLayout {
+        let safeCols = max(columns, 1)
+        let cellHeight = AuraFocusableParallaxCardView.totalHeight(for: cardSize, hasCaption: true)
+        let itemSize = NSCollectionLayoutSize(
+            widthDimension: .absolute(cardSize.width),
+            heightDimension: .absolute(cellHeight)
+        )
+        let item = NSCollectionLayoutItem(layoutSize: itemSize)
+        let groupWidth = CGFloat(safeCols) * cardSize.width + CGFloat(max(safeCols - 1, 0)) * horizontalSpacing
+        let groupSize = NSCollectionLayoutSize(
+            widthDimension: .absolute(groupWidth),
+            heightDimension: .absolute(cellHeight)
+        )
+        let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, repeatingSubitem: item, count: safeCols)
+        group.interItemSpacing = .fixed(horizontalSpacing)
+        let section = NSCollectionLayoutSection(group: group)
+        section.interGroupSpacing = verticalSpacing
+        section.contentInsets = NSDirectionalEdgeInsets(
+            top: topInset,
+            leading: horizontalInset,
+            bottom: bottomInset,
+            trailing: horizontalInset
+        )
+        return UICollectionViewCompositionalLayout(section: section)
+    }
+
+    func makeUIView(context: Context) -> UICollectionView {
+        let collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
+        collectionView.backgroundColor = .clear
+        collectionView.clipsToBounds = false
+        collectionView.showsVerticalScrollIndicator = false
+        collectionView.showsHorizontalScrollIndicator = false
+        collectionView.isScrollEnabled = isScrollEnabled
+        collectionView.remembersLastFocusedIndexPath = true
+        collectionView.isPrefetchingEnabled = true
+        collectionView.contentInsetAdjustmentBehavior = .never
+        collectionView.register(
+            AuraCompositionalCardCell.self,
+            forCellWithReuseIdentifier: AuraCompositionalCardCell.reuseIdentifier
+        )
+        collectionView.delegate = context.coordinator
+        collectionView.prefetchDataSource = context.coordinator
+        _ = context.coordinator.makeDataSource(for: collectionView)
+        context.coordinator.lastLayoutSignature = layoutSignature
+        return collectionView
+    }
+
+    private var layoutSignature: String {
+        "\(columns)|\(Int(cardSize.width))x\(Int(cardSize.height))|\(Int(horizontalSpacing))|\(Int(verticalSpacing))|\(Int(topInset))|\(Int(horizontalInset))"
+    }
+
+    func updateUIView(_ collectionView: UICollectionView, context: Context) {
+        let coord = context.coordinator
+        let previousById = coord.itemsById
+        var seenIds = Set<String>()
+        let uniqueItems = items.filter { seenIds.insert($0.id).inserted }
+        coord.items = uniqueItems
+        coord.itemsById = Dictionary(uniqueKeysWithValues: uniqueItems.map { ($0.id, $0) })
+        coord.cardSize = cardSize
+        coord.cornerRadius = cornerRadius
+        coord.displayScale = displayScale
+        coord.onSelect = onSelect
+        coord.onFocusItem = onFocusItem
+        coord.onContextMenu = onContextMenu
+        coord.onLoadMore = onLoadMore
+        coord.onScrollOffsetChanged = onScrollOffsetChanged
+
+        if collectionView.isScrollEnabled != isScrollEnabled {
+            collectionView.isScrollEnabled = isScrollEnabled
+        }
+
+        let sig = layoutSignature
+        if coord.lastLayoutSignature != sig {
+            coord.lastLayoutSignature = sig
+            collectionView.setCollectionViewLayout(makeLayout(), animated: false)
+        }
+
+        let newIds = uniqueItems.map(\.id)
+        if let ds = coord.dataSource {
+            if newIds != coord.lastSnapshotIds {
+                coord.lastSnapshotIds = newIds
+                var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+                snapshot.appendSections([0])
+                snapshot.appendItems(newIds, toSection: 0)
+                ds.apply(snapshot, animatingDifferences: false)
+            } else {
+                for visibleCell in collectionView.visibleCells {
+                    guard let cardCell = visibleCell as? AuraCompositionalCardCell,
+                          let ip = collectionView.indexPath(for: cardCell),
+                          ip.item < uniqueItems.count else { continue }
+                    let current = uniqueItems[ip.item]
+                    if previousById[current.id] != current {
+                        coord.configure(cell: cardCell, with: current)
+                    }
+                }
+            }
+        }
+
+        if let targetId = preferredFocusItemId,
+           focusRequestTick != coord.lastFocusTick,
+           let idx = uniqueItems.firstIndex(where: { $0.id == targetId }) {
+            coord.lastFocusTick = focusRequestTick
+            let ip = IndexPath(item: idx, section: 0)
+            coord.requestedFocusIndexPath = ip
+            if isScrollEnabled {
+                collectionView.scrollToItem(at: ip, at: .centeredVertically, animated: false)
+            }
+            collectionView.setNeedsFocusUpdate()
+            collectionView.updateFocusIfNeeded()
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UICollectionView, context: Context) -> CGSize? {
+        if isScrollEnabled {
+            return nil
+        }
+        let w = proposal.width ?? 1920
+        return CGSize(width: w, height: intrinsicGridHeight)
+    }
+}
+
+// MARK: - Native TVUIKit Monogram Cast Card (Circular 3D Parallax + focusedFrameGuide + >=18pt Typography)
+
+struct AuraNativeMonogramCardView: UIViewRepresentable {
+    let personId: Int
+    let name: String
+    let character: String?
+    let profilePath: String?
+    var imageSize: CGFloat = AuraDesignMetrics.detailCastAvatarSize
+    let onSelect: () -> Void
+    var onFocusChanged: ((Bool) -> Void)? = nil
+
+    @Environment(\.displayScale) private var displayScale
+
+    @MainActor
+    final class MonogramHostControl: TVMonogramView {
+        var onSelect: (() -> Void)?
+        var onFocusChanged: ((Bool) -> Void)?
+        nonisolated(unsafe) private var imageLoadTask: Task<Void, Never>?
+        private var currentKey: String = ""
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            addTarget(self, action: #selector(handleSelect), for: .primaryActionTriggered)
+            isAccessibilityElement = true
+            accessibilityTraits = .button
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        deinit {
+            imageLoadTask?.cancel()
+        }
+
+        @objc private func handleSelect() {
+            onSelect?()
+        }
+
+        override func didUpdateFocus(
+            in context: UIFocusUpdateContext,
+            with coordinator: UIFocusAnimationCoordinator
+        ) {
+            super.didUpdateFocus(in: context, with: coordinator)
+            onFocusChanged?(isFocused)
+        }
+
+        func configure(
+            personId: Int,
+            name: String,
+            character: String?,
+            profilePath: String?,
+            imageSize: CGFloat,
+            displayScale: CGFloat
+        ) {
+            contentSize = CGSize(width: imageSize, height: imageSize)
+            title = name
+            subtitle = (character?.isEmpty == false) ? character : nil
+
+            var nameComponents = PersonNameComponents()
+            let parts = name.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+            if let first = parts.first { nameComponents.givenName = String(first) }
+            if parts.count > 1 { nameComponents.familyName = String(parts[1]) }
+            personNameComponents = nameComponents
+
+            accessibilityIdentifier = "card-cast-\(personId)"
+            accessibilityLabel = (character?.isEmpty == false) ? "\(name) as \(character!)" : name
+
+            let urls = AuraArtworkURLBuilder.candidateURLs(paths: [profilePath], role: .castAvatar)
+            let newKey = "\(personId)|\(profilePath ?? "none")|\(Int(imageSize))"
+            guard newKey != currentKey else { return }
+            currentKey = newKey
+            imageLoadTask?.cancel()
+            imageLoadTask = nil
+
+            guard let primaryURL = urls.first else {
+                image = nil
+                return
+            }
+
+            let targetSize = CGSize(width: imageSize, height: imageSize)
+            let req = AuraArtworkRequest.make(
+                url: primaryURL,
+                role: .castAvatar,
+                logicalSize: targetSize,
+                displayScale: displayScale
+            )
+            if let warm = AuraImageCache.shared.cachedUIImage(for: req, markPresentationAccess: true) {
+                image = warm
+                return
+            }
+
+            image = nil
+            let expectedKey = newKey
+            imageLoadTask = Task { @MainActor [weak self] in
+                let resolved = await AuraImageLoadResolver.resolveOrderedWithProvisional(
+                    candidates: urls,
+                    warmLookup: { url in
+                        let r = AuraArtworkRequest.make(url: url, role: .castAvatar, logicalSize: targetSize, displayScale: displayScale)
+                        return AuraImageCache.shared.cachedUIImage(for: r, markPresentationAccess: true)
+                    },
+                    asyncLoader: { url in
+                        let r = AuraArtworkRequest.make(url: url, role: .castAvatar, logicalSize: targetSize, displayScale: displayScale)
+                        return await AuraImageCache.shared.loadUIImage(for: r, isPrefetch: false)
+                    }
+                )
+                guard !Task.isCancelled, let self, self.currentKey == expectedKey, let resolved else { return }
+                self.image = resolved.image
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> MonogramHostControl {
+        MonogramHostControl(frame: .zero)
+    }
+
+    func updateUIView(_ view: MonogramHostControl, context: Context) {
+        view.onSelect = onSelect
+        view.onFocusChanged = onFocusChanged
+        view.configure(
+            personId: personId,
+            name: name,
+            character: character,
+            profilePath: profilePath,
+            imageSize: imageSize,
+            displayScale: displayScale
+        )
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: MonogramHostControl, context: Context) -> CGSize? {
+        CGSize(width: max(imageSize + 40, 190), height: imageSize + 84)
     }
 }
 
 // MARK: - Native UIKit UIVisualEffectView System Blur Bridge (60fps tvOS Backdrop Blur)
 
 /// Reusable `UIViewRepresentable` wrapping tvOS `UIVisualEffectView` for hardware-accelerated
-/// 60fps system blur in sidebars, popovers, overlays, and modal sheets with automatic
-/// `accessibilityReduceTransparency` fallback.
+/// 60fps system blur in popovers, overlays, and modal sheets with automatic
+/// `accessibilityReduceTransparency` fallback and zero redundant `UIBlurEffect` reallocations.
 struct AuraNativeBlurView: View {
     var style: UIBlurEffect.Style = .dark
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -1368,7 +2514,16 @@ struct AuraNativeBlurView: View {
 private struct AuraNativeVisualEffectRepresentable: UIViewRepresentable {
     let style: UIBlurEffect.Style
 
+    final class Coordinator {
+        var appliedStyle: UIBlurEffect.Style?
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
     func makeUIView(context: Context) -> UIVisualEffectView {
+        context.coordinator.appliedStyle = style
         let view = UIVisualEffectView(effect: UIBlurEffect(style: style))
         view.isUserInteractionEnabled = false
         view.clipsToBounds = true
@@ -1376,6 +2531,8 @@ private struct AuraNativeVisualEffectRepresentable: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIVisualEffectView, context: Context) {
+        guard context.coordinator.appliedStyle != style else { return }
+        context.coordinator.appliedStyle = style
         uiView.effect = UIBlurEffect(style: style)
     }
 }

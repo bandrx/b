@@ -43,7 +43,7 @@ struct SpotlightCarouselView: View {
     @State private var themeCoordinator = AppThemeCoordinator.shared
     @State private var navMemory = AuraNavigationMemory.shared
     @State private var resolvedHeroState: AuraArtworkResolvedState? = nil
-    @State private var rotationTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+    @State private var rotationTimer = Timer.publish(every: 18, on: .main, in: .common).autoconnect()
 
     private struct HeroNavDestination: Identifiable, Hashable {
         let id = UUID()
@@ -60,7 +60,6 @@ struct SpotlightCarouselView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.auraZoomNamespace) private var envZoomNamespace
-    @Environment(\.auraExpandSidebarAction) private var expandSidebarAction
 
     private var resolvedZoomNamespace: Namespace.ID? {
         zoomNamespace ?? envZoomNamespace
@@ -201,14 +200,14 @@ struct SpotlightCarouselView: View {
         let expectedIndex = currentIndex
         DispatchQueue.main.async {
             guard currentIndex == expectedIndex, !reduceMotion else { return }
-            withAnimation(.linear(duration: 14.0)) {
+            withAnimation(.linear(duration: 18.0)) {
                 kenBurnsExpanded = true
             }
         }
     }
 
     private func resetAutoRotationTimer() {
-        rotationTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+        rotationTimer = Timer.publish(every: 18, on: .main, in: .common).autoconnect()
     }
 
     private func advanceHeroSlide(by delta: Int, userInitiated: Bool) {
@@ -236,9 +235,6 @@ struct SpotlightCarouselView: View {
         }
         guard trailerPreview == nil else { return }
         guard items.count > 1 else {
-            if direction == .left {
-                expandSidebarAction?(.moveLeft)
-            }
             return
         }
         let normalizedCurrent = currentIndex % items.count
@@ -247,13 +243,10 @@ struct SpotlightCarouselView: View {
             AuraNavigationMemory.shared.noteRealFocusMovement()
             advanceHeroSlide(by: 1, userInitiated: true)
         case .left:
-            // On slide > 0, step back cleanly without triggering ContentView's leading-edge sidebar reveal;
-            // on slide 0, explicitly delegate to the leading-edge Left sidebar trigger.
+            // On slide > 0, step back cleanly; on slide 0, let native TabView(.sidebarAdaptable) open the sidebar.
             if normalizedCurrent > 0 {
                 AuraNavigationMemory.shared.noteRealFocusMovement()
                 advanceHeroSlide(by: -1, userInitiated: true)
-            } else {
-                expandSidebarAction?(.moveLeft)
             }
         default:
             break
@@ -324,21 +317,19 @@ struct SpotlightCarouselView: View {
                         .overlay(Color.black.opacity(scroll * 0.56))
                         .overlay(localizedColorMatchedHeroScrim)
 
-                    // Lower-Left Hero Identity: Title Logo ONLY (zero buttons, badges, metadata, or overview text)
+                    // Lower-Left Hero Identity: Title Logo ONLY (zero pagination dots, buttons, badges, or metadata)
                     activeTitleView(maxWidth: 560, maxHeight: 132, fallbackSize: 54)
                         .opacity(metadataVisible ? titleScrollOpacity : 0.0)
+                        .scaleEffect(isHeroFocused && !reduceMotion ? 1.03 : 1.0, anchor: .bottomLeading)
+                        .shadow(
+                            color: isHeroFocused ? Color.white.opacity(0.18) : Color.black.opacity(0.45),
+                            radius: isHeroFocused ? 16 : 6,
+                            y: 2
+                        )
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: isHeroFocused)
                         .offset(y: metadataVisible ? 0 : 8)
                         .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
                         .padding(.bottom, 88)
-
-                    // Subtle Apple TV-style page indicator dots centered near the bottom edge
-                    if items.count > 1 && trailerPreview == nil {
-                        heroPageIndicatorDots
-                            .padding(.bottom, 34)
-                            .frame(width: resolvedWidth, alignment: .center)
-                            .opacity(titleScrollOpacity)
-                            .allowsHitTesting(false)
-                    }
                 }
                 .frame(width: resolvedWidth, height: resolvedHeight)
                 .contentShape(Rectangle())
@@ -346,9 +337,8 @@ struct SpotlightCarouselView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 1080, maxHeight: 1080)
         }
-        // Platter-free custom ButtonStyle prevents tvOS .plain white focus highlight behind the ambient hero.
-        .buttonStyle(AuraHeroClearButtonStyle())
-        .focusEffectDisabled()
+        // Native .borderless avoids tvOS .plain full-screen white haze without disabling focus effects.
+        .buttonStyle(.borderless)
         .focused(focusedItem, equals: "home_hero")
         .auraMatchedZoomSource(id: activeHeroZoomID, in: resolvedZoomNamespace)
         .accessibilityIdentifier("home-ambient-hero")
@@ -373,22 +363,6 @@ struct SpotlightCarouselView: View {
                 Label("Refresh Library", systemImage: "arrow.clockwise")
             }
         })
-    }
-
-    private var heroPageIndicatorDots: some View {
-        let dotCount = min(items.count, 8)
-        let activeIdx = items.isEmpty ? 0 : (currentIndex % items.count) % dotCount
-        return HStack(spacing: 8) {
-            ForEach(0..<dotCount, id: \.self) { idx in
-                let isCurrent = idx == activeIdx
-                Circle()
-                    .fill(Color.white.opacity(isCurrent ? 0.92 : 0.30))
-                    .frame(width: isCurrent ? 8 : 6, height: isCurrent ? 8 : 6)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: currentIndex)
-            }
-        }
-        .accessibilityIdentifier("home-hero-page-dots")
-        .accessibilityHidden(true)
     }
 
     private var localizedColorMatchedHeroScrim: some View {
@@ -734,11 +708,5 @@ struct SpotlightCarouselView: View {
                 ProgressView()
                     .tint(.white.opacity(0.5))
             }
-    }
-}
-
-private struct AuraHeroClearButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
     }
 }

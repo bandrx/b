@@ -141,7 +141,6 @@ struct SubtitleSyncSheet: View {
                         focusedControl = .earlierPointOne
                     }
                 }
-                .focusSection()
 
                 // Group 1: Auto Sync & Sync Now
                 VStack(spacing: 4) {
@@ -204,7 +203,6 @@ struct SubtitleSyncSheet: View {
                 }
                 .padding(6)
                 .background(innerGroupFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .focusSection()
 
                 // Muted reference / live status caption
                 Text(syncStatusCaptionText)
@@ -245,7 +243,6 @@ struct SubtitleSyncSheet: View {
                 }
                 .padding(6)
                 .background(innerGroupFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .focusSection()
 
                 // Bottom-left Done control
                 HStack {
@@ -255,18 +252,16 @@ struct SubtitleSyncSheet: View {
                         .accessibilityIdentifier("subtitle-sync-done")
                     Spacer()
                 }
-                .focusSection()
             }
             .padding(22)
             .frame(width: 820)
-            .auraNativeGlassContainerSurface(cornerRadius: 24)
+            .auraNativeMaterialContainerSurface(cornerRadius: 24)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("subtitle-sync-popover")
             .padding(.trailing, 80)
             .padding(.bottom, 184)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .focusSection()
         .defaultFocus($focusedControl, .earlierPointOne)
         .onAppear {
             focusedControl = .earlierPointOne

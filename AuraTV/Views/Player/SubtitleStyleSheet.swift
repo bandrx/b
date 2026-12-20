@@ -198,14 +198,13 @@ struct SubtitleStyleSheet: View {
             }
             .padding(20)
             .frame(width: 530)
-            .auraNativeGlassContainerSurface(cornerRadius: 24)
+            .auraNativeMaterialContainerSurface(cornerRadius: 24)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("subtitle-style-popover")
             .padding(.trailing, 80)
             .padding(.bottom, 196)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .focusSection()
         .defaultFocus($focusedRow, .size)
         .onAppear {
             focusedRow = .size

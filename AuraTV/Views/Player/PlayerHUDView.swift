@@ -119,7 +119,6 @@ private struct PlayerHUDTopBar: View {
 
 private struct PlayerHUDBottomBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("auratv.player.reduceLoudSounds") private var reduceLoudSoundsEnabled: Bool = false
     let viewModel: PlayerViewModel
     let isDisabled: Bool
     var focusedControl: FocusState<HUDFocusTarget?>.Binding
@@ -213,7 +212,6 @@ private struct PlayerHUDBottomBar: View {
                         }
                     }
                 }
-                .focusSection()
 
                 // Isolated leaf scrubber bar + playhead-tracked elapsed & fixed remaining timestamps
                 PlayerTimelineScrubberBar(
@@ -245,7 +243,6 @@ private struct PlayerHUDBottomBar: View {
                     onCancelScrub: { viewModel.cancelScrubbing() },
                     onDismissHUD: { viewModel.hideHUD(allowInPreview: true) }
                 )
-                .focusSection()
             }
             .padding(.horizontal, 80)
             .padding(.bottom, 48)
@@ -408,15 +405,13 @@ private struct PlayerHUDBottomBar: View {
                 }
             }
         } label: {
-            PlayerHUDControlGlyphLabel(
-                icon: "captions.bubble",
-                isFocused: focusedControl.wrappedValue == .subtitles,
-                reduceMotion: reduceMotion
-            )
+            AuraNativeMinimalSymbolIcon(systemImage: "captions.bubble")
+                .frame(width: 32, height: 32)
         }
         .menuStyle(.button)
-        .buttonStyle(PlayerHUDMinimalButtonStyle())
-        .focusEffectDisabled()
+        .buttonStyle(.plain)
+        .buttonBorderShape(.circle)
+        .controlSize(.small)
         .accessibilityIdentifier("hud-subtitles")
         .accessibilityLabel("Subtitles")
         .accessibilityValue(hasActiveSubtitles ? "On" : "Off")
@@ -458,21 +453,6 @@ private struct PlayerHUDBottomBar: View {
                     Text(viewModel.dialogueBoostEnabled ? "Enhance" : "Off")
                 }
                 .accessibilityIdentifier("audio-dialogue-boost")
-
-                Toggle(
-                    "Reduce Loud Sounds",
-                    isOn: Binding(
-                        get: { reduceLoudSoundsEnabled },
-                        set: { newValue in
-                            reduceLoudSoundsEnabled = newValue
-                            if newValue && !viewModel.dialogueBoostEnabled {
-                                viewModel.toggleDialogueBoost()
-                            }
-                            viewModel.resetHUDTimer()
-                        }
-                    )
-                )
-                .accessibilityIdentifier("audio-reduce-loud-sounds")
             }
 
             Section("Audio Track") {
@@ -510,15 +490,13 @@ private struct PlayerHUDBottomBar: View {
                 }
             }
         } label: {
-            PlayerHUDControlGlyphLabel(
-                icon: "waveform",
-                isFocused: focusedControl.wrappedValue == .audio,
-                reduceMotion: reduceMotion
-            )
+            AuraNativeMinimalSymbolIcon(systemImage: "waveform")
+                .frame(width: 32, height: 32)
         }
         .menuStyle(.button)
-        .buttonStyle(PlayerHUDMinimalButtonStyle())
-        .focusEffectDisabled()
+        .buttonStyle(.plain)
+        .buttonBorderShape(.circle)
+        .controlSize(.small)
         .accessibilityIdentifier("hud-audio")
         .accessibilityLabel("Audio")
         .accessibilityValue(viewModel.showAudioPicker ? "Open" : (viewModel.dialogueBoostEnabled ? "Dialogue Boost On" : ""))
@@ -603,15 +581,13 @@ private struct PlayerHUDBottomBar: View {
                 .accessibilityIdentifier("options-live-stats")
             }
         } label: {
-            PlayerHUDControlGlyphLabel(
-                icon: "list.bullet.rectangle",
-                isFocused: focusedControl.wrappedValue == .chapters,
-                reduceMotion: reduceMotion
-            )
+            AuraNativeMinimalSymbolIcon(systemImage: "list.bullet.rectangle")
+                .frame(width: 32, height: 32)
         }
         .menuStyle(.button)
-        .buttonStyle(PlayerHUDMinimalButtonStyle())
-        .focusEffectDisabled()
+        .buttonStyle(.plain)
+        .buttonBorderShape(.circle)
+        .controlSize(.small)
         .accessibilityIdentifier("hud-chapters")
         .accessibilityLabel("Chapters and Playback Options")
         .accessibilityValue(viewModel.showOptionsMenu ? "Open" : "")
@@ -673,53 +649,7 @@ private struct PlayerHUDBottomBar: View {
     }
 }
 
-private struct PlayerHUDMinimalButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
-private struct PlayerHUDControlGlyphLabel: View {
-    var icon: String? = nil
-    var textLabel: String? = nil
-    let isFocused: Bool
-    var isPopoverOpen: Bool = false
-    let reduceMotion: Bool
-
-    var body: some View {
-        ZStack {
-            if isFocused {
-                Circle()
-                    .fill(Color(white: 0.94))
-                    .frame(width: 48, height: 48)
-                    .shadow(color: Color.black.opacity(0.36), radius: 10, y: 4)
-            } else if isPopoverOpen {
-                Circle()
-                    .strokeBorder(Color.white.opacity(0.45), lineWidth: 1.5)
-                    .frame(width: 48, height: 48)
-            }
-
-            if let icon {
-                Image(systemName: icon)
-                    .font(.system(size: 21, weight: isFocused ? .semibold : .medium))
-                    .foregroundStyle(isFocused ? Color.black : Color.white.opacity(0.92))
-            } else if let textLabel {
-                Text(textLabel)
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(isFocused ? Color.black : Color.white.opacity(0.92))
-            }
-        }
-        .frame(width: 48, height: 48)
-        .contentShape(Circle())
-        .scaleEffect(isFocused && !reduceMotion ? 1.06 : 1.0)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isFocused)
-    }
-}
-
 private struct PlayerHUDIconButton: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var icon: String? = nil
     var textLabel: String? = nil
     let accessibilityLabel: String
@@ -730,26 +660,21 @@ private struct PlayerHUDIconButton: View {
     var focusedControl: FocusState<HUDFocusTarget?>.Binding
     let action: () -> Void
 
-    private var isFocused: Bool {
-        focusedControl.wrappedValue == control
-    }
-
     var body: some View {
-        Button(action: action) {
-            PlayerHUDControlGlyphLabel(
-                icon: icon,
-                textLabel: textLabel,
-                isFocused: isFocused,
-                isPopoverOpen: isPopoverOpen,
-                reduceMotion: reduceMotion
-            )
+        AuraNativeMinimalCircleButton(
+            accessibilityTitle: accessibilityLabel,
+            isSelected: isActive,
+            action: action
+        ) {
+            if let icon {
+                AuraNativeMinimalSymbolIcon(systemImage: icon)
+            } else if let textLabel {
+                Text(textLabel)
+                    .font(.system(size: 20, weight: .semibold))
+            }
         }
-        .buttonStyle(PlayerHUDMinimalButtonStyle())
-        .focusEffectDisabled()
         .accessibilityIdentifier("hud-\(control)")
-        .accessibilityLabel(accessibilityLabel)
         .accessibilityValue(accessibilityValue)
-        .accessibilityAddTraits(isActive ? .isSelected : [])
         .focused(focusedControl, equals: control)
     }
 }
@@ -840,10 +765,10 @@ private struct SubtitlePickerPopover: View {
 
                     if abs(viewModel.subtitleSyncSettings.manualOffset) >= 0.005 {
                         Text(SubtitleSyncEngine.formatOffset(viewModel.subtitleSyncSettings.manualOffset))
-                            .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                            .font(.system(size: 18, weight: .semibold).monospacedDigit())
                             .foregroundStyle(.white.opacity(0.76))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 3)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
                             .background(Color.white.opacity(0.12), in: Capsule())
                     }
                 }
@@ -1045,18 +970,13 @@ private struct SubtitlePickerPopover: View {
             }
             .padding(18)
             .frame(width: 580)
-            .background(
-                AuraNativeBlurView(style: .dark)
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            )
-            .auraNativeGlassContainerSurface(cornerRadius: 24)
+            .auraNativeMaterialContainerSurface(cornerRadius: 24)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("subtitle-popover")
             .padding(.trailing, 80)
             .padding(.bottom, 192)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .focusSection()
         .defaultFocus($focusedRow, .search)
         .onAppear {
             viewModel.pauseHUDTimer()
@@ -1108,7 +1028,7 @@ private struct SubtitlePickerPopover: View {
 
                 if let badge, !badge.isEmpty {
                     Text(badge)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 18, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -1159,7 +1079,7 @@ private struct SubtitlePickerPopover: View {
 
                 if showChevron {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -1234,18 +1154,18 @@ private struct InfoPanelPopover: View {
 
                     if let badge = snapshot.headerBadge {
                         Text(badge)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.92))
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, 12)
                             .padding(.vertical, 4)
                             .background(Color.white.opacity(0.14), in: Capsule())
                     }
 
                     if let engine = snapshot.activeEngine {
                         Text(engine)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(.black)
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, 12)
                             .padding(.vertical, 4)
                             .background(Color.white.opacity(0.90), in: Capsule())
                             .accessibilityIdentifier("source-info-engine")
@@ -1258,14 +1178,21 @@ private struct InfoPanelPopover: View {
                     .background(Color.white.opacity(0.12))
 
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let titleMetaSection = titleMetadataSection {
+                            titleMetaSection
+                            Divider()
+                                .background(Color.white.opacity(0.10))
+                                .padding(.vertical, 2)
+                        }
+
                         if snapshot.hasMediaMetadata {
                             if !snapshot.runtimeRows.isEmpty {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text("RUNTIME MEDIA")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .tracking(1.1)
-                                        .foregroundStyle(.white.opacity(0.54))
+                                        .font(.system(size: 18, weight: .semibold))
+                                        .tracking(1.0)
+                                        .foregroundStyle(.white.opacity(0.58))
                                         .padding(.horizontal, 12)
                                         .accessibilityIdentifier("source-info-section-runtime")
 
@@ -1284,9 +1211,9 @@ private struct InfoPanelPopover: View {
                             if !snapshot.sourceRows.isEmpty {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text("SOURCE METADATA")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .tracking(1.1)
-                                        .foregroundStyle(.white.opacity(0.54))
+                                        .font(.system(size: 18, weight: .semibold))
+                                        .tracking(1.0)
+                                        .foregroundStyle(.white.opacity(0.58))
                                         .padding(.horizontal, 12)
                                         .accessibilityIdentifier("source-info-section-source")
 
@@ -1301,8 +1228,8 @@ private struct InfoPanelPopover: View {
                                     .font(.system(size: 21, weight: .semibold))
                                     .foregroundStyle(.white.opacity(0.90))
                                 Text("Runtime media properties and stream metadata are not available for this playback session.")
-                                    .font(.system(size: 17, weight: .regular))
-                                    .foregroundStyle(.white.opacity(0.62))
+                                    .font(.system(size: 18, weight: .regular))
+                                    .foregroundStyle(.white.opacity(0.68))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(.horizontal, 12)
@@ -1312,7 +1239,7 @@ private struct InfoPanelPopover: View {
                         }
                     }
                 }
-                .frame(maxHeight: 380)
+                .frame(maxHeight: 420)
 
                 Divider()
                     .background(Color.white.opacity(0.10))
@@ -1369,7 +1296,7 @@ private struct InfoPanelPopover: View {
                                 Spacer(minLength: 12)
 
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .font(.system(size: 18, weight: .semibold))
                                     .foregroundStyle(.secondary)
                             }
                             .padding(.horizontal, 12)
@@ -1384,19 +1311,14 @@ private struct InfoPanelPopover: View {
                 }
             }
             .padding(18)
-            .frame(width: 560)
-            .background(
-                AuraNativeBlurView(style: .dark)
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            )
-            .auraNativeGlassContainerSurface(cornerRadius: 24)
+            .frame(width: 600)
+            .auraNativeMaterialContainerSurface(cornerRadius: 24)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("source-info-popover")
             .padding(.trailing, 80)
             .padding(.bottom, 212)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .focusSection()
         .defaultFocus($focusedAction, .liveStats)
         .onAppear {
             viewModel.pauseHUDTimer()
@@ -1412,6 +1334,53 @@ private struct InfoPanelPopover: View {
                 viewModel.dismissHUDPopover(defaultControl: .info)
             }
         }
+    }
+
+    private var titleMetadataSection: AnyView? {
+        let trimmedOverview = viewModel.overview.trimmingCharacters(in: .whitespacesAndNewlines)
+        var summaryParts: [String] = []
+        if let year = viewModel.releaseYear?.trimmingCharacters(in: .whitespacesAndNewlines), !year.isEmpty {
+            summaryParts.append(year)
+        }
+        if let runtime = viewModel.runtimeMinutes, runtime > 0 {
+            let h = runtime / 60
+            let m = runtime % 60
+            summaryParts.append(h > 0 ? "\(h)h \(m)m" : "\(m)m")
+        }
+        if let genres = viewModel.genresSummary?.trimmingCharacters(in: .whitespacesAndNewlines), !genres.isEmpty {
+            summaryParts.append(genres)
+        }
+        let castNames = viewModel.cast.prefix(4).map(\.name).filter { !$0.isEmpty }
+        guard !summaryParts.isEmpty || !trimmedOverview.isEmpty || !castNames.isEmpty else {
+            return nil
+        }
+
+        return AnyView(
+            VStack(alignment: .leading, spacing: 6) {
+                if !summaryParts.isEmpty {
+                    Text(summaryParts.joined(separator: " · "))
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.86))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                if !trimmedOverview.isEmpty {
+                    Text(trimmedOverview)
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(.white.opacity(0.76))
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !castNames.isEmpty {
+                    Text("Cast: \(castNames.joined(separator: ", "))")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.66))
+                        .lineLimit(2)
+                }
+            }
+            .padding(.horizontal, 12)
+            .accessibilityIdentifier("source-info-media-summary")
+        )
     }
 
     private func infoItem(label: String, value: String) -> some View {
@@ -1434,12 +1403,6 @@ private struct InfoPanelPopover: View {
 
 // MARK: - Isolated 4Hz / 60fps-Scrub Timeline Scrubber Subview (Observed ONLY by This Leaf View)
 
-private struct PlayerHUDTimelineButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-    }
-}
-
 private struct PlayerTimelineScrubberBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var timeline: TimelineState
@@ -1460,6 +1423,7 @@ private struct PlayerTimelineScrubberBar: View {
     @State private var lastMoveDirection: Int = 0
     @State private var lastMoveTimestamp: CFAbsoluteTime = 0
     @State private var moveHoldStartTimestamp: CFAbsoluteTime = 0
+    @State private var isUIKitHoldScrubActive: Bool = false
     @State private var idleCommitTask: Task<Void, Never>?
 
     private static let timestampUIFont = UIFont.monospacedDigitSystemFont(ofSize: 22, weight: .semibold)
@@ -1578,8 +1542,8 @@ private struct PlayerTimelineScrubberBar: View {
                         .contentShape(Rectangle())
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isActiveTrack)
                     }
-                    .buttonStyle(PlayerHUDTimelineButtonStyle())
-                    .focusEffectDisabled()
+                    .buttonStyle(.borderless)
+                    .buttonBorderShape(.capsule)
                     .accessibilityIdentifier("hud-timeline")
                     .accessibilityLabel("Playback Timeline")
                     .accessibilityValue("\(elapsedText) of \(timeline.totalTimeFormatted), \(remainingText)")
@@ -1588,6 +1552,9 @@ private struct PlayerTimelineScrubberBar: View {
                         HUDTimelineScrubGestureBridge(
                             isEnabled: (isFocused || timeline.isScrubbing) && timeline.hasKnownDuration,
                             totalDuration: timeline.totalDuration,
+                            onHoldScrubActiveChanged: { active in
+                                isUIKitHoldScrubActive = active
+                            },
                             onStepScrub: onStepScrub,
                             onApplyPanScrub: onApplyPanScrub,
                             onCommitScrub: onCommitScrub
@@ -1597,10 +1564,10 @@ private struct PlayerTimelineScrubberBar: View {
                         guard isFocused || timeline.isScrubbing else { return }
                         switch direction {
                         case .left:
-                            guard timeline.hasKnownDuration else { return }
+                            guard timeline.hasKnownDuration, !isUIKitHoldScrubActive else { return }
                             handleDirectionalScrubMove(direction: -1)
                         case .right:
-                            guard timeline.hasKnownDuration else { return }
+                            guard timeline.hasKnownDuration, !isUIKitHoldScrubActive else { return }
                             handleDirectionalScrubMove(direction: 1)
                         case .up:
                             if timeline.isScrubbing {
@@ -1740,7 +1707,7 @@ private struct ScrubPreviewCardView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
-                .auraNativeGlassContainerSurface(cornerRadius: 18)
+                .auraNativeMaterialContainerSurface(cornerRadius: 18)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("hud-scrub-preview")
@@ -1766,7 +1733,7 @@ private struct ScrubTimestampPillView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 8)
-                .auraNativeGlassContainerSurface(cornerRadius: 20)
+                .auraNativeMaterialContainerSurface(cornerRadius: 20)
         }
     }
 }
@@ -1776,6 +1743,7 @@ private struct ScrubTimestampPillView: View {
 private struct HUDTimelineScrubGestureBridge: UIViewRepresentable {
     let isEnabled: Bool
     let totalDuration: Double
+    let onHoldScrubActiveChanged: (Bool) -> Void
     let onStepScrub: (_ direction: Int, _ holdElapsed: TimeInterval, _ tickDelta: TimeInterval) -> Void
     let onApplyPanScrub: (_ deltaSeconds: Double) -> Void
     let onCommitScrub: () -> Void
@@ -1791,6 +1759,7 @@ private struct HUDTimelineScrubGestureBridge: UIViewRepresentable {
     func updateUIView(_ uiView: BridgeView, context: Context) {
         context.coordinator.isEnabled = isEnabled
         context.coordinator.totalDuration = totalDuration
+        context.coordinator.onHoldScrubActiveChanged = onHoldScrubActiveChanged
         context.coordinator.onStepScrub = onStepScrub
         context.coordinator.onApplyPanScrub = onApplyPanScrub
         context.coordinator.onCommitScrub = onCommitScrub
@@ -1800,6 +1769,7 @@ private struct HUDTimelineScrubGestureBridge: UIViewRepresentable {
         Coordinator(
             isEnabled: isEnabled,
             totalDuration: totalDuration,
+            onHoldScrubActiveChanged: onHoldScrubActiveChanged,
             onStepScrub: onStepScrub,
             onApplyPanScrub: onApplyPanScrub,
             onCommitScrub: onCommitScrub
@@ -1828,23 +1798,27 @@ private struct HUDTimelineScrubGestureBridge: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var isEnabled: Bool
         var totalDuration: Double
+        var onHoldScrubActiveChanged: (Bool) -> Void
         var onStepScrub: (_ direction: Int, _ holdElapsed: TimeInterval, _ tickDelta: TimeInterval) -> Void
         var onApplyPanScrub: (_ deltaSeconds: Double) -> Void
         var onCommitScrub: () -> Void
 
         private var holdTask: Task<Void, Never>?
         private var lastPanTranslationX: CGFloat = 0
+        private var didLockHorizontalPan: Bool = false
         private var attachedRecognizers: [UIGestureRecognizer] = []
 
         init(
             isEnabled: Bool,
             totalDuration: Double,
+            onHoldScrubActiveChanged: @escaping (Bool) -> Void,
             onStepScrub: @escaping (_ direction: Int, _ holdElapsed: TimeInterval, _ tickDelta: TimeInterval) -> Void,
             onApplyPanScrub: @escaping (_ deltaSeconds: Double) -> Void,
             onCommitScrub: @escaping () -> Void
         ) {
             self.isEnabled = isEnabled
             self.totalDuration = totalDuration
+            self.onHoldScrubActiveChanged = onHoldScrubActiveChanged
             self.onStepScrub = onStepScrub
             self.onApplyPanScrub = onApplyPanScrub
             self.onCommitScrub = onCommitScrub
@@ -1853,6 +1827,7 @@ private struct HUDTimelineScrubGestureBridge: UIViewRepresentable {
         func detach(from host: UIView?) {
             holdTask?.cancel()
             holdTask = nil
+            onHoldScrubActiveChanged(false)
             if let host {
                 for recognizer in attachedRecognizers {
                     host.removeGestureRecognizer(recognizer)
@@ -1888,7 +1863,12 @@ private struct HUDTimelineScrubGestureBridge: UIViewRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            isEnabled
+            guard isEnabled else { return false }
+            if let pan = gestureRecognizer as? UIPanGestureRecognizer {
+                let velocity = pan.velocity(in: pan.view)
+                return abs(velocity.x) > abs(velocity.y) * 1.25
+            }
+            return true
         }
 
         func gestureRecognizer(
@@ -1910,6 +1890,7 @@ private struct HUDTimelineScrubGestureBridge: UIViewRepresentable {
             switch state {
             case .began:
                 holdTask?.cancel()
+                onHoldScrubActiveChanged(true)
                 let start = CFAbsoluteTimeGetCurrent()
                 holdTask = Task { @MainActor [weak self] in
                     var lastTick = start
@@ -1924,6 +1905,7 @@ private struct HUDTimelineScrubGestureBridge: UIViewRepresentable {
             case .ended, .cancelled, .failed:
                 holdTask?.cancel()
                 holdTask = nil
+                onHoldScrubActiveChanged(false)
                 onCommitScrub()
             default:
                 break
@@ -1937,7 +1919,18 @@ private struct HUDTimelineScrubGestureBridge: UIViewRepresentable {
             switch recognizer.state {
             case .began:
                 lastPanTranslationX = translation.x
+                didLockHorizontalPan = abs(velocity.x) > abs(velocity.y) * 1.25
             case .changed:
+                if !didLockHorizontalPan {
+                    if abs(translation.y) > abs(translation.x) * 1.15 && abs(translation.y) > 12 {
+                        return
+                    }
+                    if abs(translation.x) > abs(translation.y) * 1.25 && abs(translation.x) > 8 {
+                        didLockHorizontalPan = true
+                    } else {
+                        return
+                    }
+                }
                 let dx = translation.x - lastPanTranslationX
                 lastPanTranslationX = translation.x
                 guard abs(dx) >= 2.0 else { return }
@@ -1950,7 +1943,11 @@ private struct HUDTimelineScrubGestureBridge: UIViewRepresentable {
                 )
                 onApplyPanScrub(deltaSeconds)
             case .ended, .cancelled, .failed:
-                onCommitScrub()
+                let shouldCommit = didLockHorizontalPan
+                didLockHorizontalPan = false
+                if shouldCommit {
+                    onCommitScrub()
+                }
             default:
                 break
             }

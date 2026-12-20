@@ -420,7 +420,7 @@ struct StreamPickerSheet: View {
                     .font(.system(size: 22, weight: .medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(focusedControl == .close ? .black : Color.white.opacity(0.78))
+            .foregroundStyle(.primary)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
         }
@@ -430,7 +430,6 @@ struct StreamPickerSheet: View {
         .focused($focusedControl, equals: .close)
         .accessibilityIdentifier("stream-picker-close")
         .accessibilityLabel("Back to \(title)")
-        .focusSection()
     }
 
     // MARK: - Unobstructed Upper ~60% Cinematic Backdrop + Color-Matched Scrim Melt
@@ -662,7 +661,6 @@ struct StreamPickerSheet: View {
             }
             .scrollClipDisabled()
             .frame(height: 140)
-            .focusSection()
         }
     }
 }
@@ -682,7 +680,6 @@ private struct StreamShelfStatusSurfaceModifier: ViewModifier {
                 .overlay(shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
         } else {
             content
-                .background(harmony.cardTint.opacity(0.66), in: shape)
                 .glassEffect(.regular, in: shape)
                 .overlay(shape.strokeBorder(harmony.borderTint.opacity(0.28), lineWidth: 1))
         }
@@ -724,14 +721,14 @@ private struct StreamPickerCardView: View, Equatable {
             VStack(alignment: .leading, spacing: 6) {
                 Text(lines.resolutionLine)
                     .font(.system(size: 23, weight: .bold))
-                    .foregroundStyle(isFocused ? Color.black : Color.white)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 if let detailLine = lines.detailLine {
                     Text(detailLine)
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(isFocused ? Color.black.opacity(0.68) : Color.white.opacity(0.76))
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -742,7 +739,6 @@ private struct StreamPickerCardView: View, Equatable {
             .modifier(
                 StreamCardSurfaceModifier(
                     shape: cardShape,
-                    isFocused: isFocused,
                     isActive: isActive,
                     harmony: harmony,
                     reduceTransparency: reduceTransparency
@@ -760,18 +756,13 @@ private struct StreamPickerCardView: View, Equatable {
 
 private struct StreamCardSurfaceModifier: ViewModifier {
     let shape: RoundedRectangle
-    let isFocused: Bool
     let isActive: Bool
     let harmony: AuraArtworkColorHarmony
     let reduceTransparency: Bool
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if isFocused {
-            content
-                .background(Color.white, in: shape)
-                .shadow(color: Color.white.opacity(0.24), radius: 18, y: 2)
-        } else if reduceTransparency {
+        if reduceTransparency {
             content
                 .background(AuraColorSystem.reducedTransparencySurface, in: shape)
                 .overlay(
@@ -779,11 +770,10 @@ private struct StreamCardSurfaceModifier: ViewModifier {
                 )
         } else {
             content
-                .background(harmony.cardTint.opacity(0.68), in: shape)
                 .glassEffect(.regular, in: shape)
                 .overlay(
                     shape.strokeBorder(
-                        harmony.borderTint.opacity(isActive ? 0.56 : 0.30),
+                        harmony.borderTint.opacity(isActive ? 0.56 : 0.28),
                         lineWidth: isActive ? 1.5 : 1.0
                     )
                 )

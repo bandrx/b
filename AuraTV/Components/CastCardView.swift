@@ -8,7 +8,7 @@ struct CastCardView: View, Equatable {
     var wrapInButton: Bool = true
 
     @ScaledMetric(relativeTo: .callout) private var nameFontSize: CGFloat = 18
-    @ScaledMetric(relativeTo: .caption) private var characterFontSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .caption) private var characterFontSize: CGFloat = 18
 
     static func == (lhs: CastCardView, rhs: CastCardView) -> Bool {
         lhs.member == rhs.member &&

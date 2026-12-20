@@ -142,30 +142,43 @@ final class AuraDisplayCriteriaManager {
 
     private init() {}
 
-    func applyForAVAsset(_ asset: AVAsset, matchContentFrameRate: Bool) {
+    func applyForAVAsset(
+        _ asset: AVAsset,
+        matchContentFrameRate: Bool,
+        matchDynamicRange: Bool = true
+    ) {
         loadTask?.cancel()
         loadTask = nil
 
-        guard matchContentFrameRate else {
+        guard matchContentFrameRate || matchDynamicRange else {
             resetDisplayCriteria()
             return
         }
 
         loadTask = Task { @MainActor [weak self] in
             var resolvedCriteria: AVDisplayCriteria?
-            if let assetCriteria = try? await asset.load(.preferredDisplayCriteria) {
-                resolvedCriteria = assetCriteria
-            }
 
-            if resolvedCriteria == nil,
-               !Task.isCancelled,
-               let videoTrack = try? await asset.loadTracks(withMediaType: .video).first {
-                let nominalRate = try? await videoTrack.load(.nominalFrameRate)
-                let formats = try? await videoTrack.load(.formatDescriptions)
-                if let rate = nominalRate,
-                   let normalized = AuraDisplayCriteriaMapper.normalizedCinemaFrameRate(Double(rate)),
-                   let formatDesc = formats?.first {
-                    resolvedCriteria = AVDisplayCriteria(refreshRate: normalized, formatDescription: formatDesc)
+            if matchContentFrameRate {
+                if let assetCriteria = try? await asset.load(.preferredDisplayCriteria) {
+                    resolvedCriteria = assetCriteria
+                }
+                if resolvedCriteria == nil,
+                   !Task.isCancelled,
+                   let videoTrack = try? await asset.loadTracks(withMediaType: .video).first {
+                    let nominalRate = try? await videoTrack.load(.nominalFrameRate)
+                    let formats = try? await videoTrack.load(.formatDescriptions)
+                    if let rate = nominalRate,
+                       let normalized = AuraDisplayCriteriaMapper.normalizedCinemaFrameRate(Double(rate)),
+                       let formatDesc = formats?.first {
+                        resolvedCriteria = AVDisplayCriteria(refreshRate: normalized, formatDescription: formatDesc)
+                    }
+                }
+            } else if matchDynamicRange {
+                // Match HDR/Dolby Vision dynamic range independently without switching refresh rate (`refreshRate: 0`).
+                if !Task.isCancelled,
+                   let videoTrack = try? await asset.loadTracks(withMediaType: .video).first,
+                   let formatDesc = (try? await videoTrack.load(.formatDescriptions))?.first {
+                    resolvedCriteria = AVDisplayCriteria(refreshRate: 0, formatDescription: formatDesc)
                 }
             }
 

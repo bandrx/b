@@ -100,15 +100,9 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var themeCoordinator = AppThemeCoordinator.shared
     @State private var scrollBackdropProgress: CGFloat = 0
-    @State private var headerBlurProgress: CGFloat = 0
     @State private var heroRevealStage: Int = 0
     @State private var revealTask: Task<Void, Never>?
     @State private var resolvedBackdropState: AuraArtworkResolvedState?
-
-    private struct DetailScrollMetrics: Equatable, Sendable {
-        let backdropProgress: CGFloat
-        let headerProgress: CGFloat
-    }
 
     private var backdropPresentationIdentity: String {
         "detail:\(mediaType.lowercased()):\(tmdbId):\(backdropPath ?? posterPath ?? "none")"
@@ -178,30 +172,19 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
                     }
                 }
                 .contentMargins(.all, 0, for: .scrollContent)
-                .onScrollGeometryChange(for: DetailScrollMetrics.self) { scrollGeo in
+                .onScrollGeometryChange(for: CGFloat.self) { scrollGeo in
                     let offset = max(0, scrollGeo.contentOffset.y + scrollGeo.contentInsets.top)
                     let rawBackdrop = min(max(offset / 420.0, 0.0), 1.0)
-                    let rawHeader = min(max((offset - 260.0) / 140.0, 0.0), 1.0)
-                    return DetailScrollMetrics(
-                        backdropProgress: (rawBackdrop * 60.0).rounded() / 60.0,
-                        headerProgress: (rawHeader * 50.0).rounded() / 50.0
-                    )
-                } action: { _, metrics in
-                    scrollBackdropProgress = metrics.backdropProgress
-                    headerBlurProgress = metrics.headerProgress
+                    return (rawBackdrop * 60.0).rounded() / 60.0
+                } action: { _, progress in
+                    scrollBackdropProgress = progress
                 }
 
-                // Subtle top-left breadcrumb/back indicator matching Movie.webp & Seires.webp
+                // Subtle top-left breadcrumb/back indicator matching Movie.webp & Seires.webp;
+                // fades cleanly as the user scrolls into lower shelves (zero duplicate sticky title logo).
                 breadcrumbHeader
-                    .opacity(max(0.0, 1.0 - (headerBlurProgress * 1.4)))
+                    .opacity(max(0.0, 1.0 - (scrollBackdropProgress * 1.4)))
                     .allowsHitTesting(false)
-
-                if headerBlurProgress > 0.02 {
-                    stickyHeaderBar
-                        .opacity(headerBlurProgress)
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
-                }
             }
         }
         .ignoresSafeArea()
@@ -367,51 +350,6 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
         .accessibilityIdentifier("detail-breadcrumb-label")
         .accessibilityLabel(breadcrumbTitle)
     }
-
-    private var stickyHeaderBar: some View {
-        HStack(spacing: 18) {
-            TitleLogoView(
-                title: title,
-                mediaType: mediaType == "series" ? "tv" : "movie",
-                tmdbId: tmdbId,
-                preloadedLogoPath: logoPath,
-                maxWidth: 260,
-                maxHeight: 54,
-                fallbackFontSize: 28,
-                alignment: .leading
-            )
-
-            Spacer()
-
-            HStack(spacing: 12) {
-                if let yearText, !yearText.isEmpty {
-                    Text(yearText)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.84))
-                }
-                if let rating, rating > 0 {
-                    HStack(spacing: 5) {
-                        Image(systemName: AuraSymbols.rating)
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(AuraColorSystem.metadataGray)
-                        Text(AuraResolvedRating(value: rating, scale: ratingScale).formattedScore)
-                            .font(.system(size: 18, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(Color.white.opacity(0.88))
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-        .frame(maxWidth: .infinity)
-        .frame(height: 102)
-        .background(.ultraThinMaterial)
-        .background(Color.black.opacity(0.45))
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.white.opacity(0.10))
-                .frame(height: 1)
-        }
-    }
 }
 
 // MARK: - Unified Hero Identity Column (ClearLogo & Single-Line Metadata Only — Zero Synopsis in Hero)
@@ -465,43 +403,31 @@ struct AuraDetailHeroIdentityBlock: View {
                 return nil
             }()
 
-            if primarySummary != nil || (preferredRating ?? 0) > 0 || !(addonMetaSourceName?.isEmpty ?? true) {
-                HStack(spacing: 12) {
-                    AuraMediaMetadataLineView(
+            if primarySummary != nil || (preferredRating ?? 0) > 0 {
+                AuraMediaMetadataLineView(
+                    year: primarySummary,
+                    rating: preferredRating,
+                    ratingScale: preferredRatingScale,
+                    genre: nil,
+                    placement: .trailing,
+                    fontSize: 23,
+                    starSize: 18,
+                    foregroundColor: Color.white.opacity(0.88),
+                    starColor: AuraColorSystem.metadataGray,
+                    ratingColor: Color.white.opacity(0.92)
+                )
+                .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("detail-metadata-line")
+                .accessibilityLabel(
+                    AuraMediaMetadataLineView.accessibleText(
                         year: primarySummary,
                         rating: preferredRating,
                         ratingScale: preferredRatingScale,
                         genre: nil,
-                        placement: .trailing,
-                        fontSize: 23,
-                        starSize: 18,
-                        foregroundColor: Color.white.opacity(0.88),
-                        starColor: AuraColorSystem.metadataGray,
-                        ratingColor: Color.white.opacity(0.92)
+                        placement: .trailing
                     )
-                    .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("detail-metadata-line")
-                    .accessibilityLabel(
-                        AuraMediaMetadataLineView.accessibleText(
-                            year: primarySummary,
-                            rating: preferredRating,
-                            ratingScale: preferredRatingScale,
-                            genre: nil,
-                            placement: .trailing
-                        )
-                    )
-
-                    if let addonMetaSourceName, !addonMetaSourceName.isEmpty {
-                        Text(addonMetaSourceName)
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.88))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(AppPalette.badgeFill, in: Capsule())
-                            .overlay(Capsule().stroke(AppPalette.badgeBorder, lineWidth: 1))
-                    }
-                }
+                )
                 .opacity(metadataVisible ? 1.0 : 0.0)
                 .offset(y: metadataVisible ? 0 : 10)
             }
@@ -565,17 +491,16 @@ struct AuraDetailActionBar<ExtraMenuContent: View>: View {
     var body: some View {
         let isResuming = (resumeProgress ?? 0) > 0 && (resumeProgress ?? 0) < 0.90
         let buttonTitle = isResuming ? (resumeLabel ?? playAccessibilityLabel) : playAccessibilityLabel
-        // Deep lower-edge poster-harmonized glass tints: Play is slightly more luminous than secondary circles
-        let primaryPlayTint = artworkHarmony.ambientWash
-        let secondaryCircleTint = artworkHarmony.deepCanvas
 
+        // Use untinted native tvOS 27.2 Liquid Glass so Play, +, ✓, and ⋯ flip cleanly to crisp
+        // dark icons on luminous white glass on focus (zero washed-out contrast from dark custom tints).
         AuraNativeGlassActionGroup(spacing: AuraDesignMetrics.detailActionSpacing) {
             AuraNativePlayCapsuleButton(
                 title: buttonTitle,
                 progress: isResuming ? resumeProgress : nil,
                 iconOnly: !isResuming,
                 prominentHeroSize: true,
-                glassTint: primaryPlayTint,
+                glassTint: nil,
                 onLongPress: {
                     onFocusRecorded(.play)
                     onPlay(true)
@@ -592,7 +517,7 @@ struct AuraDetailActionBar<ExtraMenuContent: View>: View {
                 accessibilityTitle: isInWatchlist ? "Remove from Watchlist" : "Add to Watchlist",
                 isSelected: isInWatchlist,
                 prominentHeroSize: true,
-                glassTint: secondaryCircleTint
+                glassTint: nil
             ) {
                 onFocusRecorded(.watchlist)
                 onToggleWatchlist()
@@ -605,7 +530,7 @@ struct AuraDetailActionBar<ExtraMenuContent: View>: View {
                 accessibilityTitle: isWatched ? "Marked as Watched" : "Mark as Watched",
                 isSelected: isWatched,
                 prominentHeroSize: true,
-                glassTint: secondaryCircleTint
+                glassTint: nil
             ) {
                 onFocusRecorded(.watched)
                 onToggleWatched()
@@ -613,7 +538,7 @@ struct AuraDetailActionBar<ExtraMenuContent: View>: View {
             .focused(focusedButton, equals: .watched)
             .accessibilityIdentifier("detail-watched-button")
 
-            AuraNativeMoreMenu(prominentHeroSize: true, glassTint: secondaryCircleTint) {
+            AuraNativeMoreMenu(prominentHeroSize: true, glassTint: nil) {
                 Button {
                     onFocusRecorded(.more)
                     onPlay(true)
@@ -754,16 +679,9 @@ struct AuraHorizontalSeasonSelector: View {
     }
 }
 
-/// Minimal text-only season selector button style:
-/// renders floating typography directly over the dark backdrop with zero capsule fill, border, or shadow box.
-private struct AuraSeasonPillButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
-            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
-    }
-}
-
+/// Native Apple TV focusable capsule season tab (zero `.focusEffectDisabled()`, zero custom `ButtonStyle`).
+/// Selected season presents elevated `.glass` capsule; unselected seasons present `.plain` `.capsule`
+/// so native tvOS Liquid Glass focus elevation and ink contrast clearly distinguish selected vs focused states.
 private struct AuraSeasonTabButton: View {
     let title: String
     let seasonNumber: Int
@@ -771,36 +689,24 @@ private struct AuraSeasonTabButton: View {
     var focusedSeasonNumber: FocusState<Int?>.Binding
     let action: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .callout) private var labelFontSize: CGFloat = 22
-
-    private var isFocused: Bool {
-        focusedSeasonNumber.wrappedValue == seasonNumber
-    }
+    @ScaledMetric(relativeTo: .callout) private var labelFontSize: CGFloat = 21
 
     var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: labelFontSize, weight: isFocused ? .bold : (isSelected ? .semibold : .medium)))
-                .foregroundStyle(
-                    isFocused || isSelected
-                        ? Color.white
-                        : Color.white.opacity(0.55)
-                )
-                .shadow(
-                    color: isFocused ? Color.white.opacity(0.28) : Color.black.opacity(0.45),
-                    radius: isFocused ? 6 : 2,
-                    y: isFocused ? 0 : 1
-                )
-                .lineLimit(1)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 8)
-                .contentShape(Rectangle())
-                .scaleEffect(isFocused && !reduceMotion ? 1.08 : 1.0)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isFocused)
+        Group {
+            if isSelected {
+                Button(action: action) {
+                    tabLabel
+                }
+                .buttonStyle(.glass)
+            } else {
+                Button(action: action) {
+                    tabLabel
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(AuraSeasonPillButtonStyle())
-        .focusEffectDisabled()
+        .buttonBorderShape(.capsule)
+        .controlSize(.small)
         .focused(focusedSeasonNumber, equals: seasonNumber)
         .accessibilityIdentifier("series-season-pill-\(seasonNumber)")
         .accessibilityLabel(title)
@@ -808,9 +714,17 @@ private struct AuraSeasonTabButton: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityHint("Selects \(title)")
     }
+
+    private var tabLabel: some View {
+        Text(title)
+            .font(.system(size: labelFontSize, weight: isSelected ? .semibold : .medium))
+            .lineLimit(1)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 36)
+    }
 }
 
-// MARK: - Shared Horizontal Detail Shelf Recommendation Card (Exact 16:9 + Neutral Gray Star)
+// MARK: - Shared Horizontal Detail Shelf Recommendation Card (Native UIKit 3D Parallax + focusedFrameGuide)
 
 struct AuraDetailShelfRecommendationCard<Destination: View>: View {
     let title: String
@@ -830,10 +744,7 @@ struct AuraDetailShelfRecommendationCard<Destination: View>: View {
     @ViewBuilder var destination: () -> Destination
 
     @Environment(\.auraZoomNamespace) private var envZoomNamespace
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var isCardFocused: Bool
-    @ScaledMetric(relativeTo: .callout) private var titleFontSize: CGFloat = 19
-    @ScaledMetric(relativeTo: .caption) private var subtitleFontSize: CGFloat = 18
+    @State private var navigateToDestination: Bool = false
 
     private var candidateURLs: [URL] {
         AuraArtworkURLBuilder.candidateURLs(
@@ -854,72 +765,35 @@ struct AuraDetailShelfRecommendationCard<Destination: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Group {
-                if isCurrentTitle {
-                    Button {} label: {
-                        artworkContent
-                    }
-                } else {
-                    NavigationLink(destination: destination()) {
-                        artworkContent
-                    }
-                }
-            }
-            .auraNativeParallaxCardStyle(cornerRadius: AuraDesignMetrics.cardCornerRadius)
-            .focused($isCardFocused)
-            .auraMatchedZoomSource(id: zoomSourceID ?? "", in: zoomSourceID != nil ? envZoomNamespace : nil)
-            .accessibilityIdentifier(accessibilityId ?? "")
-            .accessibilityLabel("\(title), \(accessibleSubtitle)")
-            .accessibilityHint(isCurrentTitle ? "Current title" : "Opens details")
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: titleFontSize, weight: .semibold))
-                    .foregroundStyle(isCardFocused ? Color.white : Color.white.opacity(0.92))
-                    .lineLimit(1)
-
-                AuraMediaMetadataLineView(
-                    year: year,
-                    rating: rating,
-                    ratingScale: ratingScale,
-                    genre: genre,
-                    fallbackText: fallbackSubtitle,
-                    placement: .afterYear,
-                    fontSize: subtitleFontSize,
-                    foregroundColor: AuraColorSystem.metadataGray,
-                    starColor: AuraColorSystem.metadataGray
-                )
-            }
-            .frame(width: cardSize.width, alignment: .leading)
-            .offset(y: isCardFocused ? 14 : 0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isCardFocused)
-            .allowsHitTesting(false)
-        }
-    }
-
-    private var artworkContent: some View {
-        AuraParallaxArtworkView(
+        let cardItem = AuraParallaxCardItem(
+            id: accessibilityId ?? "rec_\(title)",
+            accessibilityId: accessibilityId ?? "",
+            accessibilityLabel: "\(title), \(accessibleSubtitle)",
+            accessibilityHint: isCurrentTitle ? "Current title" : "Opens details",
             candidateURLs: candidateURLs,
             role: artworkRole,
-            cardSize: cardSize,
-            cornerRadius: AuraDesignMetrics.cardCornerRadius,
             cropAlignment: .top,
             placeholderIcon: "film",
-            hasOverlay: (badgeText?.isEmpty == false)
-        ) {
-            if let badgeText, !badgeText.isEmpty {
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-                    Text(badgeText)
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Color.black)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(Color.white.opacity(0.92), in: Capsule())
-                        .padding(10)
+            title: title,
+            subtitle: accessibleSubtitle,
+            overlaySpec: AuraParallaxCardOverlaySpec(
+                topLeadingBadge: badgeText
+            )
+        )
+
+        AuraFocusableParallaxCardView(
+            item: cardItem,
+            cardSize: cardSize,
+            cornerRadius: AuraDesignMetrics.cardCornerRadius,
+            onSelect: {
+                if !isCurrentTitle {
+                    navigateToDestination = true
                 }
             }
+        )
+        .auraMatchedZoomSource(id: zoomSourceID ?? "", in: zoomSourceID != nil ? envZoomNamespace : nil)
+        .navigationDestination(isPresented: $navigateToDestination) {
+            destination()
         }
     }
 }

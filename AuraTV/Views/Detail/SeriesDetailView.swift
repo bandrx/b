@@ -115,6 +115,7 @@ struct SeriesDetailView: View {
     @FocusState private var focusedCastMemberId: Int?
     @State private var lastActionButton: AuraDetailFocusButton = .play
     @State private var lastFocusedCastMemberId: Int?
+    @State private var selectedCastMember: TMDBCastMember?
     @State private var didApplyInitialFocus: Bool = false
     @State private var restoreEpisodeToken: String? = nil
     @State private var restoreEpisodeTick: Int = 0
@@ -186,29 +187,9 @@ struct SeriesDetailView: View {
                     .padding(.top, 4)
             }
         } sectionsContent: {
-            let isReduceMotion = reduceMotion
-
-            // Keep above-the-fold Season Selector + Episodes shelf free of .scrollTransition
-            // transforms so UIFocusSystem reliably stops on series-season-pill-1 when moving
-            // Down from detail-play-button rather than skipping to episode-card-S1-E1.
             episodesSection
-
             castSection
-                .scrollTransition(.interactive, axis: .vertical) { content, phase in
-                    content
-                        .opacity(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.80))
-                        .scaleEffect(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.985))
-                }
-                .focusSection()
-
             similarSeriesSection
-                .scrollTransition(.interactive, axis: .vertical) { content, phase in
-                    content
-                        .opacity(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.80))
-                        .scaleEffect(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.985))
-                }
-                .focusSection()
-
             AuraDetailSynopsisSection(overview: resolvedOverview)
         }
         .defaultFocus(
@@ -233,17 +214,6 @@ struct SeriesDetailView: View {
                 didApplyInitialFocus = true
                 focusedButton = nil
                 focusedCastMemberId = castId
-                focusRestoreTask?.cancel()
-                focusRestoreTask = Task { @MainActor in
-                    await Task.yield()
-                    guard !Task.isCancelled, !showPlayer, !showStreamPicker, !showChangeArtwork, activeTrailer == nil else { return }
-                    focusedButton = nil
-                    focusedCastMemberId = castId
-                    try? await Task.sleep(for: .milliseconds(100))
-                    guard !Task.isCancelled, !showPlayer, !showStreamPicker, !showChangeArtwork, activeTrailer == nil else { return }
-                    focusedButton = nil
-                    focusedCastMemberId = castId
-                }
             }
         }
         .onChange(of: focusedButton) { _, newValue in
@@ -709,21 +679,23 @@ struct SeriesDetailView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 32) {
                         ForEach(Array(castList.enumerated()), id: \.element.id) { idx, member in
-                            NavigationLink(
-                                destination: PersonDetailView(
-                                    personId: member.id,
-                                    initialName: member.name,
-                                    initialProfilePath: member.profilePath
-                                )
-                            ) {
-                                CastCardView(member: member, imageSize: AuraDesignMetrics.detailCastAvatarSize, wrapInButton: false)
-                                    .equatable()
-                            }
-                            .buttonStyle(.borderless)
-                            .buttonBorderShape(.circle)
+                            AuraNativeMonogramCardView(
+                                personId: member.id,
+                                name: member.name,
+                                character: member.character,
+                                profilePath: member.profilePath,
+                                imageSize: AuraDesignMetrics.detailCastAvatarSize,
+                                onSelect: {
+                                    lastFocusedCastMemberId = member.id
+                                    selectedCastMember = member
+                                },
+                                onFocusChanged: { focused in
+                                    if focused {
+                                        lastFocusedCastMemberId = member.id
+                                    }
+                                }
+                            )
                             .focused($focusedCastMemberId, equals: member.id)
-                            .accessibilityIdentifier("card-cast-\(member.id)")
-                            .accessibilityLabel(member.character.map { "\(member.name) as \($0)" } ?? member.name)
                             .onAppear {
                                 AuraImageCache.shared.prefetchWindow(
                                     items: castList,
@@ -737,9 +709,16 @@ struct SeriesDetailView: View {
                         }
                     }
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 18)
                 }
                 .scrollClipDisabled()
+                .navigationDestination(item: $selectedCastMember) { member in
+                    PersonDetailView(
+                        personId: member.id,
+                        initialName: member.name,
+                        initialProfilePath: member.profilePath
+                    )
+                }
             }
         }
     }

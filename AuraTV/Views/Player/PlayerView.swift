@@ -583,6 +583,60 @@ private struct PlayerChromeHostView: View {
                 .transition(.opacity)
             }
 
+            let hasFloatingPill = viewModel.hasStartedPlayback
+                && !viewModel.hasActiveModalOverlay
+                && viewModel.playbackError == nil
+                && !viewModel.isPreviewMode
+                && (viewModel.showSkipIntroPill || viewModel.showSkipCreditsPill || (viewModel.showUpNextOverlay && viewModel.nextEpisode != nil))
+            let isRemoteCaptureActive = !viewModel.hasActiveModalOverlay
+                && !viewModel.isHUDVisible
+                && viewModel.playbackError == nil
+                && !viewModel.isCinematicUpNextActive
+                && !hasFloatingPill
+
+            // Persistently mounted behind PlayerHUDView so mid-gesture HUD reveal during hold/pan
+            // scrubbing NEVER unmounts the responder or strands `timeline.isScrubbing = true`.
+            PlayerRemoteCatcherView(
+                isCaptureActive: isRemoteCaptureActive,
+                totalDuration: viewModel.totalDuration,
+                onSelectOrPlayPause: {
+                    if viewModel.timeline.isScrubbing {
+                        viewModel.commitScrubSeek()
+                    } else {
+                        viewModel.togglePlayPause()
+                        viewModel.showHUD()
+                    }
+                },
+                onSeekBackward: {
+                    viewModel.seekBackward(seconds: 10)
+                },
+                onSeekForward: {
+                    viewModel.seekForward(seconds: 10)
+                },
+                onStepScrub: { direction, elapsed, delta in
+                    viewModel.stepAcceleratingScrub(direction: direction, holdElapsed: elapsed, tickDelta: delta)
+                },
+                onApplyPanScrub: { deltaSeconds in
+                    viewModel.applyScrubPan(deltaSeconds: deltaSeconds)
+                },
+                onCommitScrub: {
+                    viewModel.commitScrubSeek()
+                },
+                onShowHUD: {
+                    viewModel.showHUD()
+                },
+                onRevealInfoPanel: {
+                    viewModel.showHUD()
+                    viewModel.showInfoPanel = true
+                    viewModel.showSubtitlePicker = false
+                    viewModel.showAudioPicker = false
+                    viewModel.showOptionsMenu = false
+                    viewModel.lastOpenedModalControl = .info
+                }
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(isRemoteCaptureActive)
+
             // Player HUD stays visible underneath anchored popovers (disabled while modal open so focus never conflicts)
             if viewModel.hasStartedPlayback
                 && viewModel.isHUDVisible
@@ -590,56 +644,6 @@ private struct PlayerChromeHostView: View {
                 && !viewModel.showSyncToLineSheet {
                 PlayerHUDView(viewModel: viewModel)
                     .transition(.opacity)
-            } else if !viewModel.hasActiveModalOverlay && viewModel.playbackError == nil {
-                PlayerRemoteCatcherView(
-                    totalDuration: viewModel.totalDuration,
-                    onSelectOrPlayPause: {
-                        if viewModel.timeline.isScrubbing {
-                            viewModel.commitScrubSeek()
-                        } else {
-                            viewModel.togglePlayPause()
-                            viewModel.showHUD()
-                        }
-                    },
-                    onSeekBackward: {
-                        viewModel.seekBackward(seconds: 10)
-                    },
-                    onSeekForward: {
-                        viewModel.seekForward(seconds: 10)
-                    },
-                    onStepScrub: { direction, elapsed, delta in
-                        viewModel.stepAcceleratingScrub(direction: direction, holdElapsed: elapsed, tickDelta: delta)
-                    },
-                    onApplyPanScrub: { deltaSeconds in
-                        viewModel.applyScrubPan(deltaSeconds: deltaSeconds)
-                    },
-                    onCommitScrub: {
-                        viewModel.commitScrubSeek()
-                    },
-                    onShowHUD: {
-                        viewModel.showHUD()
-                    },
-                    onRevealInfoPanel: {
-                        viewModel.showHUD()
-                        viewModel.showInfoPanel = true
-                        viewModel.showSubtitlePicker = false
-                        viewModel.showAudioPicker = false
-                        viewModel.showOptionsMenu = false
-                        viewModel.lastOpenedModalControl = .info
-                    }
-                )
-                .ignoresSafeArea()
-                .auraDirectSiriRemoteBridge(
-                    isActive: !viewModel.hasActiveModalOverlay && !viewModel.isHUDVisible && viewModel.playbackError == nil,
-                    onPlayPause: {
-                        if viewModel.timeline.isScrubbing {
-                            viewModel.commitScrubSeek()
-                        } else {
-                            viewModel.togglePlayPause()
-                            viewModel.showHUD()
-                        }
-                    }
-                )
             }
 
             // Apple TV+ Cinematic PiP "Up Next" Screen OR Standalone Floating Action Pills
@@ -649,18 +653,12 @@ private struct PlayerChromeHostView: View {
                     viewModel: viewModel,
                     episode: nextEp
                 )
-                .focusSection()
                 .transition(.opacity)
-            } else if viewModel.hasStartedPlayback
-                && !viewModel.hasActiveModalOverlay
-                && viewModel.playbackError == nil
-                && !viewModel.isPreviewMode
-                && (viewModel.showSkipIntroPill || viewModel.showSkipCreditsPill || (viewModel.showUpNextOverlay && viewModel.nextEpisode != nil)) {
+            } else if hasFloatingPill {
                 FloatingPlayerActionOverlayView(
                     viewModel: viewModel,
                     bottomPadding: viewModel.isHUDVisible ? 220 : 72
                 )
-                .focusSection()
             }
 
             if viewModel.showSubtitleSyncSheet {
@@ -877,12 +875,7 @@ private struct PlayerChromeHostView: View {
             }
             .padding(.horizontal, 48)
             .padding(.vertical, 36)
-            .background(Color.auraPlayerSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(Color.auraGlassBorder, lineWidth: 1)
-            )
+            .auraNativeMaterialContainerSurface(cornerRadius: 24)
         }
     }
 
@@ -1021,11 +1014,7 @@ private struct SubtitleSyncToastView: View {
                 }
                 .padding(.horizontal, 22)
                 .padding(.vertical, 12)
-                .background(Color.auraPopoverSurface, in: Capsule())
-                .overlay(
-                    Capsule()
-                        .stroke(Color.white.opacity(0.10), lineWidth: 1)
-                )
+                .auraNativeMaterialContainerSurface(cornerRadius: 26)
 
                 Spacer()
             }
@@ -2110,6 +2099,7 @@ private struct BlackBackdropControllerView: UIViewControllerRepresentable {
 // MARK: - Native tvOS Remote Responder (Active When Player HUD Is Hidden)
 
 private struct PlayerRemoteCatcherView: UIViewRepresentable {
+    let isCaptureActive: Bool
     let totalDuration: Double
     let onSelectOrPlayPause: () -> Void
     let onSeekBackward: () -> Void
@@ -2124,34 +2114,43 @@ private struct PlayerRemoteCatcherView: UIViewRepresentable {
         let view = RemoteCatcherUIView()
         view.backgroundColor = .clear
         view.coordinator = context.coordinator
+        view.isCaptureActive = isCaptureActive
 
         let selectTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleSelect))
         selectTap.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
+        selectTap.delegate = context.coordinator
         view.addGestureRecognizer(selectTap)
 
         let playPauseTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleSelect))
         playPauseTap.allowedPressTypes = [NSNumber(value: UIPress.PressType.playPause.rawValue)]
+        playPauseTap.delegate = context.coordinator
         view.addGestureRecognizer(playPauseTap)
-
-        let leftPress = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLeft))
-        leftPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.leftArrow.rawValue)]
-        view.addGestureRecognizer(leftPress)
-
-        let rightPress = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleRight))
-        rightPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.rightArrow.rawValue)]
-        view.addGestureRecognizer(rightPress)
 
         let leftHold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLeftHold(_:)))
         leftHold.allowedPressTypes = [NSNumber(value: UIPress.PressType.leftArrow.rawValue)]
         leftHold.minimumPressDuration = 0.24
         leftHold.cancelsTouchesInView = false
+        leftHold.delegate = context.coordinator
         view.addGestureRecognizer(leftHold)
 
         let rightHold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleRightHold(_:)))
         rightHold.allowedPressTypes = [NSNumber(value: UIPress.PressType.rightArrow.rawValue)]
         rightHold.minimumPressDuration = 0.24
         rightHold.cancelsTouchesInView = false
+        rightHold.delegate = context.coordinator
         view.addGestureRecognizer(rightHold)
+
+        let leftPress = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLeft))
+        leftPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.leftArrow.rawValue)]
+        leftPress.require(toFail: leftHold)
+        leftPress.delegate = context.coordinator
+        view.addGestureRecognizer(leftPress)
+
+        let rightPress = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleRight))
+        rightPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.rightArrow.rawValue)]
+        rightPress.require(toFail: rightHold)
+        rightPress.delegate = context.coordinator
+        view.addGestureRecognizer(rightPress)
 
         let horizontalPan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
         horizontalPan.cancelsTouchesInView = false
@@ -2160,24 +2159,30 @@ private struct PlayerRemoteCatcherView: UIViewRepresentable {
 
         let upPress = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleUpDown))
         upPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.upArrow.rawValue)]
+        upPress.delegate = context.coordinator
         view.addGestureRecognizer(upPress)
 
         let downPress = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleUpDown))
         downPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.downArrow.rawValue)]
+        downPress.delegate = context.coordinator
         view.addGestureRecognizer(downPress)
 
         let swipeUp = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleUpDown))
         swipeUp.direction = .up
+        swipeUp.delegate = context.coordinator
         view.addGestureRecognizer(swipeUp)
 
         let swipeDown = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleSwipeDown))
         swipeDown.direction = .down
+        swipeDown.delegate = context.coordinator
         view.addGestureRecognizer(swipeDown)
 
         return view
     }
 
     func updateUIView(_ uiView: RemoteCatcherUIView, context: Context) {
+        let wasActive = context.coordinator.isCaptureActive
+        context.coordinator.isCaptureActive = isCaptureActive
         context.coordinator.totalDuration = totalDuration
         context.coordinator.onSelectOrPlayPause = onSelectOrPlayPause
         context.coordinator.onSeekBackward = onSeekBackward
@@ -2187,10 +2192,16 @@ private struct PlayerRemoteCatcherView: UIViewRepresentable {
         context.coordinator.onCommitScrub = onCommitScrub
         context.coordinator.onShowHUD = onShowHUD
         context.coordinator.onRevealInfoPanel = onRevealInfoPanel
+
+        uiView.isCaptureActive = isCaptureActive
+        if isCaptureActive && !wasActive {
+            uiView.reclaimFocusIfNeeded()
+        }
     }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
+            isCaptureActive: isCaptureActive,
             totalDuration: totalDuration,
             onSelectOrPlayPause: onSelectOrPlayPause,
             onSeekBackward: onSeekBackward,
@@ -2205,27 +2216,35 @@ private struct PlayerRemoteCatcherView: UIViewRepresentable {
 
     final class RemoteCatcherUIView: UIView {
         weak var coordinator: Coordinator?
-        private var didClaimFocus = false
+        var isCaptureActive: Bool = true
 
-        override var canBecomeFocused: Bool { true }
+        override var canBecomeFocused: Bool { isCaptureActive }
+        override var canBecomeFirstResponder: Bool { isCaptureActive }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if window == nil {
-                coordinator?.cancelActiveHold()
+                coordinator?.cancelActiveHold(commitIfActive: true)
                 return
             }
-            guard !didClaimFocus else { return }
-            didClaimFocus = true
+            if isCaptureActive {
+                reclaimFocusIfNeeded()
+            }
+        }
+
+        func reclaimFocusIfNeeded() {
+            guard window != nil, isCaptureActive else { return }
             DispatchQueue.main.async { [weak self] in
-                self?.setNeedsFocusUpdate()
-                self?.updateFocusIfNeeded()
+                guard let self, self.window != nil, self.isCaptureActive else { return }
+                self.setNeedsFocusUpdate()
+                self.updateFocusIfNeeded()
             }
         }
     }
 
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isCaptureActive: Bool
         var totalDuration: Double
         var onSelectOrPlayPause: () -> Void
         var onSeekBackward: () -> Void
@@ -2237,9 +2256,12 @@ private struct PlayerRemoteCatcherView: UIViewRepresentable {
         var onRevealInfoPanel: () -> Void
         private var lastDirectionTimestamp: CFAbsoluteTime = 0
         private var holdTask: Task<Void, Never>?
+        private var isActiveHoldScrubbing: Bool = false
+        private var isActivePanScrubbing: Bool = false
         private var lastPanTranslationX: CGFloat = 0
 
         init(
+            isCaptureActive: Bool,
             totalDuration: Double,
             onSelectOrPlayPause: @escaping () -> Void,
             onSeekBackward: @escaping () -> Void,
@@ -2250,6 +2272,7 @@ private struct PlayerRemoteCatcherView: UIViewRepresentable {
             onShowHUD: @escaping () -> Void,
             onRevealInfoPanel: @escaping () -> Void
         ) {
+            self.isCaptureActive = isCaptureActive
             self.totalDuration = totalDuration
             self.onSelectOrPlayPause = onSelectOrPlayPause
             self.onSeekBackward = onSeekBackward
@@ -2261,16 +2284,29 @@ private struct PlayerRemoteCatcherView: UIViewRepresentable {
             self.onRevealInfoPanel = onRevealInfoPanel
         }
 
-        func cancelActiveHold() {
+        func cancelActiveHold(commitIfActive: Bool = false) {
+            let wasActive = isActiveHoldScrubbing || isActivePanScrubbing
             holdTask?.cancel()
             holdTask = nil
+            isActiveHoldScrubbing = false
+            isActivePanScrubbing = false
+            if commitIfActive && wasActive {
+                onCommitScrub()
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            isCaptureActive
         }
 
         func gestureRecognizer(
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            true
+            if gestureRecognizer is UIPanGestureRecognizer || otherGestureRecognizer is UIPanGestureRecognizer {
+                return false
+            }
+            return true
         }
 
         private func consumeDirectionDebounce() -> Bool {
@@ -2282,11 +2318,11 @@ private struct PlayerRemoteCatcherView: UIViewRepresentable {
             return true
         }
 
-        @objc func handleSelect() { onSelectOrPlayPause() }
-        @objc func handleLeft() { guard consumeDirectionDebounce() else { return }; onSeekBackward() }
-        @objc func handleRight() { guard consumeDirectionDebounce() else { return }; onSeekForward() }
-        @objc func handleUpDown() { guard consumeDirectionDebounce() else { return }; onShowHUD() }
-        @objc func handleSwipeDown() { guard consumeDirectionDebounce() else { return }; onRevealInfoPanel() }
+        @objc func handleSelect() { guard isCaptureActive else { return }; onSelectOrPlayPause() }
+        @objc func handleLeft() { guard isCaptureActive, consumeDirectionDebounce() else { return }; onSeekBackward() }
+        @objc func handleRight() { guard isCaptureActive, consumeDirectionDebounce() else { return }; onSeekForward() }
+        @objc func handleUpDown() { guard isCaptureActive, consumeDirectionDebounce() else { return }; onShowHUD() }
+        @objc func handleSwipeDown() { guard isCaptureActive, consumeDirectionDebounce() else { return }; onRevealInfoPanel() }
 
         @objc func handleLeftHold(_ recognizer: UILongPressGestureRecognizer) {
             handleHold(direction: -1, state: recognizer.state)
@@ -2299,12 +2335,14 @@ private struct PlayerRemoteCatcherView: UIViewRepresentable {
         private func handleHold(direction: Int, state: UIGestureRecognizer.State) {
             switch state {
             case .began:
+                guard isCaptureActive else { return }
                 holdTask?.cancel()
+                isActiveHoldScrubbing = true
                 let start = CFAbsoluteTimeGetCurrent()
                 holdTask = Task { @MainActor [weak self] in
                     var lastTick = start
                     while !Task.isCancelled {
-                        guard let self else { return }
+                        guard let self, self.isActiveHoldScrubbing else { return }
                         let now = CFAbsoluteTimeGetCurrent()
                         self.onStepScrub(direction, now - start, now - lastTick)
                         lastTick = now
@@ -2312,9 +2350,13 @@ private struct PlayerRemoteCatcherView: UIViewRepresentable {
                     }
                 }
             case .ended, .cancelled, .failed:
+                let shouldCommit = isActiveHoldScrubbing
                 holdTask?.cancel()
                 holdTask = nil
-                onCommitScrub()
+                isActiveHoldScrubbing = false
+                if shouldCommit {
+                    onCommitScrub()
+                }
             default:
                 break
             }
@@ -2325,10 +2367,14 @@ private struct PlayerRemoteCatcherView: UIViewRepresentable {
             let velocity = recognizer.velocity(in: recognizer.view)
             switch recognizer.state {
             case .began:
-                guard abs(velocity.x) > abs(velocity.y) * 1.15 else { return }
+                guard isCaptureActive, abs(velocity.x) > abs(velocity.y) * 1.25 else {
+                    isActivePanScrubbing = false
+                    return
+                }
+                isActivePanScrubbing = true
                 lastPanTranslationX = translation.x
             case .changed:
-                guard abs(translation.x) > abs(translation.y) else { return }
+                guard isActivePanScrubbing, abs(translation.x) > abs(translation.y) * 1.15 else { return }
                 let dx = translation.x - lastPanTranslationX
                 lastPanTranslationX = translation.x
                 guard abs(dx) >= 2.0 else { return }
@@ -2341,7 +2387,11 @@ private struct PlayerRemoteCatcherView: UIViewRepresentable {
                 )
                 onApplyPanScrub(deltaSeconds)
             case .ended, .cancelled, .failed:
-                onCommitScrub()
+                let shouldCommit = isActivePanScrubbing
+                isActivePanScrubbing = false
+                if shouldCommit {
+                    onCommitScrub()
+                }
             default:
                 break
             }
@@ -2349,21 +2399,31 @@ private struct PlayerRemoteCatcherView: UIViewRepresentable {
     }
 }
 
-// MARK: - Actor-Isolated AVPlayer Chapter Extractor (Swift 6 Safe)
+// MARK: - Actor-Isolated AVPlayer Chapter Extractor (Reuses AVPlayerItem.asset + Locale Fallback)
 
 private actor AVChapterLoader {
-    private let asset: AVURLAsset
+    private let asset: AVAsset
 
-    init(url: URL) {
-        self.asset = AVURLAsset(url: url)
+    init(asset: AVAsset) {
+        self.asset = asset
     }
 
     func loadChapters() async -> [(id: Int, title: String, startSeconds: Double, endSeconds: Double)] {
-        guard let groups = try? await asset.loadChapterMetadataGroups(
+        var groups = (try? await asset.loadChapterMetadataGroups(
             bestMatchingPreferredLanguages: Locale.preferredLanguages
-        ), !groups.isEmpty else {
-            return []
+        )) ?? []
+
+        // Fall back to any available chapter locale (including `und` tracks) when preferred languages return empty
+        if groups.isEmpty,
+           let availableLocales = try? await asset.load(.availableChapterLocales),
+           let firstLocale = availableLocales.first {
+            groups = (try? await asset.loadChapterMetadataGroups(
+                withTitleLocale: firstLocale,
+                containingItemsWithCommonKeys: [.commonKeyTitle]
+            )) ?? []
         }
+
+        guard !groups.isEmpty else { return [] }
         var results: [(id: Int, title: String, startSeconds: Double, endSeconds: Double)] = []
         results.reserveCapacity(groups.count)
         for (idx, group) in groups.enumerated() {
@@ -2430,12 +2490,15 @@ final class AVPlayerCoordinator {
 
         clearObservers()
         loadedURL = url
-        chapterLoader = AVChapterLoader(url: url)
+        let playerItem = AVPlayerItem(url: url)
+        chapterLoader = AVChapterLoader(asset: playerItem.asset)
+        viewModel.attachSeekThumbnailAsset(playerItem.asset)
         viewModel.playbackError = nil
         viewModel.onBufferingStarted()
         viewModel.beginStartupTimeoutWatch()
 
         AuraAudioSessionCoordinator.configurePlaybackSession()
+        AuraSystemMediaCoordinator.shared.attach(viewModel: viewModel)
         var initialStats = PlaybackStats()
         initialStats.activeEngine = "AVPlayer"
         if let container = AuraSourceInfoBuilder.safeContainerFormat(from: url.path)
@@ -2446,10 +2509,10 @@ final class AVPlayerCoordinator {
         if viewModel.streamEngineLabel != "AVPlayer" {
             viewModel.streamEngineLabel = "AVPlayer"
         }
-        let playerItem = AVPlayerItem(url: url)
         AuraDisplayCriteriaManager.shared.applyForAVAsset(
             playerItem.asset,
-            matchContentFrameRate: viewModel.matchContentFrameRate
+            matchContentFrameRate: viewModel.matchContentFrameRate,
+            matchDynamicRange: viewModel.hdrEnabled || viewModel.dolbyVisionEnabled
         )
         switch viewModel.bufferAheadMode {
         case "Extended":
@@ -3382,11 +3445,7 @@ private struct ExitConfirmationToastView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)
-                .background(Color.auraPopoverSurface, in: Capsule())
-                .overlay(
-                    Capsule()
-                        .stroke(Color.white.opacity(0.14), lineWidth: 1)
-                )
+                .auraNativeMaterialContainerSurface(cornerRadius: 26)
 
                 Spacer()
             }

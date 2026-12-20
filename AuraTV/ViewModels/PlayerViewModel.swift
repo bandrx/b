@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import SwiftData
 import Observation
 import CoreGraphics
@@ -1796,6 +1797,16 @@ final class PlayerViewModel {
         if seekPreviewThumbnailsEnabled {
             requestScrubPreviewThumbnail(at: clamped)
         }
+    }
+
+    @MainActor
+    func attachSeekThumbnailAsset(_ asset: AVAsset?) {
+        seekThumbnailService.configure(avAsset: asset)
+    }
+
+    @MainActor
+    func attachSeekThumbnailFrameProvider(_ provider: (@Sendable (Double) async -> UIImage?)?) {
+        seekThumbnailService.configure(externalFrameProvider: provider)
     }
 
     @MainActor
@@ -4018,10 +4029,43 @@ final class PlayerViewModel {
             }
 
             try context.save()
+            Self.syncTopShelfContinueWatching(from: context)
         } catch {
             Logger(subsystem: "com.auratv.AuraTV", category: "PlayerPersistence")
                 .error("Failed to save watch progress: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    @MainActor
+    private static func syncTopShelfContinueWatching(from context: ModelContext) {
+        let descriptor = FetchDescriptor<WatchHistory>(
+            predicate: #Predicate<WatchHistory> { !$0.isCompleted },
+            sortBy: [SortDescriptor(\.lastWatched, order: .reverse)]
+        )
+        guard let records = try? context.fetch(descriptor) else { return }
+        let cwEntries: [TopShelfEntry] = records.prefix(10).map { item in
+            let subtitle: String? = {
+                if item.mediaType == "series", let s = item.seasonNumber, let e = item.episodeNumber {
+                    return "S\(s) E\(e)"
+                }
+                return item.remainingTimeFormatted.isEmpty ? nil : item.remainingTimeFormatted
+            }()
+            return TopShelfEntry(
+                tmdbId: item.tmdbId,
+                mediaType: item.mediaType,
+                title: item.title,
+                subtitle: subtitle,
+                imagePath: item.episodeStillPath ?? item.backdropPath ?? item.posterPath
+            )
+        }
+        let existingFeatured = TopShelfSharedStore.load()?.featured ?? []
+        TopShelfSharedStore.save(
+            TopShelfSnapshot(
+                updatedAt: Date(),
+                continueWatching: cwEntries,
+                featured: existingFeatured
+            )
+        )
     }
 
     // MARK: - Double-Press Exit Confirmation
@@ -4139,6 +4183,7 @@ final class PlayerViewModel {
         streamURL = nil
         seekThumbnailService.reset()
         mediaChapters.removeAll()
+        availableChapters.removeAll()
         activeIntroWindow = nil
         activeCreditsWindow = nil
         rawTotalDuration = 0

@@ -49,7 +49,7 @@ struct PlaybackStatsOverlay: View {
         }
         .padding(18)
         .frame(width: 390)
-        .auraNativeGlassContainerSurface(cornerRadius: 16)
+        .auraNativeMaterialContainerSurface(cornerRadius: 16)
     }
 
     private func statSectionHeader(_ title: String) -> some View {

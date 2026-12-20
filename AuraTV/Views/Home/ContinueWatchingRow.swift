@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - Continue Watching Row (Exact 16:9 336x189 Cards with Inset Title & Progress Bar)
+// MARK: - Continue Watching Row (Native UICollectionView Shelf + UIKit 3D Parallax Cards)
 
 struct ContinueWatchingRow: View {
     let items: [WatchHistory]
@@ -14,81 +14,189 @@ struct ContinueWatchingRow: View {
     var onPlayItem: ((WatchHistory, Bool) -> Void)? = nil
     var onRemoveItem: ((WatchHistory) -> Void)? = nil
     var onMarkWatched: ((WatchHistory) -> Void)? = nil
+
     @Environment(\.auraZoomNamespace) private var envZoomNamespace
+    @State private var selectedItem: ContinueWatchingCardSnapshot? = nil
+    @State private var navMemory = AuraNavigationMemory.shared
     @ScaledMetric(relativeTo: .title3) private var headerFontSize: CGFloat = 25
 
     var body: some View {
         let cardSize = AuraDesignMetrics.continueWatchingCardSize
-        let resolvedZoomNamespace = zoomNamespace ?? envZoomNamespace
         if !items.isEmpty {
+            let snapshots = items.map(ContinueWatchingCardSnapshot.init)
+            let historyById = Dictionary(
+                items.map { ("cw_\($0.mediaType)_\($0.tmdbId)", $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let snapshotById = Dictionary(
+                snapshots.map { ("cw_\($0.mediaType)_\($0.tmdbId)", $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let cardItems: [AuraParallaxCardItem] = snapshots.map { snap in
+                let key = CustomArtwork.makeKey(tmdbId: snap.tmdbId, mediaType: snap.mediaType)
+                let hasNewEp = snap.mediaType == "series" && newEpisodeSeriesIds.contains(snap.tmdbId)
+                let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
+                    paths: [
+                        snap.episodeStillPath,
+                        backdropOverrides[key],
+                        snap.backdropPath,
+                        snap.posterPath
+                    ],
+                    role: .shelfCard
+                )
+                let subtitleText: String = {
+                    if snap.mediaType == "series", let s = snap.seasonNumber, let e = snap.episodeNumber {
+                        return "Continue · S\(s), E\(e)"
+                    }
+                    if !snap.remainingTimeFormatted.isEmpty {
+                        return "Continue · \(snap.remainingTimeFormatted) left"
+                    }
+                    return "Continue"
+                }()
+                return AuraParallaxCardItem(
+                    id: "cw_\(snap.mediaType)_\(snap.tmdbId)",
+                    accessibilityId: "card-cw-\(snap.mediaType)-\(snap.tmdbId)",
+                    accessibilityLabel: "\(snap.title), \(subtitleText)",
+                    accessibilityValue: snap.remainingTimeFormatted.isEmpty ? nil : snap.remainingTimeFormatted,
+                    accessibilityHint: "Opens details or resumes playback",
+                    candidateURLs: candidateURLs,
+                    role: .shelfCard,
+                    cropAlignment: .center,
+                    placeholderIcon: snap.mediaType == "series" ? "tv" : "film",
+                    title: nil,
+                    subtitle: nil,
+                    overlaySpec: AuraParallaxCardOverlaySpec(
+                        insetBottomScrimTitle: snap.title,
+                        progress: snap.progress > 0 ? snap.progress : nil,
+                        topLeadingBadge: hasNewEp ? "New Episode" : nil,
+                        isWatched: false,
+                        showPlayIconOnFocus: false,
+                        spoilerBlurActive: false
+                    )
+                )
+            }
+
             VStack(alignment: .leading, spacing: 6) {
                 Text("Continue Watching")
                     .font(.system(size: headerFontSize, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: AuraDesignMetrics.homeShelfCardSpacing) {
-                        let firstItemId = items.first?.id
-                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                            let key = CustomArtwork.makeKey(tmdbId: item.tmdbId, mediaType: item.mediaType)
-                            let logoKey = "\(item.mediaType == "series" ? "series" : "movie")_\(item.tmdbId)"
-                            let hasNewEp = item.mediaType == "series" && newEpisodeSeriesIds.contains(item.tmdbId)
-                            ContinueWatchingCard(
-                                item: ContinueWatchingCardSnapshot(item: item),
-                                overrideBackdropPath: backdropOverrides[key],
-                                overrideLogoPath: logoOverrides[logoKey],
-                                includeLogo: includeLogos,
-                                hasNewEpisode: hasNewEp,
-                                autoPlayTrailersOnFocus: autoPlayTrailersOnFocus,
-                                isFirstInRow: item.id == firstItemId,
-                                cardSize: cardSize,
-                                zoomNamespace: resolvedZoomNamespace,
-                                focusedItem: focusedItem,
-                                onPlayItem: onPlayItem.map { handler in
-                                    { chooseStream in handler(item, chooseStream) }
-                                },
-                                onRemoveItem: onRemoveItem.map { handler in
-                                    { handler(item) }
-                                },
-                                onMarkWatched: onMarkWatched.map { handler in
-                                    { handler(item) }
-                                }
-                            )
-                            .equatable()
-                            .id("cw_\(item.mediaType)_\(item.tmdbId)")
-                            .onAppear {
-                                AuraImageCache.shared.prefetchWindow(
-                                    items: items,
-                                    currentIndex: idx,
-                                    lookahead: 6,
-                                    role: .shelfCard
-                                ) { candidate in
-                                    let candidateKey = CustomArtwork.makeKey(tmdbId: candidate.tmdbId, mediaType: candidate.mediaType)
-                                    let path = candidate.episodeStillPath ?? backdropOverrides[candidateKey] ?? candidate.backdropPath ?? candidate.posterPath
-                                    return AuraArtworkURLBuilder.primaryURL(path: path, role: .shelfCard)
-                                }
-                            }
+                AuraCompositionalShelfView(
+                    items: cardItems,
+                    cardSize: cardSize,
+                    cornerRadius: AuraDesignMetrics.cardCornerRadius,
+                    spacing: AuraDesignMetrics.homeShelfCardSpacing,
+                    horizontalInset: AuraDesignMetrics.screenHorizontalInset,
+                    topInset: 20,
+                    bottomInset: 24,
+                    hasExternalCaption: false,
+                    preferredFocusItemId: requestedCWFocusId(in: cardItems),
+                    focusRequestTick: navMemory.restoreTick(for: "Home"),
+                    onSelect: { cardItem in
+                        if let snap = snapshotById[cardItem.id] {
+                            selectedItem = snap
                         }
+                    },
+                    onFocusItem: { cardItem in
+                        focusedItem.wrappedValue = cardItem.id
+                        AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id)
+                        if let snap = snapshotById[cardItem.id] {
+                            let key = CustomArtwork.makeKey(tmdbId: snap.tmdbId, mediaType: snap.mediaType)
+                            AppThemeCoordinator.shared.onHomeCardFocused(
+                                mediaType: snap.mediaType,
+                                tmdbId: snap.tmdbId,
+                                title: snap.title,
+                                overview: nil,
+                                posterPath: snap.posterPath,
+                                backdropPath: snap.episodeStillPath ?? backdropOverrides[key] ?? snap.backdropPath,
+                                releaseYear: nil,
+                                voteAverage: nil,
+                                autoPlayTrailers: autoPlayTrailersOnFocus
+                            )
+                        }
+                    },
+                    onBlurItem: { cardItem in
+                        if autoPlayTrailersOnFocus, let snap = snapshotById[cardItem.id] {
+                            AppThemeCoordinator.shared.onHomeCardBlurred(mediaType: snap.mediaType, tmdbId: snap.tmdbId)
+                        }
+                    },
+                    onContextMenu: { cardItem in
+                        guard let history = historyById[cardItem.id] else { return [] }
+                        var actions: [AuraCardMenuAction] = []
+                        if let onPlayItem {
+                            actions.append(AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                                onPlayItem(history, false)
+                            })
+                            actions.append(AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                                onPlayItem(history, true)
+                            })
+                        }
+                        if let onMarkWatched {
+                            actions.append(AuraCardMenuAction(title: "Mark as Watched", systemImage: "checkmark.circle") {
+                                onMarkWatched(history)
+                            })
+                        }
+                        if let onRemoveItem {
+                            actions.append(AuraCardMenuAction(
+                                title: "Remove from Continue Watching",
+                                systemImage: "trash",
+                                isDestructive: true
+                            ) {
+                                onRemoveItem(history)
+                            })
+                        }
+                        actions.append(AuraCardMenuAction(title: "Refresh Library", systemImage: "arrow.clockwise") {
+                            AuraLibraryRefreshCoordinator.shared.requestRefresh()
+                        })
+                        return actions
                     }
-                    .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-                    .padding(.vertical, 20)
-                }
-                .scrollClipDisabled()
-                .focusSection()
-                .onChange(of: items.map { "cw_\($0.mediaType)_\($0.tmdbId)" }) { _, validIds in
+                )
+                .onChange(of: cardItems.map(\.id)) { _, validIds in
                     if AuraNavigationMemory.shared.reconcileFocusedItem(tab: "Home", prefix: "cw_", validIds: validIds) {
                         AuraNavigationMemory.shared.requestRestoreFocus(for: "Home")
                     }
                 }
             }
+            .navigationDestination(item: $selectedItem) { snap in
+                let key = CustomArtwork.makeKey(tmdbId: snap.tmdbId, mediaType: snap.mediaType)
+                let fallbackBackdrop = backdropOverrides[key] ?? snap.backdropPath ?? snap.episodeStillPath
+                if snap.mediaType == "series" {
+                    SeriesDetailView(
+                        tmdbId: snap.tmdbId,
+                        initialTitle: snap.title,
+                        initialPosterPath: snap.posterPath,
+                        initialBackdropPath: fallbackBackdrop
+                    )
+                } else {
+                    MovieDetailView(
+                        tmdbId: snap.tmdbId,
+                        initialTitle: snap.title,
+                        initialPosterPath: snap.posterPath,
+                        initialBackdropPath: fallbackBackdrop
+                    )
+                }
+            }
         }
+    }
+
+    private func requestedCWFocusId(in cardItems: [AuraParallaxCardItem]) -> String? {
+        if let remembered = AuraNavigationMemory.shared.lastFocusedId(for: "Home"),
+           cardItems.contains(where: { $0.id == remembered }) {
+            return remembered
+        }
+        if let active = focusedItem.wrappedValue,
+           cardItems.contains(where: { $0.id == active }) {
+            return active
+        }
+        return nil
     }
 }
 
-// MARK: - Continue Watching Card Snapshot & View
+// MARK: - Continue Watching Card Snapshot
 
-struct ContinueWatchingCardSnapshot: Equatable, Sendable {
+struct ContinueWatchingCardSnapshot: Identifiable, Hashable, Equatable, Sendable {
+    var id: String { "cw_\(mediaType)_\(tmdbId)" }
     let tmdbId: Int
     let mediaType: String
     let title: String
@@ -153,185 +261,5 @@ struct ContinueWatchingCardSnapshot: Equatable, Sendable {
             episodeStillPath: item.episodeStillPath,
             isCompleted: item.isCompleted
         )
-    }
-}
-
-private struct ContinueWatchingCard: View, Equatable {
-    let item: ContinueWatchingCardSnapshot
-    var overrideBackdropPath: String? = nil
-    var overrideLogoPath: String? = nil
-    var includeLogo: Bool = true
-    var hasNewEpisode: Bool = false
-    var autoPlayTrailersOnFocus: Bool = false
-    var isFirstInRow: Bool = false
-    var cardSize: CGSize = AuraDesignMetrics.continueWatchingCardSize
-    var zoomNamespace: Namespace.ID? = nil
-    var focusedItem: FocusState<String?>.Binding
-    var onPlayItem: ((Bool) -> Void)? = nil
-    var onRemoveItem: (() -> Void)? = nil
-    var onMarkWatched: (() -> Void)? = nil
-
-    @ScaledMetric(relativeTo: .callout) private var titleFontSize: CGFloat = 18
-
-    private var focusId: String { "cw_\(item.mediaType)_\(item.tmdbId)" }
-
-    static func == (lhs: ContinueWatchingCard, rhs: ContinueWatchingCard) -> Bool {
-        lhs.item == rhs.item &&
-        lhs.overrideBackdropPath == rhs.overrideBackdropPath &&
-        lhs.overrideLogoPath == rhs.overrideLogoPath &&
-        lhs.includeLogo == rhs.includeLogo &&
-        lhs.hasNewEpisode == rhs.hasNewEpisode &&
-        lhs.autoPlayTrailersOnFocus == rhs.autoPlayTrailersOnFocus &&
-        lhs.isFirstInRow == rhs.isFirstInRow &&
-        lhs.cardSize == rhs.cardSize &&
-        lhs.zoomNamespace == rhs.zoomNamespace
-    }
-
-    var body: some View {
-        let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
-            paths: [
-                item.episodeStillPath,
-                overrideBackdropPath,
-                item.backdropPath,
-                item.posterPath
-            ],
-            role: .shelfCard
-        )
-
-        NavigationLink(destination: destinationView) {
-            // Native 3D parallax artwork card with bottom scrim, inset title & progress bar in overlayContentView
-            AuraParallaxArtworkView(
-                candidateURLs: candidateURLs,
-                role: .shelfCard,
-                cardSize: cardSize,
-                cornerRadius: AuraDesignMetrics.cardCornerRadius,
-                cropAlignment: .center,
-                placeholderIcon: item.mediaType == "series" ? "tv" : "film"
-            ) {
-                ZStack(alignment: .bottomLeading) {
-                    // Subtle bottom dark gradient scrim keeping inset title & progress bar legible over artwork
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.42),
-                            .init(color: Color.black.opacity(0.42), location: 0.72),
-                            .init(color: Color.black.opacity(0.84), location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .allowsHitTesting(false)
-
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(item.title)
-                            .font(.system(size: titleFontSize, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
-
-                        if item.progress > 0 {
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.30))
-                                        .frame(height: 4)
-
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.96))
-                                        .frame(width: max(geo.size.width * min(item.progress, 1.0), 8), height: 4)
-                                }
-                            }
-                            .frame(height: 4)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 12)
-                    .allowsHitTesting(false)
-
-                    if hasNewEpisode {
-                        Text("New Episode")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(Color.black)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 4)
-                            .background(Color.white.opacity(0.95), in: Capsule())
-                            .padding(10)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    }
-                }
-            }
-        }
-        .auraNativeParallaxCardStyle(cornerRadius: AuraDesignMetrics.cardCornerRadius)
-        .focused(focusedItem, equals: focusId)
-        .auraMatchedZoomSource(
-            id: AuraZoomTransitionID.continueWatching(mediaType: item.mediaType, tmdbId: item.tmdbId),
-            in: zoomNamespace
-        )
-        .accessibilityIdentifier("card-cw-\(item.mediaType)-\(item.tmdbId)")
-        .accessibilityLabel("\(item.title), \(subtitleText)")
-        .accessibilityHint("Opens details or resumes playback")
-        .onPlayPauseCommand {
-            onPlayItem?(false)
-        }
-        .contextMenu {
-            if let onPlayItem {
-                Button {
-                    onPlayItem(true)
-                } label: {
-                    Label("Choose Stream Source...", systemImage: "list.bullet.rectangle")
-                }
-            }
-
-            if let onMarkWatched {
-                Button {
-                    onMarkWatched()
-                } label: {
-                    Label("Mark as Watched", systemImage: "checkmark.circle")
-                }
-            }
-
-            if let onRemoveItem {
-                Button(role: .destructive) {
-                    onRemoveItem()
-                } label: {
-                    Label("Remove from Continue Watching", systemImage: "trash")
-                }
-            }
-
-            Button {
-                AuraLibraryRefreshCoordinator.shared.requestRefresh()
-            } label: {
-                Label("Refresh Library", systemImage: "arrow.clockwise")
-            }
-        }
-    }
-
-    private var subtitleText: String {
-        if item.mediaType == "series", let s = item.seasonNumber, let e = item.episodeNumber {
-            return "Continue · S\(s), E\(e)"
-        }
-        if !item.remainingTimeFormatted.isEmpty {
-            return "Continue · \(item.remainingTimeFormatted) left"
-        }
-        return "Continue"
-    }
-
-    @ViewBuilder
-    private var destinationView: some View {
-        let fallbackBackdrop = overrideBackdropPath ?? item.backdropPath ?? item.episodeStillPath
-        if item.mediaType == "series" {
-            SeriesDetailView(
-                tmdbId: item.tmdbId,
-                initialTitle: item.title,
-                initialPosterPath: item.posterPath,
-                initialBackdropPath: fallbackBackdrop
-            )
-        } else {
-            MovieDetailView(
-                tmdbId: item.tmdbId,
-                initialTitle: item.title,
-                initialPosterPath: item.posterPath,
-                initialBackdropPath: fallbackBackdrop
-            )
-        }
     }
 }

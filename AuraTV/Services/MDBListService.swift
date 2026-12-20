@@ -1,5 +1,17 @@
 import Foundation
+import Observation
 import os
+
+@Observable
+@MainActor
+final class MDBListRatingCacheNotifier {
+    static let shared = MDBListRatingCacheNotifier()
+    var revision: Int = 0
+    private init() {}
+    func notifyUpdated() {
+        revision &+= 1
+    }
+}
 
 // MARK: - Typed Media Rating Scale (Letterboxd /5 vs IMDb & TMDB /10)
 
@@ -280,6 +292,51 @@ final class MDBListService: Sendable {
         let fileURL = cacheDirectory.appendingPathComponent("\(key).json")
         if let data = try? JSONEncoder().encode(record) {
             try? data.write(to: fileURL, options: .atomic)
+        }
+        Task { @MainActor in
+            MDBListRatingCacheNotifier.shared.notifyUpdated()
+        }
+    }
+
+    /// Lightweight, coalesced, rate-limit-safe background prefetch for visible Movie cards across
+    /// Home, Catalog, and Search so unvisited movies display accurate Letterboxd `/5` ratings.
+    /// Automatically pauses on HTTP 429 backoff and skips already-cached or in-flight titles.
+    nonisolated func prefetchMovieRatings(tmdbIds: [Int], limit: Int = 12) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, limit > 0, !tmdbIds.isEmpty else { return }
+
+        let now = Date()
+        let pendingIds: [Int] = state.withLock { st in
+            if let until = st.rateLimitedUntil, now < until {
+                return []
+            }
+            var result: [Int] = []
+            var seen = Set<Int>()
+            for id in tmdbIds where id > 0 && seen.insert(id).inserted {
+                let cacheKey = "movie_\(id)"
+                if let cached = st.memoryCache[cacheKey], now.timeIntervalSince(cached.timestamp) < cacheTTL {
+                    continue
+                }
+                if st.inFlightTasks[cacheKey] != nil {
+                    continue
+                }
+                result.append(id)
+                if result.count >= limit { break }
+            }
+            return result
+        }
+        guard !pendingIds.isEmpty else { return }
+
+        Task.detached(priority: .utility) { [self] in
+            for id in pendingIds {
+                guard !Task.isCancelled else { return }
+                let rateLimited: Bool = state.withLock { st in
+                    guard let until = st.rateLimitedUntil else { return false }
+                    return Date() < until
+                }
+                if rateLimited { return }
+                _ = await fetchRatings(tmdbId: id, mediaType: "movie")
+            }
         }
     }
 

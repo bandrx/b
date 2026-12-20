@@ -25,8 +25,9 @@ struct PersonDetailView: View {
     @State private var themeCoordinator = AppThemeCoordinator.shared
     @State private var scrollDimProgress: CGFloat = 0
     @State private var lastFocusedCreditKey: String? = nil
+    @State private var selectedCredit: TMDBPersonCredit? = nil
+    @State private var focusTick: Int = 0
     @State private var didApplyInitialFocus: Bool = false
-    @FocusState private var focusedCreditKey: String?
     @FocusState private var isBioFocused: Bool
     @FocusState private var isCloseFocused: Bool
 
@@ -110,11 +111,6 @@ struct PersonDetailView: View {
                                 sectionIdPrefix: "movies",
                                 cardSize: cardSize
                             )
-                            .scrollTransition(.interactive, axis: .vertical) { content, phase in
-                                content
-                                    .opacity(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.80))
-                                    .scaleEffect(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.985))
-                            }
                         }
 
                         if !showCredits.isEmpty {
@@ -124,11 +120,6 @@ struct PersonDetailView: View {
                                 sectionIdPrefix: "shows",
                                 cardSize: cardSize
                             )
-                            .scrollTransition(.interactive, axis: .vertical) { content, phase in
-                                content
-                                    .opacity(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.80))
-                                    .scaleEffect(isReduceMotion ? 1.0 : (phase.isIdentity ? 1.0 : 0.985))
-                            }
                         }
                     }
 
@@ -151,17 +142,15 @@ struct PersonDetailView: View {
                     dismiss()
                 }
             }
-            if let saved = lastFocusedCreditKey {
-                Task { @MainActor in
-                    await Task.yield()
-                    focusedCreditKey = saved
-                }
+            if lastFocusedCreditKey != nil {
+                focusTick &+= 1
             }
         }
-        .onChange(of: focusedCreditKey) { _, newValue in
-            if let newValue {
-                lastFocusedCreditKey = newValue
-            }
+        .navigationDestination(item: $selectedCredit) { credit in
+            destinationView(
+                for: credit,
+                zoomSourceID: "zoom_person_\(personId)_\(credit.isTVSeries ? "shows" : "movies")_\(credit.id)"
+            )
         }
         .onDisappear {
             if !isPresentedOverPlayer {
@@ -371,63 +360,58 @@ struct PersonDetailView: View {
         sectionIdPrefix: String,
         cardSize: CGSize
     ) -> some View {
+        let creditById = Dictionary(
+            credits.map { ("\(sectionIdPrefix)_\($0.uniqueCreditKey)", $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let cardItems: [AuraParallaxCardItem] = credits.enumerated().map { idx, credit in
+            let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
+                paths: [credit.backdropPath, credit.posterPath],
+                role: .shelfCard
+            )
+            return AuraParallaxCardItem(
+                id: "\(sectionIdPrefix)_\(credit.uniqueCreditKey)",
+                accessibilityId: "card-person-\(sectionIdPrefix)-\(idx)",
+                accessibilityLabel: credit.displayTitle,
+                accessibilityHint: "Opens \(credit.isTVSeries ? "series" : "movie") details",
+                candidateURLs: candidateURLs,
+                role: .shelfCard,
+                cropAlignment: .top,
+                placeholderIcon: credit.isTVSeries ? "tv" : "film",
+                title: credit.displayTitle,
+                subtitle: credit.releaseYear
+            )
+        }
+
         VStack(alignment: .leading, spacing: 18) {
             Text(title)
                 .font(.system(size: sectionHeaderFontSize, weight: .bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: AuraDesignMetrics.detailShelfCardSpacing) {
-                    ForEach(Array(credits.enumerated()), id: \.element.uniqueCreditKey) { idx, credit in
-                        let focusToken = "\(sectionIdPrefix)_\(credit.uniqueCreditKey)"
-                        let accessibilityId = "card-person-\(sectionIdPrefix)-\(idx)"
-                        let zoomId = "zoom_person_\(personId)_\(sectionIdPrefix)_\(credit.id)"
-
-                        Group {
-                            if isPresentedOverPlayer, let onSelectCreditFromPlayer {
-                                PersonLandscapeCreditCard(
-                                    credit: credit,
-                                    cardSize: cardSize,
-                                    accessibilityId: accessibilityId,
-                                    zoomSourceID: nil,
-                                    onTap: {
-                                        onSelectCreditFromPlayer(
-                                            credit.id,
-                                            credit.isTVSeries ? "series" : "movie"
-                                        )
-                                    }
-                                )
-                            } else {
-                                PersonLandscapeCreditNavigationCard(
-                                    credit: credit,
-                                    cardSize: cardSize,
-                                    accessibilityId: accessibilityId,
-                                    zoomSourceID: zoomId
-                                ) {
-                                    destinationView(for: credit, zoomSourceID: zoomId)
-                                }
-                            }
-                        }
-                        .id(focusToken)
-                        .focused($focusedCreditKey, equals: focusToken)
-                        .onAppear {
-                            AuraImageCache.shared.prefetchWindow(
-                                items: credits,
-                                currentIndex: idx,
-                                lookahead: 6,
-                                role: .shelfCard
-                            ) { candidate in
-                                AuraArtworkURLBuilder.primaryURL(path: candidate.backdropPath ?? candidate.posterPath, role: .shelfCard)
-                            }
-                        }
+            AuraCompositionalShelfView(
+                items: cardItems,
+                cardSize: cardSize,
+                cornerRadius: AuraDesignMetrics.cardCornerRadius,
+                spacing: AuraDesignMetrics.detailShelfCardSpacing,
+                horizontalInset: AuraDesignMetrics.screenHorizontalInset,
+                topInset: 14,
+                bottomInset: 24,
+                hasExternalCaption: true,
+                preferredFocusItemId: lastFocusedCreditKey,
+                focusRequestTick: focusTick,
+                onSelect: { cardItem in
+                    guard let credit = creditById[cardItem.id] else { return }
+                    if isPresentedOverPlayer, let onSelectCreditFromPlayer {
+                        onSelectCreditFromPlayer(credit.id, credit.isTVSeries ? "series" : "movie")
+                    } else {
+                        selectedCredit = credit
                     }
+                },
+                onFocusItem: { cardItem in
+                    lastFocusedCreditKey = cardItem.id
                 }
-                .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-                .padding(.vertical, 14)
-            }
-            .scrollClipDisabled()
-            .focusSection()
+            )
         }
     }
 
@@ -506,12 +490,12 @@ struct PersonDetailView: View {
         if !isPresentedOverPlayer, !didApplyInitialFocus {
             if let firstMovie = movieCredits.first {
                 didApplyInitialFocus = true
-                await Task.yield()
-                focusedCreditKey = "movies_\(firstMovie.uniqueCreditKey)"
+                lastFocusedCreditKey = "movies_\(firstMovie.uniqueCreditKey)"
+                focusTick &+= 1
             } else if let firstShow = showCredits.first {
                 didApplyInitialFocus = true
-                await Task.yield()
-                focusedCreditKey = "shows_\(firstShow.uniqueCreditKey)"
+                lastFocusedCreditKey = "shows_\(firstShow.uniqueCreditKey)"
+                focusTick &+= 1
             }
         }
     }
@@ -641,125 +625,6 @@ private struct PersonGlassBioSurfaceModifier: ViewModifier {
         } else {
             content
                 .glassEffect(.regular, in: shape)
-        }
-    }
-}
-
-// MARK: - Clean 16:9 Landscape Filmography Card (Zero Artwork Overlays / Badges)
-
-private struct PersonLandscapeCreditArtworkBody: View, Equatable {
-    let credit: TMDBPersonCredit
-    let cardSize: CGSize
-
-    static func == (lhs: PersonLandscapeCreditArtworkBody, rhs: PersonLandscapeCreditArtworkBody) -> Bool {
-        lhs.credit == rhs.credit && lhs.cardSize == rhs.cardSize
-    }
-
-    var body: some View {
-        let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
-            paths: [credit.backdropPath, credit.posterPath],
-            role: .shelfCard
-        )
-        AuraParallaxArtworkView(
-            candidateURLs: candidateURLs,
-            role: .shelfCard,
-            cardSize: cardSize,
-            cornerRadius: AuraDesignMetrics.cardCornerRadius,
-            cropAlignment: .top,
-            placeholderIcon: credit.isTVSeries ? "tv" : "film"
-        )
-    }
-}
-
-private struct PersonLandscapeCreditCard: View {
-    let credit: TMDBPersonCredit
-    let cardSize: CGSize
-    let accessibilityId: String
-    let zoomSourceID: String?
-    let onTap: () -> Void
-
-    @Environment(\.auraZoomNamespace) private var envZoomNamespace
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var isFocused: Bool
-    @ScaledMetric(relativeTo: .callout) private var titleFontSize: CGFloat = 19
-    @ScaledMetric(relativeTo: .caption) private var subtitleFontSize: CGFloat = 18
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button(action: onTap) {
-                PersonLandscapeCreditArtworkBody(credit: credit, cardSize: cardSize)
-                    .equatable()
-            }
-            .auraNativeParallaxCardStyle(cornerRadius: AuraDesignMetrics.cardCornerRadius)
-            .focused($isFocused)
-            .auraMatchedZoomSource(id: zoomSourceID ?? "", in: zoomSourceID != nil ? envZoomNamespace : nil)
-            .accessibilityIdentifier(accessibilityId)
-            .accessibilityLabel(credit.displayTitle)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(credit.displayTitle)
-                    .font(.system(size: titleFontSize, weight: .semibold))
-                    .foregroundStyle(isFocused ? Color.white : Color.white.opacity(0.92))
-                    .lineLimit(1)
-
-                if let year = credit.releaseYear, !year.isEmpty {
-                    Text(year)
-                        .font(.system(size: subtitleFontSize, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.66))
-                        .lineLimit(1)
-                }
-            }
-            .frame(width: cardSize.width, alignment: .leading)
-            .offset(y: isFocused ? 14 : 0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isFocused)
-            .allowsHitTesting(false)
-        }
-    }
-}
-
-private struct PersonLandscapeCreditNavigationCard<Destination: View>: View {
-    let credit: TMDBPersonCredit
-    let cardSize: CGSize
-    let accessibilityId: String
-    let zoomSourceID: String?
-    @ViewBuilder let destination: () -> Destination
-
-    @Environment(\.auraZoomNamespace) private var envZoomNamespace
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var isFocused: Bool
-    @ScaledMetric(relativeTo: .callout) private var titleFontSize: CGFloat = 19
-    @ScaledMetric(relativeTo: .caption) private var subtitleFontSize: CGFloat = 18
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            NavigationLink(destination: destination()) {
-                PersonLandscapeCreditArtworkBody(credit: credit, cardSize: cardSize)
-                    .equatable()
-            }
-            .auraNativeParallaxCardStyle(cornerRadius: AuraDesignMetrics.cardCornerRadius)
-            .focused($isFocused)
-            .auraMatchedZoomSource(id: zoomSourceID ?? "", in: zoomSourceID != nil ? envZoomNamespace : nil)
-            .accessibilityIdentifier(accessibilityId)
-            .accessibilityLabel(credit.displayTitle)
-            .accessibilityHint("Opens \(credit.isTVSeries ? "series" : "movie") details")
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(credit.displayTitle)
-                    .font(.system(size: titleFontSize, weight: .semibold))
-                    .foregroundStyle(isFocused ? Color.white : Color.white.opacity(0.92))
-                    .lineLimit(1)
-
-                if let year = credit.releaseYear, !year.isEmpty {
-                    Text(year)
-                        .font(.system(size: subtitleFontSize, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.66))
-                        .lineLimit(1)
-                }
-            }
-            .frame(width: cardSize.width, alignment: .leading)
-            .offset(y: isFocused ? 14 : 0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isFocused)
-            .allowsHitTesting(false)
         }
     }
 }

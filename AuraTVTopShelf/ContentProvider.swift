@@ -59,7 +59,9 @@ final class ContentProvider: TVTopShelfContentProvider {
 
         if let detailURL = URL(string: "auratv://detail?type=\(entry.mediaType)&id=\(entry.tmdbId)") {
             item.displayAction = TVTopShelfAction(url: detailURL)
-            item.playAction = TVTopShelfAction(url: detailURL)
+        }
+        if let playURL = URL(string: "auratv://detail?type=\(entry.mediaType)&id=\(entry.tmdbId)&autoPlay=1") {
+            item.playAction = TVTopShelfAction(url: playURL)
         }
 
         return item
