@@ -2592,7 +2592,7 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
             footerStackView.addArrangedSubview(characterLabel)
 
             NSLayoutConstraint.activate([
-                footerStackView.topAnchor.constraint(equalTo: contentView.focusedFrameGuide.bottomAnchor, constant: 16),
+                footerStackView.topAnchor.constraint(equalTo: contentView.bottomAnchor, constant: 20),
                 footerStackView.centerXAnchor.constraint(equalTo: centerXAnchor),
                 footerStackView.widthAnchor.constraint(equalToConstant: 210)
             ])
