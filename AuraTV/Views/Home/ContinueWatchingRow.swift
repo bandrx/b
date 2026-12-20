@@ -13,6 +13,7 @@ struct ContinueWatchingRow: View {
     var focusedItem: FocusState<String?>.Binding
     var requestedCardId: String? = nil
     var focusRequestTick: Int = 0
+    var isIsolatingFocusForRestore: Bool = false
     var onCardFocused: ((String) -> Void)? = nil
     var onPlayItem: ((WatchHistory, Bool) -> Void)? = nil
     var onRemoveItem: ((WatchHistory) -> Void)? = nil
@@ -85,76 +86,86 @@ struct ContinueWatchingRow: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
-                AuraCompositionalShelfView(
-                    items: cardItems,
-                    cardSize: cardSize,
-                    cornerRadius: AuraDesignMetrics.cardCornerRadius,
-                    spacing: AuraDesignMetrics.homeShelfCardSpacing,
-                    horizontalInset: AuraDesignMetrics.screenHorizontalInset,
-                    topInset: 20,
-                    bottomInset: 24,
-                    hasExternalCaption: false,
-                    preferredFocusItemId: requestedCWFocusId(in: cardItems),
-                    focusRequestTick: max(focusRequestTick, navMemory.restoreTick(for: "Home")),
-                    onSelect: { cardItem in
-                        if let snap = snapshotById[cardItem.id] {
-                            selectedItem = snap
-                        }
-                    },
-                    onFocusItem: { cardItem in
-                        onCardFocused?(cardItem.id)
-                        AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id, scrollId: "home_row_cw")
-                        if let snap = snapshotById[cardItem.id] {
-                            let key = CustomArtwork.makeKey(tmdbId: snap.tmdbId, mediaType: snap.mediaType)
-                            AppThemeCoordinator.shared.onHomeCardFocused(
-                                mediaType: snap.mediaType,
-                                tmdbId: snap.tmdbId,
-                                title: snap.title,
-                                overview: nil,
-                                posterPath: snap.posterPath,
-                                backdropPath: snap.episodeStillPath ?? backdropOverrides[key] ?? snap.backdropPath,
-                                releaseYear: nil,
-                                voteAverage: nil,
-                                autoPlayTrailers: autoPlayTrailersOnFocus
+                let effectiveTick = max(focusRequestTick, navMemory.restoreTick(for: "Home"))
+                let targetCWId = requestedCWFocusId(in: cardItems)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: AuraDesignMetrics.homeShelfCardSpacing) {
+                        ForEach(cardItems) { cardItem in
+                            let isTarget = (targetCWId == cardItem.id)
+                            AuraFocusableParallaxCardView(
+                                item: cardItem,
+                                cardSize: cardSize,
+                                cornerRadius: AuraDesignMetrics.cardCornerRadius,
+                                allowsFocus: !isIsolatingFocusForRestore || isTarget,
+                                requestFocusTick: effectiveTick,
+                                shouldFocus: isIsolatingFocusForRestore && isTarget,
+                                onSelect: {
+                                    if let snap = snapshotById[cardItem.id] {
+                                        selectedItem = snap
+                                    }
+                                },
+                                onFocusChanged: { focused in
+                                    if focused {
+                                        onCardFocused?(cardItem.id)
+                                        AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id, scrollId: "home_row_cw")
+                                        if let snap = snapshotById[cardItem.id] {
+                                            let key = CustomArtwork.makeKey(tmdbId: snap.tmdbId, mediaType: snap.mediaType)
+                                            AppThemeCoordinator.shared.onHomeCardFocused(
+                                                mediaType: snap.mediaType,
+                                                tmdbId: snap.tmdbId,
+                                                title: snap.title,
+                                                overview: nil,
+                                                posterPath: snap.posterPath,
+                                                backdropPath: snap.episodeStillPath ?? backdropOverrides[key] ?? snap.backdropPath,
+                                                releaseYear: nil,
+                                                voteAverage: nil,
+                                                autoPlayTrailers: autoPlayTrailersOnFocus
+                                            )
+                                        }
+                                    } else if autoPlayTrailersOnFocus, let snap = snapshotById[cardItem.id] {
+                                        AppThemeCoordinator.shared.onHomeCardBlurred(mediaType: snap.mediaType, tmdbId: snap.tmdbId)
+                                    }
+                                },
+                                onContextMenuActions: {
+                                    guard let history = historyById[cardItem.id] else { return [] }
+                                    var actions: [AuraCardMenuAction] = []
+                                    if let onPlayItem {
+                                        actions.append(AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                                            onPlayItem(history, false)
+                                        })
+                                        actions.append(AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                                            onPlayItem(history, true)
+                                        })
+                                    }
+                                    if let onMarkWatched {
+                                        actions.append(AuraCardMenuAction(title: "Mark as Watched", systemImage: "checkmark.circle") {
+                                            onMarkWatched(history)
+                                        })
+                                    }
+                                    if let onRemoveItem {
+                                        actions.append(AuraCardMenuAction(
+                                            title: "Remove from Continue Watching",
+                                            systemImage: "trash",
+                                            isDestructive: true
+                                        ) {
+                                            onRemoveItem(history)
+                                        })
+                                    }
+                                    actions.append(AuraCardMenuAction(title: "Refresh Library", systemImage: "arrow.clockwise") {
+                                        AuraLibraryRefreshCoordinator.shared.requestRefresh()
+                                    })
+                                    return actions
+                                }
                             )
+                            .id(cardItem.id)
                         }
-                    },
-                    onBlurItem: { cardItem in
-                        if autoPlayTrailersOnFocus, let snap = snapshotById[cardItem.id] {
-                            AppThemeCoordinator.shared.onHomeCardBlurred(mediaType: snap.mediaType, tmdbId: snap.tmdbId)
-                        }
-                    },
-                    onContextMenu: { cardItem in
-                        guard let history = historyById[cardItem.id] else { return [] }
-                        var actions: [AuraCardMenuAction] = []
-                        if let onPlayItem {
-                            actions.append(AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
-                                onPlayItem(history, false)
-                            })
-                            actions.append(AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
-                                onPlayItem(history, true)
-                            })
-                        }
-                        if let onMarkWatched {
-                            actions.append(AuraCardMenuAction(title: "Mark as Watched", systemImage: "checkmark.circle") {
-                                onMarkWatched(history)
-                            })
-                        }
-                        if let onRemoveItem {
-                            actions.append(AuraCardMenuAction(
-                                title: "Remove from Continue Watching",
-                                systemImage: "trash",
-                                isDestructive: true
-                            ) {
-                                onRemoveItem(history)
-                            })
-                        }
-                        actions.append(AuraCardMenuAction(title: "Refresh Library", systemImage: "arrow.clockwise") {
-                            AuraLibraryRefreshCoordinator.shared.requestRefresh()
-                        })
-                        return actions
                     }
-                )
+                    .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
+                    .padding(.top, 20)
+                    .padding(.bottom, 24)
+                }
+                .scrollClipDisabled()
                 .onChange(of: cardItems.map(\.id)) { _, validIds in
                     if AuraNavigationMemory.shared.reconcileFocusedItem(tab: "Home", prefix: "cw_", validIds: validIds) {
                         AuraNavigationMemory.shared.requestRestoreFocus(for: "Home")

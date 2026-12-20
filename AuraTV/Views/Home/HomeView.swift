@@ -299,6 +299,7 @@ struct HomeView: View {
                                 focusedItem: $focusedHomeItem,
                                 requestedCardId: requestedHomeCardId,
                                 focusRequestTick: homeFocusRequestTick,
+                                isIsolatingFocusForRestore: suppressHeroFocus && (requestedHomeCardId?.hasPrefix("cw_") ?? false),
                                 onCardFocused: { cardId in
                                     activeHomeCardId = cardId
                                     if suppressHeroFocus {
@@ -377,6 +378,7 @@ struct HomeView: View {
                                     }
                                 }
                             }
+                            .disabled(suppressHeroFocus && (requestedHomeCardId?.hasPrefix("cw_") ?? false))
 
                             Spacer().frame(height: AuraDesignMetrics.homeBottomMargin)
                         }

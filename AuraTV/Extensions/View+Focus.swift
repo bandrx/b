@@ -93,6 +93,7 @@ final class AuraNavigationMemory {
             return
         }
         pendingInitialTargetByTab[tabKey] = (itemId: remembered, expiresAt: CFAbsoluteTimeGetCurrent() + 1.2)
+        requestRestoreFocus(for: tabKey)
     }
 
     func pendingFocusTarget(for tabKey: String) -> String? {

@@ -157,6 +157,7 @@ struct SpotlightCarouselView: View {
             .onReceive(rotationTimer) { _ in
                 guard trailerPreview == nil,
                       items.count > 1,
+                      !isHeroFocused,
                       !navMemory.hasActiveDetail,
                       navMemory.activeTabKey == "Home",
                       heroNavigationTarget == nil else {
@@ -920,6 +921,12 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
 
         func collectionView(_ collectionView: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
             false
+        }
+
+        func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? {
+            guard allowsFocus else { return nil }
+            let clamped = min(max(activeIndex, 0), max(slideTitles.count - 1, 0))
+            return IndexPath(item: clamped, section: 0)
         }
 
         func collectionView(

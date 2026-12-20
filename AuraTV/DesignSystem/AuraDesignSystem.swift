@@ -1804,6 +1804,7 @@ struct AuraFocusableParallaxCardView: UIViewRepresentable {
     let item: AuraParallaxCardItem
     let cardSize: CGSize
     var cornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius
+    var allowsFocus: Bool = true
     var requestFocusTick: Int = 0
     var shouldFocus: Bool = false
     let onSelect: () -> Void
@@ -1830,7 +1831,7 @@ struct AuraFocusableParallaxCardView: UIViewRepresentable {
     }
 
     func updateUIView(_ host: AuraParallaxCaptionHostView, context: Context) {
-        host.cardControl.isEnabled = context.environment.isEnabled
+        host.cardControl.isEnabled = context.environment.isEnabled && allowsFocus
         host.configure(
             item: item,
             cardSize: cardSize,
@@ -1842,8 +1843,9 @@ struct AuraFocusableParallaxCardView: UIViewRepresentable {
         )
         if shouldFocus && requestFocusTick != context.coordinator.lastFocusTick {
             context.coordinator.lastFocusTick = requestFocusTick
-            host.setNeedsFocusUpdate()
-            host.updateFocusIfNeeded()
+            DispatchQueue.main.async {
+                AuraUIKitFocusScrollHelper.scrollAndFocus(host)
+            }
         }
     }
 
@@ -2129,6 +2131,12 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
         coord.onFocusItem = onFocusItem
         coord.onBlurItem = onBlurItem
         coord.onContextMenu = onContextMenu
+        let shelfEnabled = context.environment.isEnabled
+        for visibleCell in collectionView.visibleCells {
+            if let cardCell = visibleCell as? AuraCompositionalCardCell {
+                cardCell.hostView.cardControl.isEnabled = shelfEnabled
+            }
+        }
 
         let newIds = uniqueItems.map(\.id)
         if let ds = coord.dataSource {
@@ -2378,6 +2386,12 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         coord.onSelect = onSelect
         coord.onFocusItem = onFocusItem
         coord.onContextMenu = onContextMenu
+        let shelfEnabled = context.environment.isEnabled
+        for visibleCell in collectionView.visibleCells {
+            if let cardCell = visibleCell as? AuraCompositionalCardCell {
+                cardCell.hostView.cardControl.isEnabled = shelfEnabled
+            }
+        }
         coord.onLoadMore = onLoadMore
         coord.onScrollOffsetChanged = onScrollOffsetChanged
 
