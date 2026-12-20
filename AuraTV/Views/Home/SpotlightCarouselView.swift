@@ -760,6 +760,14 @@ private struct AuraHeroBannerControlView: UIViewRepresentable {
         var onFocusChanged: ((Bool) -> Void)?
         var onContextMenuActions: (() -> [AuraCardMenuAction])?
         private var consumedPressTypes: Set<UIPress.PressType> = []
+        private var lastStepTimestamp: CFAbsoluteTime = 0
+
+        private func triggerStepIfNotDebounced(_ delta: Int) {
+            let now = CFAbsoluteTimeGetCurrent()
+            guard (now - lastStepTimestamp) >= 0.08 else { return }
+            lastStepTimestamp = now
+            onStepSlide?(delta)
+        }
 
         override var canBecomeFocused: Bool { allowsFocus }
 
@@ -789,6 +797,22 @@ private struct AuraHeroBannerControlView: UIViewRepresentable {
             onFocusChanged?(isFocused)
         }
 
+        override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+            if context.previouslyFocusedView === self {
+                switch context.focusHeading {
+                case .left where canStepLeft:
+                    triggerStepIfNotDebounced(-1)
+                    return false
+                case .right where canStepRight:
+                    triggerStepIfNotDebounced(1)
+                    return false
+                default:
+                    break
+                }
+            }
+            return super.shouldUpdateFocus(in: context)
+        }
+
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
             var remaining = presses
             for press in presses {
@@ -796,11 +820,11 @@ private struct AuraHeroBannerControlView: UIViewRepresentable {
                 case .rightArrow where canStepRight:
                     consumedPressTypes.insert(.rightArrow)
                     remaining.remove(press)
-                    onStepSlide?(1)
+                    triggerStepIfNotDebounced(1)
                 case .leftArrow where canStepLeft:
                     consumedPressTypes.insert(.leftArrow)
                     remaining.remove(press)
-                    onStepSlide?(-1)
+                    triggerStepIfNotDebounced(-1)
                 case .playPause:
                     consumedPressTypes.insert(.playPause)
                     remaining.remove(press)

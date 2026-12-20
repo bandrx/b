@@ -1893,6 +1893,45 @@ final class AuraCompositionalCardCell: UICollectionViewCell {
     }
 }
 
+@MainActor
+private enum AuraUIKitFocusScrollHelper {
+    @discardableResult
+    static func scrollEnclosingVerticalScrollView(toShow view: UIView) -> Bool {
+        var current = view.superview
+        while let candidate = current {
+            if let scrollView = candidate as? UIScrollView,
+               !(scrollView is UICollectionView),
+               scrollView.contentSize.height > scrollView.bounds.height + 10 {
+                let targetRect = scrollView.convert(view.bounds, from: view)
+                let padded = targetRect.insetBy(dx: 0, dy: -80)
+                scrollView.scrollRectToVisible(padded, animated: false)
+                return true
+            }
+            current = candidate.superview
+        }
+        return false
+    }
+
+    static func triggerWindowFocusUpdate(from view: UIView) {
+        guard let window = view.window else { return }
+        window.setNeedsFocusUpdate()
+        window.updateFocusIfNeeded()
+    }
+
+    static func scrollAndFocus(_ view: UIView, attempt: Int = 0) {
+        let scrolled = scrollEnclosingVerticalScrollView(toShow: view)
+        view.layoutIfNeeded()
+        view.setNeedsFocusUpdate()
+        view.updateFocusIfNeeded()
+        triggerWindowFocusUpdate(from: view)
+        if (!scrolled || view.window == nil) && attempt < 4 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                scrollAndFocus(view, attempt: attempt + 1)
+            }
+        }
+    }
+}
+
 /// Genuine UIKit `UICollectionView` horizontal shelf with `UICollectionViewCompositionalLayout`,
 /// `remembersLastFocusedIndexPath = true`, `UICollectionViewDataSourcePrefetching`, real cell recycling,
 /// and hardware 3D parallax cells (`UIButton` + `UIImageView.adjustsImageWhenAncestorFocused` + `focusedFrameGuide`).
@@ -2092,9 +2131,11 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
             coord.lastFocusTick = focusRequestTick
             let ip = IndexPath(item: idx, section: 0)
             coord.requestedFocusIndexPath = ip
+            collectionView.layoutIfNeeded()
             collectionView.scrollToItem(at: ip, at: .centeredHorizontally, animated: false)
-            collectionView.setNeedsFocusUpdate()
-            collectionView.updateFocusIfNeeded()
+            DispatchQueue.main.async {
+                AuraUIKitFocusScrollHelper.scrollAndFocus(collectionView)
+            }
         }
     }
 
@@ -2369,10 +2410,20 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
     let profilePath: String?
     var imageSize: CGFloat = AuraDesignMetrics.detailCastAvatarSize
     var allowsFocus: Bool = true
+    var shouldFocus: Bool = false
+    var requestFocusTick: Int = 0
     let onSelect: () -> Void
     var onFocusChanged: ((Bool) -> Void)? = nil
 
     @Environment(\.displayScale) private var displayScale
+
+    final class Coordinator {
+        var lastFocusTick: Int = -1
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
 
     @MainActor
     final class MonogramHostControl: TVMonogramView {
@@ -2497,6 +2548,12 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
             imageSize: imageSize,
             displayScale: displayScale
         )
+        if shouldFocus && requestFocusTick != context.coordinator.lastFocusTick {
+            context.coordinator.lastFocusTick = requestFocusTick
+            DispatchQueue.main.async {
+                AuraUIKitFocusScrollHelper.scrollAndFocus(view)
+            }
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: MonogramHostControl, context: Context) -> CGSize? {

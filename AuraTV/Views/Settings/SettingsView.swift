@@ -333,9 +333,11 @@ struct SettingsView: View {
         HStack(alignment: .top, spacing: 52) {
             leftCategoryColumn
                 .frame(width: 520, alignment: .topLeading)
+                .focusSection()
 
             rightContextPanel
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .focusSection()
         }
         .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
         .padding(.top, 104)
@@ -352,7 +354,7 @@ struct SettingsView: View {
                 .padding(.leading, 20)
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 18) {
                     ForEach(SettingsCategory.allCases) { category in
                         let rowState = AuraSettingsHighlightPolicy.visualState(
                             for: category,

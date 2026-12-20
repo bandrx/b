@@ -755,7 +755,7 @@ struct HomeView: View {
         suppressHeroFocus = true
         homeFocusRequestTick &+= 1
         scrollProxy.scrollTo(scrollId, anchor: .center)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
             if suppressHeroFocus {
                 suppressHeroFocus = false
             }
