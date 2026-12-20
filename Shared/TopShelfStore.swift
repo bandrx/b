@@ -27,6 +27,11 @@ enum TopShelfSharedStore {
     private static let defaultsKey = "auratv.topshelf.snapshot"
 
     static func save(_ snapshot: TopShelfSnapshot) {
+        if let existing = load(),
+           existing.continueWatching == snapshot.continueWatching,
+           existing.featured == snapshot.featured {
+            return
+        }
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
 
         if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) {

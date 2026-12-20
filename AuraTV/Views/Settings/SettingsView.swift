@@ -348,7 +348,7 @@ struct SettingsView: View {
     private var leftCategoryColumn: some View {
         VStack(alignment: .leading, spacing: 26) {
             Text("Settings")
-                .font(.system(size: 52, weight: .bold))
+                .font(.title2.weight(.bold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .padding(.leading, 20)
@@ -391,10 +391,6 @@ struct SettingsView: View {
         let cardSurface = reduceTransparency
             ? AuraColorSystem.reducedTransparencySurface
             : AuraColorSystem.elevatedSurface
-        let gridColumns = [
-            GridItem(.flexible(), spacing: 20),
-            GridItem(.flexible(), spacing: 20)
-        ]
 
         return ZStack(alignment: .top) {
             Group {
@@ -429,11 +425,12 @@ struct SettingsView: View {
                 )
                 .allowsHitTesting(false)
 
-            VStack(alignment: .leading, spacing: 24) {
-                Spacer(minLength: 132)
+            VStack(alignment: .leading, spacing: 20) {
+                Spacer(minLength: 108)
+                    .frame(maxHeight: 132)
 
                 // Category icon badge + title + description (keyed per category to prevent text ghosting/overlap)
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .fill(reduceTransparency ? Color(white: 0.20) : harmony.cardTint.opacity(0.55))
@@ -442,63 +439,57 @@ struct SettingsView: View {
                                     .strokeBorder(harmony.borderTint.opacity(0.28), lineWidth: 1)
                             )
                         Image(systemName: selectedCategory.iconName)
-                            .font(.system(size: 26, weight: .medium))
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(.white)
                     }
                     .frame(width: 64, height: 64)
 
                     Text(selectedCategory.rawValue)
-                        .font(.system(size: 40, weight: .bold))
+                        .font(.title3.weight(.bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .accessibilityIdentifier("settings-detail-title")
 
                     Text(selectedCategory.summarySubtitle)
-                        .font(.system(size: 20, weight: .regular))
+                        .font(.caption2)
                         .foregroundStyle(AuraColorSystem.metadataGray)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("settings-detail-subtitle")
                 }
+                .padding(.horizontal, 44)
                 .id(selectedCategory)
 
-                // Compact 2-column summary & quick-control cards (zero text overlap or clipping)
-                LazyVGrid(columns: gridColumns, spacing: 20) {
-                    ForEach(tiles) { tile in
-                        SettingsSummaryTileButton(
-                            tile: tile,
-                            isFocused: focusTarget == .tile(tile.id),
-                            harmony: harmony,
-                            reduceTransparency: reduceTransparency
-                        )
-                        .focused($focusTarget, equals: .tile(tile.id))
-                    }
-                }
-                .id("grid-\(selectedCategory.rawValue)")
-                .scrollClipDisabled()
-
-                HStack {
-                    GlassEffectContainer(spacing: 12) {
-                        AuraNativeCapsuleButton(
-                            title: "All \(selectedCategory.rawValue) Settings",
-                            systemImage: "slider.horizontal.3"
-                        ) {
-                            pushRoute(.fullCategory(selectedCategory))
+                // Native tvOS List + Section rows (zero custom card borders over system list rows)
+                List {
+                    Section(selectedCategory.rawValue) {
+                        ForEach(tiles) { tile in
+                            Button(action: tile.action) {
+                                LabeledContent(tile.label, value: tile.value)
+                            }
+                            .focused($focusTarget, equals: .tile(tile.id))
+                            .accessibilityIdentifier(tile.accessibilityId)
+                            .accessibilityLabel("\(tile.label), \(tile.value)")
                         }
-                        .controlSize(.small)
+                    }
+
+                    Section {
+                        Button {
+                            pushRoute(.fullCategory(selectedCategory))
+                        } label: {
+                            Label("All \(selectedCategory.rawValue) Settings", systemImage: "slider.horizontal.3")
+                        }
                         .focused($focusTarget, equals: .openAll(selectedCategory))
                         .accessibilityIdentifier("settings-open-all-\(selectedCategory.accessibilitySlug)")
                     }
-
-                    Spacer()
                 }
-                .padding(.top, 4)
-
-                Spacer(minLength: 0)
+                .listStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .id("list-\(selectedCategory.rawValue)")
+                .padding(.horizontal, 20)
             }
-            .padding(.horizontal, 44)
-            .padding(.bottom, 36)
+            .padding(.bottom, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
@@ -1693,12 +1684,12 @@ private struct SettingsCategoryRowButton: View, Equatable {
     var body: some View {
         let rowContent = HStack(spacing: 18) {
             Image(systemName: category.iconName)
-                .font(.system(size: 25, weight: visualState == .idle ? .medium : .semibold))
+                .font(.caption.weight(visualState == .idle ? .medium : .semibold))
                 .foregroundStyle(.primary)
                 .frame(width: 34)
 
             Text(category.rawValue)
-                .font(.system(size: 25, weight: visualState == .idle ? .medium : .semibold))
+                .font(.caption.weight(visualState == .idle ? .medium : .semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -1734,55 +1725,6 @@ private struct SettingsCategoryRowButton: View, Equatable {
         .accessibilityLabel(category.rawValue)
         .accessibilityValue(accessibilityStateValue)
         .accessibilityHint("Selects \(category.rawValue) settings")
-    }
-}
-
-// MARK: - Right-Column Interactive Summary Tile (Native tvOS Card + Liquid Glass)
-
-private struct SettingsSummaryTileButton: View {
-    let tile: SettingsSummaryTileItem
-    let isFocused: Bool
-    let harmony: AuraArtworkColorHarmony
-    let reduceTransparency: Bool
-
-    var body: some View {
-        let tileShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-
-        Button(action: tile.action) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(tile.label)
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                Text(tile.value)
-                    .font(.system(size: 23, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .minimumScaleFactor(0.86)
-            }
-            .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 18)
-            .background {
-                if reduceTransparency {
-                    tileShape
-                        .fill(AuraColorSystem.reducedTransparencySurface)
-                        .overlay(tileShape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
-                } else {
-                    tileShape
-                        .fill(.clear)
-                        .glassEffect(.regular, in: tileShape)
-                        .overlay(tileShape.strokeBorder(harmony.borderTint.opacity(0.22), lineWidth: 1))
-                }
-            }
-        }
-        .buttonStyle(.card)
-        .buttonBorderShape(.roundedRectangle(radius: 18))
-        .accessibilityIdentifier(tile.accessibilityId)
-        .accessibilityLabel("\(tile.label), \(tile.value)")
     }
 }
 

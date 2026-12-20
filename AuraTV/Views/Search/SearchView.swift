@@ -153,17 +153,17 @@ struct SearchView: View {
 
             HStack(alignment: .top, spacing: 20) {
                 Image(systemName: "plus.magnifyingglass")
-                    .font(.system(size: 32, weight: .light))
+                    .font(.title3)
                     .foregroundStyle(AuraColorSystem.metadataGray)
                     .padding(.top, 3)
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Find something to watch")
-                        .font(.system(size: guidanceTitleSize, weight: .bold))
+                        .font(.callout.weight(.bold))
                         .foregroundStyle(.white)
 
                     Text("Type a title, or a network (HBO, CBS), a studio (Pixar, A24) or a franchise (MCU, LOTR, ASOIAF).\nPick one to view details and available streams.")
-                        .font(.system(size: guidanceBodySize, weight: .regular))
+                        .font(.caption2)
                         .foregroundStyle(AuraColorSystem.metadataGray)
                         .lineSpacing(4)
                         .fixedSize(horizontal: false, vertical: true)
@@ -189,7 +189,7 @@ struct SearchView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Recent Searches")
-                    .font(.system(size: 21, weight: .semibold))
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(Color.white.opacity(0.84))
                 Spacer()
                 AuraNativeCapsuleButton(title: "Clear", systemImage: "trash") {
@@ -225,7 +225,7 @@ struct SearchView: View {
                 .scaleEffect(1.3)
                 .tint(.white)
             Text("Searching…")
-                .font(.system(size: 20, weight: .medium))
+                .font(.caption2.weight(.medium))
                 .foregroundStyle(AuraColorSystem.metadataGray)
             Spacer()
         }
@@ -238,15 +238,15 @@ struct SearchView: View {
         VStack(spacing: 18) {
             Spacer()
             Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 46, weight: .light))
+                .font(.title2)
                 .foregroundStyle(AuraColorSystem.metadataGray)
 
             Text("Search Unavailable")
-                .font(.system(size: guidanceTitleSize, weight: .bold))
+                .font(.callout.weight(.bold))
                 .foregroundStyle(.white)
 
             Text(message)
-                .font(.system(size: guidanceBodySize))
+                .font(.caption2)
                 .foregroundStyle(AuraColorSystem.metadataGray)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 720)
@@ -275,29 +275,17 @@ struct SearchView: View {
     }
 
     private var noResultsStateView: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 46, weight: .light))
-                .foregroundStyle(AuraColorSystem.metadataGray)
-
-            Text("No Results for \"\(trimmedQuery)\"")
-                .font(.system(size: guidanceTitleSize, weight: .bold))
-                .foregroundStyle(.white)
-
+        ContentUnavailableView {
+            Label("No Results for \"\(trimmedQuery)\"", systemImage: "magnifyingglass")
+        } description: {
             Text("Try a different title, network, studio, or franchise.")
-                .font(.system(size: guidanceBodySize))
-                .foregroundStyle(AuraColorSystem.metadataGray)
-
+        } actions: {
             AuraNativeCapsuleButton(title: "Clear Search", systemImage: AuraSymbols.dismiss) {
                 viewModel.clearSearch()
             }
             .controlSize(.small)
             .focused($focusedItem, equals: .clear)
             .accessibilityIdentifier("search-clear-button")
-            .padding(.top, 8)
-
-            Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
@@ -327,7 +315,7 @@ struct SearchView: View {
 
                     if let banner = viewModel.matchedContextBanner {
                         Text(banner)
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.92))
                             .padding(.horizontal, 16)
                             .padding(.vertical, 7)
@@ -433,11 +421,11 @@ struct SearchView: View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 12) {
                 Text(title)
-                    .font(.system(size: sectionHeaderSize, weight: .bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
 
                 Text("\(items.count)")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(AuraColorSystem.metadataGray)
             }
             .padding(.horizontal, horizontalInset)

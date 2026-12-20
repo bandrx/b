@@ -287,13 +287,13 @@ private struct MovieListRowView<ExtraMenu: View>: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 12) {
                         Text(movie.title)
-                            .font(.system(size: titleFontSize, weight: .semibold))
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
 
                         if isWatched && showWatchedBadge {
                             Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 18))
+                                .font(.caption2)
                                 .foregroundStyle(.white)
                         }
                     }
@@ -304,14 +304,14 @@ private struct MovieListRowView<ExtraMenu: View>: View {
                         genre: TMDBGenres.movieGenreNames(for: movie.genreIds).first,
                         fallbackText: "Movie",
                         placement: .afterYear,
-                        fontSize: 16,
+                        font: .caption2,
                         foregroundColor: AuraColorSystem.metadataGray,
                         starColor: AuraColorSystem.metadataGray
                     )
 
                     if let overview = movie.overview, !overview.isEmpty {
                         Text(overview)
-                            .font(.system(size: 16))
+                            .font(.caption2)
                             .foregroundStyle(.white.opacity(0.74))
                             .lineLimit(2)
                     }
@@ -320,7 +320,7 @@ private struct MovieListRowView<ExtraMenu: View>: View {
                 Spacer()
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.caption2.weight(.bold))
                     .foregroundStyle(.white.opacity(0.5))
             }
             .padding(18)

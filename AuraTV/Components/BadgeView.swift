@@ -131,10 +131,11 @@ struct TechnicalMetadataBadgeStrip: View {
             if let rating, rating > 0 {
                 HStack(spacing: 5) {
                     Image(systemName: "star.fill")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
+                        .imageScale(.small)
                         .foregroundStyle(AuraColorSystem.metadataGray)
                     Text(String(format: "%.1f", rating))
-                        .font(.system(size: 18, weight: .semibold).monospacedDigit())
+                        .font(.caption2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(Color.white.opacity(0.88))
                 }
                 .padding(.leading, 4)

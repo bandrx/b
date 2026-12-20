@@ -670,7 +670,7 @@ struct SeriesDetailView: View {
         if !viewModel.cast.isEmpty {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Cast & Crew")
-                    .font(.system(size: sectionHeaderFontSize, weight: .bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
@@ -731,7 +731,7 @@ struct SeriesDetailView: View {
         if !similar.isEmpty {
             VStack(alignment: .leading, spacing: 18) {
                 Text("More Like This")
-                    .font(.system(size: sectionHeaderFontSize, weight: .bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 

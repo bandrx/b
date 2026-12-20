@@ -29,13 +29,13 @@ struct SyncToLineSheet: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     Text("Sync to a Line")
-                        .font(.system(size: 32, weight: .bold))
+                        .font(.callout.weight(.bold))
                         .foregroundStyle(.white)
 
                     Spacer()
 
                     Text(Self.formatTimestamp(currentTime))
-                        .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
+                        .font(.caption2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.9))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
@@ -46,7 +46,7 @@ struct SyncToLineSheet: View {
 
                 if preparedItems.isEmpty {
                     Text("No subtitle lines loaded for this track yet.")
-                        .font(.system(size: 26, weight: .medium))
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(.white.opacity(0.68))
                         .frame(maxWidth: .infinity, minHeight: 180, alignment: .center)
                 } else {
@@ -88,7 +88,7 @@ struct SyncToLineSheet: View {
                     Spacer()
 
                     Text("Offset \(SubtitleSyncEngine.formatOffset(currentOffset))")
-                        .font(.system(size: 22, weight: .medium, design: .rounded).monospacedDigit())
+                        .font(.caption2.weight(.medium).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.65))
                 }
             }
@@ -188,12 +188,12 @@ private struct SyncToLineCueRow: View {
     private var rowContent: some View {
         HStack(alignment: .center, spacing: 14) {
             Text(timestampLabel)
-                .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                .font(.caption2.weight(.bold).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 82, alignment: .leading)
 
             Text(displayLine)
-                .font(.system(size: 28, weight: .medium))
+                .font(.callout.weight(.medium))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .multilineTextAlignment(isArabic ? .trailing : .leading)

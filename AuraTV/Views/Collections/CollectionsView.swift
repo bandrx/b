@@ -247,19 +247,11 @@ struct CollectionsView: View {
     }
 
     private var emptyWatchlistView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "square.stack.3d.up.slash")
-                .font(.system(size: 64))
-                .foregroundStyle(AuraColorSystem.metadataGray.opacity(0.6))
-
-            Text("Your Watchlist is Empty")
-                .font(.system(size: 26, weight: .bold))
-                .foregroundStyle(.white)
-
+        ContentUnavailableView {
+            Label("Your Watchlist is Empty", systemImage: "square.stack.3d.up.slash")
+        } description: {
             Text("Browse movies and series, then add items to save them here.")
-                .font(.system(size: 17))
-                .foregroundStyle(AuraColorSystem.metadataGray)
-                .multilineTextAlignment(.center)
+                .font(.caption)
         }
         .frame(maxWidth: .infinity)
         .focusable()

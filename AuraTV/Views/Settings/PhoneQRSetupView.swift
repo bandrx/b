@@ -52,12 +52,14 @@ struct PhoneQRSetupView: View {
                     if let pairingCode = server.pairingCodeDisplay {
                         VStack(spacing: 6) {
                             Text("PAIRING CODE")
-                                .font(.system(size: 18, weight: .semibold))
+                                .font(.caption2.weight(.semibold))
                                 .tracking(1.6)
                                 .foregroundStyle(Color.auraSecondaryText)
 
                             Text(pairingCode)
-                                .font(.system(size: 38, weight: .bold, design: .monospaced))
+                                .font(.title3.weight(.bold).monospaced())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 24)
                                 .padding(.vertical, 10)
@@ -67,7 +69,9 @@ struct PhoneQRSetupView: View {
 
                     VStack(spacing: 6) {
                         Text(server.setupURLString ?? "Starting local endpoint...")
-                            .font(.system(size: 20, weight: .semibold, design: .monospaced))
+                            .font(.caption2.weight(.semibold).monospaced())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.70)
                             .foregroundStyle(.white.opacity(0.88))
                             .padding(.horizontal, 18)
                             .padding(.vertical, 8)
@@ -78,7 +82,7 @@ struct PhoneQRSetupView: View {
                                 .fill(server.isLockedOut ? Color.red : (server.isRunning ? Color.green : Color.orange))
                                 .frame(width: 9, height: 9)
                             Text(server.lastSavedSummary ?? server.statusMessage)
-                                .font(.system(size: 18, weight: .medium))
+                                .font(.caption2.weight(.medium))
                                 .foregroundStyle(server.savedSubmissionsCount > 0 ? Color.green : Color.auraSecondaryText)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.center)
@@ -91,11 +95,11 @@ struct PhoneQRSetupView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 10) {
                         Label("Phone Local Tools (QR Pairing)", systemImage: "qrcode.viewfinder")
-                            .font(.system(size: 42, weight: .bold))
+                            .font(.title3.weight(.bold))
                             .foregroundStyle(.white)
 
                         Text("Scan to upload custom subtitle fonts or transfer credential-free preference backups. Sessions expire after 5 minutes and close immediately when you leave this screen. Enter API keys and manifest URLs directly in AuraTV Settings using Apple TV's encrypted iPhone keyboard.")
-                            .font(.system(size: 20))
+                            .font(.caption2)
                             .foregroundStyle(.white.opacity(0.75))
                             .lineSpacing(4)
                     }
@@ -103,11 +107,11 @@ struct PhoneQRSetupView: View {
                     if let pending = server.pendingApproval {
                         VStack(alignment: .leading, spacing: 14) {
                             Label("Approval Required: \(pending.action.displayTitle)", systemImage: "checkmark.shield")
-                                .font(.system(size: 22, weight: .bold))
+                                .font(.caption.weight(.bold))
                                 .foregroundStyle(.white)
 
                             Text(pending.detail)
-                                .font(.system(size: 18))
+                                .font(.caption2)
                                 .foregroundStyle(.white.opacity(0.8))
 
                             GlassEffectContainer(spacing: 16) {
@@ -176,7 +180,7 @@ struct PhoneQRSetupView: View {
 
                     if let err = server.errorMessage {
                         Text(err)
-                            .font(.system(size: 18, weight: .medium))
+                            .font(.caption2.weight(.medium))
                             .foregroundStyle(.orange)
                     }
 
@@ -237,15 +241,15 @@ struct PhoneQRSetupView: View {
     private func statusRow(title: String, value: String, isConfigured: Bool) -> some View {
         HStack {
             Text(title)
-                .font(.system(size: 18, weight: .semibold))
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(.white)
             Spacer()
             HStack(spacing: 8) {
                 Image(systemName: isConfigured ? "checkmark.circle.fill" : "circle.dashed")
-                    .foregroundStyle(isConfigured ? Color.green : Color.white.opacity(0.45))
+                    .foregroundStyle(isConfigured ? Color.green : Color.white.opacity(0.68))
                 Text(value)
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(isConfigured ? Color.white : Color.white.opacity(0.55))
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(isConfigured ? Color.white : Color.white.opacity(0.70))
             }
         }
         .padding(.horizontal, 20)

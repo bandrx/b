@@ -1257,7 +1257,7 @@ struct HomeView: View {
 
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: 25, weight: .bold))
+                .font(.caption.weight(.bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
@@ -1388,7 +1388,7 @@ struct HomeView: View {
 
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: 25, weight: .bold))
+                .font(.caption.weight(.bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
@@ -1551,7 +1551,7 @@ struct AddonCatalogShelfView: View {
 
         VStack(alignment: .leading, spacing: 6) {
             Text(titleOverride ?? catalog.catalogName)
-                .font(.system(size: 25, weight: .bold))
+                .font(.caption.weight(.bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
@@ -1666,7 +1666,7 @@ struct CatalogItemDestinationView: View {
                     VStack(spacing: 18) {
                         ProgressView().tint(.white)
                         Text("Loading \(item.displayName)...")
-                            .font(.system(size: 24, weight: .medium))
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(AppPalette.textSecondary)
                     }
                 }
@@ -1872,19 +1872,19 @@ struct AddonCustomMetaDetailView: View {
             Spacer()
 
             Text(displayTitle)
-                .font(.system(size: 56, weight: .bold))
+                .font(.title2.weight(.bold))
                 .foregroundStyle(.white)
                 .lineLimit(2)
 
             if !metadataLineText.isEmpty {
                 Text(metadataLineText)
-                    .font(.system(size: 24, weight: .medium))
+                    .font(.caption.weight(.medium))
                     .foregroundStyle(AppPalette.textSecondary)
             }
 
             if !effectiveOverview.isEmpty {
                 Text(effectiveOverview)
-                    .font(.system(size: 24))
+                    .font(.caption)
                     .foregroundStyle(.white.opacity(0.86))
                     .lineLimit(4)
                     .frame(maxWidth: 860, alignment: .leading)

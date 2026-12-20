@@ -38,14 +38,14 @@ struct SubtitleStyleSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
                     Text("Subtitles & Captions")
-                        .font(.system(size: 26, weight: .bold))
+                        .font(.caption.weight(.bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
 
                     Spacer()
 
                     Text("Aa")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.68))
                 }
                 .padding(.horizontal, 8)
@@ -53,10 +53,10 @@ struct SubtitleStyleSheet: View {
                 if isASSTrackActive {
                     HStack(spacing: 8) {
                         Image(systemName: "sparkles")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.75))
                         Text("Original ASS/SSA formatting is preserved for this track.")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.caption2.weight(.medium))
                             .foregroundStyle(.white.opacity(0.72))
                             .lineLimit(2)
                     }
@@ -71,8 +71,8 @@ struct SubtitleStyleSheet: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Subtitle Style")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.58))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.72))
                             .padding(.horizontal, 8)
 
                         VStack(spacing: 4) {
@@ -165,8 +165,8 @@ struct SubtitleStyleSheet: View {
 
                         if let onOpenSync {
                             Text("Subtitle Sync")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.58))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.72))
                                 .padding(.horizontal, 8)
 
                             VStack(spacing: 4) {
@@ -231,12 +231,12 @@ struct SubtitleStyleSheet: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon)
-                    .font(.system(size: 20, weight: .medium))
+                    .font(.caption2.weight(.medium))
                     .foregroundStyle(.primary)
                     .frame(width: 26)
 
                 Text(title)
-                    .font(.system(size: 22, weight: .medium))
+                    .font(.caption2.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
@@ -253,13 +253,14 @@ struct SubtitleStyleSheet: View {
                     }
 
                     Text(value)
-                        .font(.system(size: 19, weight: .medium))
+                        .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
+                        .imageScale(.small)
                         .foregroundStyle(.secondary)
                 }
             }

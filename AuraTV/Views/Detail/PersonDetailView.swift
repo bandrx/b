@@ -99,7 +99,7 @@ struct PersonDetailView: View {
                         loadingShelfPlaceholder(cardSize: cardSize)
                     } else if works.isEmpty {
                         Text("No filmography credits available.")
-                            .font(.system(size: 22))
+                            .font(.caption2)
                             .foregroundStyle(Color.white.opacity(0.68))
                             .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
                     } else {
@@ -217,14 +217,14 @@ struct PersonDetailView: View {
                 HStack(alignment: .top, spacing: 20) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(effectiveName)
-                            .font(.system(size: 56, weight: .bold))
+                            .font(.title2.weight(.bold))
                             .foregroundStyle(.white)
                             .lineLimit(2)
                             .accessibilityIdentifier("person-detail-name")
 
                         if let metadataLine {
                             Text(metadataLine)
-                                .font(.system(size: 20, weight: .medium))
+                                .font(.caption2.weight(.medium))
                                 .foregroundStyle(Color.white.opacity(0.72))
                                 .lineLimit(1)
                                 .accessibilityIdentifier("person-detail-metadata")
@@ -320,7 +320,7 @@ struct PersonDetailView: View {
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Text(bio)
-                    .font(.system(size: 21, weight: .regular))
+                    .font(.caption2)
                     .foregroundStyle(Color.white.opacity(0.90))
                     .lineSpacing(5)
                     .lineLimit(bioExpanded ? nil : 3)
@@ -329,7 +329,7 @@ struct PersonDetailView: View {
                 HStack {
                     Spacer()
                     Text(bioExpanded ? "LESS" : "... MORE")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.caption2.weight(.bold))
                         .tracking(0.8)
                         .foregroundStyle(Color.white.opacity(0.82))
                 }
@@ -384,7 +384,7 @@ struct PersonDetailView: View {
 
         VStack(alignment: .leading, spacing: 18) {
             Text(title)
-                .font(.system(size: sectionHeaderFontSize, weight: .bold))
+                .font(.caption.weight(.bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
@@ -444,7 +444,7 @@ struct PersonDetailView: View {
     private func loadingShelfPlaceholder(cardSize: CGSize) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Movies")
-                .font(.system(size: sectionHeaderFontSize, weight: .bold))
+                .font(.caption.weight(.bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 

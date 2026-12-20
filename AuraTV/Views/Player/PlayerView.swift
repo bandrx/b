@@ -3213,9 +3213,11 @@ private struct FloatingEndOfEpisodeCard: View {
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text("UP NEXT · S\(episode.seasonNumber) • E\(episode.episodeNumber)")
-                            .font(.system(size: 14, weight: .bold))
-                            .tracking(1.4)
+                            .font(.caption2.weight(.bold))
+                            .tracking(0.8)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
 
                         Text(episode.name)
                             .font(.system(size: 21, weight: .bold))
@@ -3224,11 +3226,13 @@ private struct FloatingEndOfEpisodeCard: View {
 
                         if isSleepAtEndOfEpisode {
                             Text("Sleep After Episode")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                     }
-                    .frame(width: 240, alignment: .leading)
+                    .frame(width: 310, alignment: .leading)
                 }
                 .padding(8)
             }
@@ -3336,7 +3340,7 @@ private struct CinematicUpNextOverlayView: View {
 
             VStack(alignment: .leading, spacing: 14) {
                 Text("UP NEXT")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.caption2.weight(.bold))
                     .tracking(2.4)
                     .foregroundStyle(.white.opacity(0.72))
 
@@ -3362,18 +3366,19 @@ private struct CinematicUpNextOverlayView: View {
                             ZStack {
                                 Circle()
                                     .stroke(.secondary.opacity(0.35), lineWidth: 3)
-                                    .frame(width: 30, height: 30)
+                                    .frame(width: 42, height: 42)
 
                                 if totalCountdown > 0 {
                                     Circle()
                                         .trim(from: 0, to: progressFraction)
                                         .stroke(.primary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                                        .frame(width: 30, height: 30)
+                                        .frame(width: 42, height: 42)
                                         .rotationEffect(.degrees(-90))
                                 }
 
                                 Image(systemName: AuraSymbols.play)
-                                    .font(.system(size: 12, weight: .bold))
+                                    .font(.caption2.weight(.bold))
+                                    .imageScale(.small)
                             }
 
                             Text(
@@ -3385,7 +3390,7 @@ private struct CinematicUpNextOverlayView: View {
                             .lineLimit(1)
                         }
                         .padding(.horizontal, 12)
-                        .frame(minHeight: 34)
+                        .frame(minHeight: 44)
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.capsule)

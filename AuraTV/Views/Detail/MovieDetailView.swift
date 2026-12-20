@@ -500,7 +500,7 @@ struct MovieDetailView: View {
         if !viewModel.cast.isEmpty {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Cast & Crew")
-                    .font(.system(size: sectionHeaderFontSize, weight: .bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
@@ -571,7 +571,7 @@ struct MovieDetailView: View {
         if parts.count > 1, !collectionTitle.isEmpty {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Part of \(collectionTitle)")
-                    .font(.system(size: sectionHeaderFontSize, weight: .bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 80)
 
@@ -639,7 +639,7 @@ struct MovieDetailView: View {
         if !similar.isEmpty {
             VStack(alignment: .leading, spacing: 18) {
                 Text("More Like This")
-                    .font(.system(size: sectionHeaderFontSize, weight: .bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 

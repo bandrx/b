@@ -82,7 +82,7 @@ struct ContinueWatchingRow: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Continue Watching")
-                    .font(.system(size: headerFontSize, weight: .bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 

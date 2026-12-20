@@ -93,25 +93,25 @@ struct SubtitleSyncSheet: View {
                 // Header + Large Signed Offset + Compact Explanation
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Subtitle Sync")
-                        .font(.system(size: 28, weight: .bold))
+                        .font(.callout.weight(.bold))
                         .foregroundStyle(.white)
 
                     HStack(alignment: .center, spacing: 22) {
                         Text(SubtitleSyncEngine.formatOffset(settings.manualOffset))
-                            .font(.system(size: 48, weight: .bold).monospacedDigit())
+                            .font(.title3.weight(.bold).monospacedDigit())
                             .foregroundStyle(.white)
                             .fixedSize()
                             .accessibilityIdentifier("subtitle-sync-offset-value")
 
                         VStack(alignment: .leading, spacing: 3) {
                             Text(offsetDescriptionText)
-                                .font(.system(size: 19, weight: .regular))
+                                .font(.caption2)
                                 .foregroundStyle(Color.white.opacity(0.86))
                                 .lineLimit(1)
 
                             Text("Saved for this file and subtitle. Playback keeps going.")
-                                .font(.system(size: 16, weight: .regular))
-                                .foregroundStyle(Color.white.opacity(0.50))
+                                .font(.caption2)
+                                .foregroundStyle(Color.white.opacity(0.70))
                                 .lineLimit(1)
                         }
                     }
@@ -166,19 +166,19 @@ struct SubtitleSyncSheet: View {
                                     .frame(width: 28)
                             } else {
                                 Image(systemName: "wand.and.stars")
-                                    .font(.system(size: 22, weight: .medium))
+                                    .font(.caption2.weight(.medium))
                                     .foregroundStyle(.primary)
                                     .frame(width: 28)
                             }
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(isSyncing ? "Syncing..." : "Sync Now")
-                                    .font(.system(size: 22, weight: .semibold))
+                                    .font(.caption2.weight(.semibold))
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
 
                                 Text(syncNowSubtitleText)
-                                    .font(.system(size: 16, weight: .regular))
+                                    .font(.caption2)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(2)
                                     .truncationMode(.tail)
@@ -187,7 +187,7 @@ struct SubtitleSyncSheet: View {
                             Spacer(minLength: 12)
 
                             Image(systemName: "arrow.right")
-                                .font(.system(size: 20, weight: .medium))
+                                .font(.caption2.weight(.medium))
                                 .foregroundStyle(.secondary)
                         }
                         .padding(.horizontal, 14)
@@ -206,8 +206,8 @@ struct SubtitleSyncSheet: View {
 
                 // Muted reference / live status caption
                 Text(syncStatusCaptionText)
-                    .font(.system(size: 16, weight: .regular))
-                    .foregroundStyle(syncStatusKind == .failed || syncStatusKind == .unavailable ? Color.white.opacity(0.78) : Color.white.opacity(0.50))
+                    .font(.caption2)
+                    .foregroundStyle(syncStatusKind == .failed || syncStatusKind == .unavailable ? Color.white.opacity(0.78) : Color.white.opacity(0.70))
                     .lineLimit(2)
                     .padding(.horizontal, 4)
                     .accessibilityIdentifier("subtitle-sync-status-caption")
@@ -291,7 +291,7 @@ struct SubtitleSyncSheet: View {
     ) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 19, weight: .semibold))
+                .font(.caption2.weight(.semibold))
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, 2)
@@ -316,18 +316,18 @@ struct SubtitleSyncSheet: View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon)
-                    .font(.system(size: 22, weight: .medium))
+                    .font(.caption2.weight(.medium))
                     .foregroundStyle(.primary)
                     .frame(width: 28)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
 
                     Text(subtitle)
-                        .font(.system(size: 16, weight: .regular))
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -336,7 +336,7 @@ struct SubtitleSyncSheet: View {
                 Spacer(minLength: 12)
 
                 Text(isOn ? "On" : "Off")
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .fixedSize()
             }

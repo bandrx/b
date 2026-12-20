@@ -72,7 +72,7 @@ struct CastCardView: View, Equatable {
             VStack(spacing: 3) {
                 // Bold Actor Name
                 Text(member.name)
-                    .font(.system(size: nameFontSize, weight: .bold))
+                    .font(.caption2.weight(.bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.9)
@@ -80,7 +80,7 @@ struct CastCardView: View, Equatable {
                 // Lighter Character Name
                 if let character = member.character, !character.isEmpty {
                     Text(character)
-                        .font(.system(size: characterFontSize, weight: .regular))
+                        .font(.caption2)
                         .foregroundStyle(Color.white.opacity(0.68))
                         .lineLimit(1)
                         .minimumScaleFactor(0.9)

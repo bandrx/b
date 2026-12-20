@@ -415,9 +415,9 @@ struct StreamPickerSheet: View {
         Button(action: onDismiss) {
             HStack(spacing: 10) {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.caption2.weight(.semibold))
                 Text(title)
-                    .font(.system(size: 22, weight: .medium))
+                    .font(.caption2.weight(.medium))
                     .lineLimit(1)
             }
             .foregroundStyle(.primary)
@@ -511,7 +511,7 @@ struct StreamPickerSheet: View {
         VStack(alignment: .leading, spacing: 26) {
             HStack(alignment: .center, spacing: 16) {
                 Text(title.uppercased())
-                    .font(.system(size: 50, weight: .bold))
+                    .font(.title2.weight(.bold))
                     .tracking(0.8)
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -532,23 +532,13 @@ struct StreamPickerSheet: View {
     @ViewBuilder
     private func shelfContentRow(items: [AuraIdentifiedStream]) -> some View {
         if let errorMessage, streams.isEmpty && !isLoadingMore {
-            HStack(spacing: 18) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 28))
-                    .foregroundStyle(.white.opacity(0.84))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Unable to Load Streams")
-                        .font(.system(size: 21, weight: .bold))
-                        .foregroundStyle(.white)
-                    Text(errorMessage)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.68))
-                        .lineLimit(2)
-                }
-
-                Spacer()
-
+            ContentUnavailableView {
+                Label("Unable to Load Streams", systemImage: "exclamationmark.triangle.fill")
+            } description: {
+                Text(errorMessage)
+                    .font(.caption2.weight(.medium))
+                    .lineLimit(2)
+            } actions: {
                 if let onRetry {
                     AuraNativeCapsuleButton(title: "Retry", systemImage: AuraSymbols.rewatch, prominent: true, action: onRetry)
                         .controlSize(.small)
@@ -557,11 +547,10 @@ struct StreamPickerSheet: View {
                 }
             }
             .padding(.horizontal, 28)
-            .padding(.vertical, 22)
-            .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, minHeight: 140, alignment: .center)
             .modifier(StreamShelfStatusSurfaceModifier(harmony: artworkHarmony, reduceTransparency: reduceTransparency))
             .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-            .frame(height: 140, alignment: .center)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("stream-picker-error-state")
         } else if streams.isEmpty {
@@ -573,10 +562,10 @@ struct StreamPickerSheet: View {
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Searching Streams...")
-                            .font(.system(size: 21, weight: .bold))
+                            .font(.caption2.weight(.bold))
                             .foregroundStyle(.white)
                         Text("Checking configured stream providers...")
-                            .font(.system(size: 16, weight: .medium))
+                            .font(.caption2.weight(.medium))
                             .foregroundStyle(Color.white.opacity(0.68))
                     }
 
@@ -591,23 +580,13 @@ struct StreamPickerSheet: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("stream-picker-loading-state")
             } else {
-                HStack(spacing: 18) {
-                    Image(systemName: "play.slash")
-                        .font(.system(size: 28))
-                        .foregroundStyle(.white.opacity(0.5))
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("No Streams Available")
-                            .font(.system(size: 21, weight: .bold))
-                            .foregroundStyle(.white)
-                        Text("Configure a valid AIOStreams, Stremio, or Nuvio manifest URL in Settings.")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.68))
-                            .lineLimit(2)
-                    }
-
-                    Spacer()
-
+                ContentUnavailableView {
+                    Label("No Streams Available", systemImage: "play.slash")
+                } description: {
+                    Text("Configure a valid AIOStreams, Stremio, or Nuvio manifest URL in Settings.")
+                        .font(.caption2.weight(.medium))
+                        .lineLimit(2)
+                } actions: {
                     if let onRetry {
                         AuraNativeCapsuleButton(title: "Retry", systemImage: AuraSymbols.rewatch, action: onRetry)
                             .controlSize(.small)
@@ -616,11 +595,10 @@ struct StreamPickerSheet: View {
                     }
                 }
                 .padding(.horizontal, 28)
-                .padding(.vertical, 22)
-                .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity, minHeight: 140, alignment: .center)
                 .modifier(StreamShelfStatusSurfaceModifier(harmony: artworkHarmony, reduceTransparency: reduceTransparency))
                 .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-                .frame(height: 140, alignment: .center)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("stream-picker-empty-state")
             }
@@ -720,14 +698,14 @@ private struct StreamPickerCardView: View, Equatable {
         Button(action: onSelect) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(lines.resolutionLine)
-                    .font(.system(size: 23, weight: .bold))
+                    .font(.caption2.weight(.bold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 if let detailLine = lines.detailLine {
                     Text(detailLine)
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)

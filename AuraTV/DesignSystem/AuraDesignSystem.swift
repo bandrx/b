@@ -135,11 +135,11 @@ enum AuraDesignMetrics {
     /// Horizontal gap between adjacent shelf cards.
     static let shelfCardSpacing: CGFloat = 32
 
-    /// Verified intrinsic unfocused height of compact native `.glass` controls at `.controlSize(.small)`.
-    static let detailActionIntrinsicHeight: CGFloat = 52
+    /// Verified intrinsic unfocused height of compact native `.glass` circle controls at `.controlSize(.small)` (HIG 56pt min).
+    static let detailActionIntrinsicHeight: CGFloat = 56
 
-    /// Verified focus-lifted height of compact native `.glass` controls on tvOS 27.2.
-    static let detailActionFocusedHeight: CGFloat = 60
+    /// Verified focus-lifted height of compact native `.glass` circle controls on tvOS 27.2.
+    static let detailActionFocusedHeight: CGFloat = 64
 
     /// Vertical headroom reserved around grouped action bars so `52 -> 60pt` native focus lift never clips.
     static let detailActionFocusClearancePadding: CGFloat = 10
@@ -334,7 +334,7 @@ struct AuraNativeCapsuleButton: View {
                 .lineLimit(1)
         }
         .padding(.horizontal, 12)
-        .frame(minHeight: 32)
+        .frame(minHeight: 36)
     }
 }
 
@@ -398,7 +398,7 @@ struct AuraNativePlayCapsuleButton: View {
                 .frame(minHeight: minHeight)
         } else if iconOnly {
             Image(systemName: AuraSymbols.play)
-                .font(prominentHeroSize ? .system(size: 26, weight: .bold) : AuraTypography.actionLabel)
+                .font(prominentHeroSize ? .caption.weight(.bold) : AuraTypography.actionLabel)
                 .frame(
                     minWidth: prominentHeroSize ? 104 : AuraDesignMetrics.detailPlayIconCapsuleMinWidth,
                     minHeight: minHeight
@@ -406,7 +406,7 @@ struct AuraNativePlayCapsuleButton: View {
         } else {
             HStack(spacing: 10) {
                 Image(systemName: AuraSymbols.play)
-                    .font(prominentHeroSize ? .system(size: 24, weight: .bold) : AuraTypography.actionLabel)
+                    .font(prominentHeroSize ? .caption.weight(.bold) : AuraTypography.actionLabel)
                 Text(title)
                     .font(AuraTypography.actionLabel)
                     .lineLimit(1)
@@ -456,9 +456,9 @@ struct AuraNativeCircleButton: View {
     }
 
     private var iconLabel: some View {
-        let diameter: CGFloat = prominentHeroSize ? 46 : 32
+        let diameter: CGFloat = prominentHeroSize ? 46 : 36
         return Image(systemName: systemImage)
-            .font(prominentHeroSize ? .system(size: 22, weight: .semibold) : AuraTypography.actionLabel)
+            .font(prominentHeroSize ? .caption2.weight(.semibold) : AuraTypography.actionLabel)
             .frame(width: diameter, height: diameter)
     }
 }
@@ -466,7 +466,7 @@ struct AuraNativeCircleButton: View {
 /// Default SF Symbol content for `AuraNativeMinimalCircleButton` matching approved Lab A1-6 glyph sizing.
 struct AuraNativeMinimalSymbolIcon: View {
     let systemImage: String
-    var font: Font = .system(size: 22, weight: .semibold)
+    var font: Font = .caption2.weight(.semibold)
 
     var body: some View {
         Image(systemName: systemImage)
@@ -521,7 +521,7 @@ extension AuraNativeMinimalCircleButton where LabelContent == AuraNativeMinimalS
         accessibilityTitle: String,
         accessibilityHintText: String? = nil,
         isSelected: Bool = false,
-        iconFont: Font = .system(size: 22, weight: .semibold),
+        iconFont: Font = .caption2.weight(.semibold),
         action: @escaping () -> Void
     ) {
         self.accessibilityTitle = accessibilityTitle
@@ -563,7 +563,7 @@ struct AuraNativeMoreMenu<MenuContent: View>: View {
             menuContent()
         } label: {
             Image(systemName: AuraSymbols.more)
-                .font(prominentHeroSize ? .system(size: 22, weight: .semibold) : AuraTypography.actionLabel)
+                .font(prominentHeroSize ? .caption2.weight(.semibold) : AuraTypography.actionLabel)
                 .frame(width: diameter, height: diameter)
         }
         .menuStyle(.button)
@@ -719,6 +719,7 @@ struct AuraMediaMetadataLineView: View {
     let genre: String?
     var fallbackText: String? = nil
     var placement: RatingPlacement = .afterYear
+    var font: Font? = nil
     var fontSize: CGFloat = 18
     var starSize: CGFloat? = nil
     var foregroundColor: Color = AuraColorSystem.metadataGray
@@ -787,12 +788,27 @@ struct AuraMediaMetadataLineView: View {
         starSize ?? max(11, effectiveFontSize - 2)
     }
 
+    private var resolvedTextFont: Font {
+        font.map { $0.weight(.medium) } ?? .system(size: effectiveFontSize, weight: .medium)
+    }
+
+    private var resolvedRatingFont: Font {
+        (font.map { $0.weight(.semibold) } ?? .system(size: effectiveFontSize, weight: .semibold)).monospacedDigit()
+    }
+
+    private var resolvedStarFont: Font {
+        if let starSize {
+            return .system(size: starSize, weight: .semibold)
+        }
+        return font.map { $0.weight(.semibold) } ?? .system(size: resolvedStarSize, weight: .semibold)
+    }
+
     var body: some View {
         let hasPrimaryTokens = cleanYear != nil || cleanGenre != nil || formattedRating != nil
         if !hasPrimaryTokens {
             if let fallbackText, !fallbackText.isEmpty {
                 Text(fallbackText)
-                    .font(.system(size: effectiveFontSize, weight: .medium))
+                    .font(resolvedTextFont)
                     .foregroundStyle(foregroundColor)
                     .lineLimit(1)
             }
@@ -823,7 +839,7 @@ struct AuraMediaMetadataLineView: View {
                     ratingCluster(formattedRating)
                 }
             }
-            .font(.system(size: effectiveFontSize, weight: .medium))
+            .font(resolvedTextFont)
             .foregroundStyle(foregroundColor)
             .lineLimit(1)
         }
@@ -832,10 +848,10 @@ struct AuraMediaMetadataLineView: View {
     private func ratingCluster(_ score: String) -> some View {
         HStack(spacing: 4) {
             Image(systemName: AuraSymbols.rating)
-                .font(.system(size: resolvedStarSize, weight: .semibold))
+                .font(resolvedStarFont)
                 .foregroundStyle(starColor)
             Text(score)
-                .font(.system(size: effectiveFontSize, weight: .semibold).monospacedDigit())
+                .font(resolvedRatingFont)
                 .foregroundStyle(ratingColor ?? foregroundColor)
         }
     }
@@ -1080,7 +1096,9 @@ enum AuraMetadataAttributedStringBuilder {
         fontSize: CGFloat = 18,
         textColor: UIColor = UIColor(white: 0.64, alpha: 1.0)
     ) -> NSAttributedString {
-        let font = UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .medium)
+        let font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
+            for: UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .medium)
+        )
         let baseAttributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: textColor
@@ -1251,7 +1269,10 @@ final class AuraParallaxCardControl: UIButton {
         spoilerIconView.image = UIImage(systemName: "eye.slash.fill", withConfiguration: eyeConfig)?
             .withTintColor(UIColor.white.withAlphaComponent(0.92), renderingMode: .alwaysOriginal)
         spoilerLabel.text = "Spoiler Shield"
-        spoilerLabel.font = UIFont.systemFont(ofSize: 18, weight: .semibold)
+        spoilerLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
+            for: UIFont.systemFont(ofSize: 18, weight: .semibold)
+        )
+        spoilerLabel.adjustsFontForContentSizeCategory = true
         spoilerLabel.textColor = UIColor.white.withAlphaComponent(0.92)
         spoilerStack.addArrangedSubview(spoilerIconView)
         spoilerStack.addArrangedSubview(spoilerLabel)
@@ -1274,7 +1295,10 @@ final class AuraParallaxCardControl: UIButton {
         insetStackView.isHidden = true
         overlayClipContainer.addSubview(insetStackView)
 
-        insetTitleLabel.font = UIFont.systemFont(ofSize: 18, weight: .semibold)
+        insetTitleLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
+            for: UIFont.systemFont(ofSize: 18, weight: .semibold)
+        )
+        insetTitleLabel.adjustsFontForContentSizeCategory = true
         insetTitleLabel.textColor = .white
         insetTitleLabel.numberOfLines = 1
         insetTitleLabel.lineBreakMode = .byTruncatingTail
@@ -1321,7 +1345,10 @@ final class AuraParallaxCardControl: UIButton {
         overlayClipContainer.addSubview(topLeadingBadgeContainer)
 
         topLeadingBadgeLabel.translatesAutoresizingMaskIntoConstraints = false
-        topLeadingBadgeLabel.font = UIFont.systemFont(ofSize: 18, weight: .bold)
+        topLeadingBadgeLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
+            for: UIFont.systemFont(ofSize: 18, weight: .bold)
+        )
+        topLeadingBadgeLabel.adjustsFontForContentSizeCategory = true
         topLeadingBadgeLabel.textColor = .black
         topLeadingBadgeContainer.addSubview(topLeadingBadgeLabel)
 
@@ -1650,7 +1677,17 @@ final class AuraParallaxCardControl: UIButton {
                 }.value
             }
             guard !Task.isCancelled, self.currentRequestKey == expectedKey else { return }
-            self.posterImageView.image = rounded
+            if UIAccessibility.isReduceMotionEnabled {
+                self.posterImageView.image = rounded
+            } else {
+                UIView.transition(
+                    with: self.posterImageView,
+                    duration: 0.22,
+                    options: [.transitionCrossDissolve, .allowUserInteraction, .beginFromCurrentState]
+                ) {
+                    self.posterImageView.image = rounded
+                }
+            }
         }
     }
 
@@ -1703,12 +1740,18 @@ final class AuraParallaxCaptionHostView: UIView {
         captionStackView.isUserInteractionEnabled = false
         addSubview(captionStackView)
 
-        titleLabel.font = UIFont.systemFont(ofSize: 19, weight: .semibold)
+        titleLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
+            for: UIFont.systemFont(ofSize: 19, weight: .semibold)
+        )
+        titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.textColor = UIColor.white.withAlphaComponent(0.92)
         titleLabel.numberOfLines = 1
         titleLabel.lineBreakMode = .byTruncatingTail
 
-        subtitleLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 18, weight: .medium)
+        subtitleLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
+            for: UIFont.monospacedDigitSystemFont(ofSize: 18, weight: .medium)
+        )
+        subtitleLabel.adjustsFontForContentSizeCategory = true
         subtitleLabel.textColor = UIColor(white: 0.64, alpha: 1.0)
         subtitleLabel.numberOfLines = 1
         subtitleLabel.lineBreakMode = .byTruncatingTail
@@ -1814,7 +1857,7 @@ struct AuraFocusableParallaxCardView: UIViewRepresentable {
     @Environment(\.displayScale) private var displayScale
 
     static func totalHeight(for cardSize: CGSize, hasCaption: Bool) -> CGFloat {
-        hasCaption ? (cardSize.height + 64) : cardSize.height
+        hasCaption ? (cardSize.height + 68) : cardSize.height
     }
 
     final class Coordinator {

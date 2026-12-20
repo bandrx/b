@@ -28,7 +28,7 @@ struct LoadingOverlayView: View {
                 .padding(.horizontal, 80)
             } else {
                 Text(title.uppercased())
-                    .font(.system(size: 48, weight: .bold))
+                    .font(.title3.weight(.bold))
                     .tracking(8)
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)

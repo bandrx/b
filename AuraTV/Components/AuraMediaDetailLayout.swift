@@ -134,10 +134,6 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
         return artworkHarmony.ambientWash
     }
 
-    private var breadcrumbTitle: String {
-        mediaType.lowercased() == "series" ? "TV Shows" : "Movies"
-    }
-
     var body: some View {
         GeometryReader { geometry in
             let isPeekingSeriesHero = heroLayoutStyle == .lowerThirdWithPeekingShelf
@@ -179,12 +175,6 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
                 } action: { _, progress in
                     scrollBackdropProgress = progress
                 }
-
-                // Subtle top-left breadcrumb/back indicator matching Movie.webp & Seires.webp;
-                // fades cleanly as the user scrolls into lower shelves (zero duplicate sticky title logo).
-                breadcrumbHeader
-                    .opacity(max(0.0, 1.0 - (scrollBackdropProgress * 1.4)))
-                    .allowsHitTesting(false)
             }
         }
         .ignoresSafeArea()
@@ -334,22 +324,6 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
         )
         .ignoresSafeArea()
     }
-
-    private var breadcrumbHeader: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "chevron.left")
-                .font(.system(size: 18, weight: .semibold))
-            Text(breadcrumbTitle)
-                .font(.system(size: 22, weight: .medium))
-        }
-        .foregroundStyle(Color.white.opacity(0.76))
-        .shadow(color: .black.opacity(0.48), radius: 3, y: 1)
-        .padding(.leading, AuraDesignMetrics.screenHorizontalInset)
-        .padding(.top, 46)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("detail-breadcrumb-label")
-        .accessibilityLabel(breadcrumbTitle)
-    }
 }
 
 // MARK: - Unified Hero Identity Column (ClearLogo & Single-Line Metadata Only — Zero Synopsis in Hero)
@@ -410,7 +384,7 @@ struct AuraDetailHeroIdentityBlock: View {
                     ratingScale: preferredRatingScale,
                     genre: nil,
                     placement: .trailing,
-                    fontSize: 23,
+                    font: .caption2,
                     starSize: 18,
                     foregroundColor: Color.white.opacity(0.88),
                     starColor: AuraColorSystem.metadataGray,
@@ -447,11 +421,11 @@ struct AuraDetailSynopsisSection: View {
         if let overview, !overview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text("About")
-                    .font(.system(size: headerFontSize, weight: .bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
 
                 Text(overview)
-                    .font(.system(size: overviewFontSize, weight: .regular))
+                    .font(.caption2)
                     .foregroundStyle(Color.white.opacity(0.80))
                     .lineSpacing(5)
                     .frame(maxWidth: 960, alignment: .leading)
@@ -717,7 +691,7 @@ private struct AuraSeasonTabButton: View {
 
     private var tabLabel: some View {
         Text(title)
-            .font(.system(size: labelFontSize, weight: isSelected ? .semibold : .medium))
+            .font(.caption.weight(isSelected ? .semibold : .medium))
             .lineLimit(1)
             .padding(.horizontal, 10)
             .frame(minHeight: 32)

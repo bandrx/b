@@ -483,8 +483,8 @@ struct ChangeArtworkView: View {
         return min(intrinsic, maxDockWidth)
     }
 
-    private var logoLeadingInset: CGFloat {
-        max(AuraDesignMetrics.screenHorizontalInset, (1920 - resolvedDockWidthForCurrentTab) / 2.0 + 16)
+    private func logoLeadingInset(for containerWidth: CGFloat) -> CGFloat {
+        max(AuraDesignMetrics.screenHorizontalInset, (containerWidth - resolvedDockWidthForCurrentTab) / 2.0 + 16)
     }
 
     private var focusedAssetPath: String? {
@@ -555,38 +555,41 @@ struct ChangeArtworkView: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
+        GeometryReader { proxy in
+            ZStack {
+                Color.black.ignoresSafeArea()
 
-            fullscreenHeroPreviewLayer
+                fullscreenHeroPreviewLayer
 
-            VStack(spacing: 0) {
-                topBarHeader
-                    .padding(.top, 48)
-                    .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
+                VStack(spacing: 0) {
+                    topBarHeader
+                        .padding(.top, 48)
+                        .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
-                Spacer()
+                    Spacer()
 
-                lowerLeftLogoAndStatus
-                    .padding(.leading, logoLeadingInset)
-                    .padding(.trailing, AuraDesignMetrics.screenHorizontalInset)
-                    .padding(.bottom, 26)
+                    lowerLeftLogoAndStatus
+                        .padding(.leading, logoLeadingInset(for: proxy.size.width))
+                        .padding(.trailing, AuraDesignMetrics.screenHorizontalInset)
+                        .padding(.bottom, 26)
 
-                bottomFloatingDock
-                    .padding(.horizontal, 52)
-                    .padding(.bottom, 44)
-            }
+                    bottomFloatingDock
+                        .padding(.horizontal, 52)
+                        .padding(.bottom, 44)
+                }
 
-            VStack {
-                HStack {
-                    AuraUITestArtworkProbeView(
-                        identifier: "hero-artwork-probe-changeartwork",
-                        state: resolvedPreviewState
-                    )
+                VStack {
+                    HStack {
+                        AuraUITestArtworkProbeView(
+                            identifier: "hero-artwork-probe-changeartwork",
+                            state: resolvedPreviewState
+                        )
+                        Spacer()
+                    }
                     Spacer()
                 }
-                Spacer()
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
@@ -758,9 +761,9 @@ struct ChangeArtworkView: View {
             Button(action: dismissWithoutCommitting) {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                     Text("Change Artwork")
-                        .font(.system(size: 22, weight: .medium))
+                        .font(.caption2.weight(.medium))
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
@@ -778,7 +781,7 @@ struct ChangeArtworkView: View {
             GlassEffectContainer(spacing: 12) {
                 Button(action: commitPendingAndDismiss) {
                     Text("Apply")
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 26)
                         .frame(minHeight: 36)
                 }
@@ -837,27 +840,27 @@ struct ChangeArtworkView: View {
                     HStack(spacing: 16) {
                         ProgressView().tint(.white)
                         Text("Loading \(selectedTab.rawValue)...")
-                            .font(.system(size: 19, weight: .medium))
+                            .font(.caption2.weight(.medium))
                             .foregroundStyle(.white.opacity(0.84))
                     }
                     .frame(width: 560, height: 236)
                 } else if let errorMessage, currentAssets.isEmpty {
                     VStack(spacing: 8) {
                         Text("Unable to Load Artwork")
-                            .font(.system(size: 20, weight: .bold))
+                            .font(.caption2.weight(.bold))
                             .foregroundStyle(.white)
                         Text(errorMessage)
-                            .font(.system(size: 18, weight: .regular))
+                            .font(.caption2)
                             .foregroundStyle(AuraColorSystem.metadataGray)
                     }
                     .frame(width: 640, height: 236)
                 } else if currentAssets.isEmpty {
                     HStack(spacing: 12) {
                         Image(systemName: "photo.on.rectangle.angled")
-                            .font(.system(size: 24, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.45))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.white.opacity(0.68))
                         Text("No \(selectedTab.rawValue) Available")
-                            .font(.system(size: 19, weight: .semibold))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.75))
                     }
                     .frame(width: 560, height: 236)
@@ -1203,7 +1206,7 @@ private struct ArtworkThumbnailCardView: View, Equatable {
                         HStack {
                             Spacer()
                             Image(systemName: isMultiSelected ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 20, weight: .medium))
+                                .font(.caption2.weight(.medium))
                                 .foregroundStyle(.white)
                                 .padding(10)
                         }

@@ -1192,7 +1192,7 @@ private struct InfoPanelPopover: View {
                                     Text("RUNTIME MEDIA")
                                         .font(.system(size: 18, weight: .semibold))
                                         .tracking(1.0)
-                                        .foregroundStyle(.white.opacity(0.58))
+                                        .foregroundStyle(.white.opacity(0.72))
                                         .padding(.horizontal, 12)
                                         .accessibilityIdentifier("source-info-section-runtime")
 
@@ -1213,7 +1213,7 @@ private struct InfoPanelPopover: View {
                                     Text("SOURCE METADATA")
                                         .font(.system(size: 18, weight: .semibold))
                                         .tracking(1.0)
-                                        .foregroundStyle(.white.opacity(0.58))
+                                        .foregroundStyle(.white.opacity(0.72))
                                         .padding(.horizontal, 12)
                                         .accessibilityIdentifier("source-info-section-source")
 

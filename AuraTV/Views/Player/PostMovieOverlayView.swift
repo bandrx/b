@@ -16,23 +16,31 @@ struct PostMovieRecommendationsOverlay: View {
         case close
     }
 
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @FocusState private var focusedTarget: PostMovieFocus?
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.86)
-                .ignoresSafeArea()
+            Group {
+                if reduceTransparency {
+                    AuraColorSystem.canvas
+                } else {
+                    Color.black.opacity(0.45)
+                        .background(.regularMaterial)
+                }
+            }
+            .ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 34) {
                 HStack(alignment: .center, spacing: 24) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("UP NEXT")
-                            .font(.system(size: 16, weight: .bold))
+                            .font(.caption2.weight(.bold))
                             .tracking(2.4)
                             .foregroundStyle(AppPalette.textSecondary)
 
                         Text("More Like \(finishedTitle)")
-                            .font(.system(size: 42, weight: .bold))
+                            .font(.title3.weight(.bold))
                             .foregroundStyle(AppPalette.textPrimary)
                             .lineLimit(1)
                     }
@@ -68,14 +76,14 @@ struct PostMovieRecommendationsOverlay: View {
                         ProgressView()
                             .tint(.white)
                         Text("Finding recommendations...")
-                            .font(.system(size: 22, weight: .medium))
+                            .font(.caption2.weight(.medium))
                             .foregroundStyle(AppPalette.textSecondary)
                     }
                     .padding(.horizontal, 80)
                     .frame(height: 280, alignment: .center)
                 } else {
                     Text("Playback finished. Select Replay to watch again or Close to return.")
-                        .font(.system(size: 24, weight: .medium))
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(AppPalette.textSecondary)
                         .padding(.horizontal, 80)
                         .frame(height: 160, alignment: .leading)
@@ -143,12 +151,12 @@ private struct PostMovieRecommendationCard: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(movie.title)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(AppPalette.textPrimary)
                         .lineLimit(1)
 
                     Text(subtitleLine)
-                        .font(.system(size: 16, weight: .regular))
+                        .font(.caption2)
                         .foregroundStyle(AppPalette.textSecondary)
                         .lineLimit(1)
                 }
@@ -165,7 +173,7 @@ private struct PostMovieRecommendationCard: View {
             .frame(width: 360, height: 202)
             .overlay {
                 Image(systemName: "film")
-                    .font(.system(size: 36))
+                    .font(.headline)
                     .foregroundStyle(.white.opacity(0.25))
             }
     }

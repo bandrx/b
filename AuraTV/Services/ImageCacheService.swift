@@ -4097,7 +4097,7 @@ struct AuraShimmerPlaceholderView: View {
             .overlay {
                 if let iconName {
                     Image(systemName: iconName)
-                        .font(.system(size: 36))
+                        .font(.headline)
                         .foregroundStyle(.white.opacity(0.20))
                 }
             }
