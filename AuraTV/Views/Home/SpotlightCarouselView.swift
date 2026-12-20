@@ -761,11 +761,15 @@ private struct AuraHeroBannerControlView: UIViewRepresentable {
         var onContextMenuActions: (() -> [AuraCardMenuAction])?
         private var consumedPressTypes: Set<UIPress.PressType> = []
         private var lastStepTimestamp: CFAbsoluteTime = 0
+        private var lastLeftStepTimestamp: CFAbsoluteTime = 0
 
         private func triggerStepIfNotDebounced(_ delta: Int) {
             let now = CFAbsoluteTimeGetCurrent()
             guard (now - lastStepTimestamp) >= 0.08 else { return }
             lastStepTimestamp = now
+            if delta < 0 {
+                lastLeftStepTimestamp = now
+            }
             onStepSlide?(delta)
         }
 
@@ -799,9 +803,12 @@ private struct AuraHeroBannerControlView: UIViewRepresentable {
 
         override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
             if context.previouslyFocusedView === self {
+                let now = CFAbsoluteTimeGetCurrent()
                 switch context.focusHeading {
-                case .left where canStepLeft:
-                    triggerStepIfNotDebounced(-1)
+                case .left where canStepLeft || (now - lastLeftStepTimestamp) < 0.35:
+                    if canStepLeft {
+                        triggerStepIfNotDebounced(-1)
+                    }
                     return false
                 case .right where canStepRight:
                     triggerStepIfNotDebounced(1)
@@ -821,10 +828,6 @@ private struct AuraHeroBannerControlView: UIViewRepresentable {
                     consumedPressTypes.insert(.rightArrow)
                     remaining.remove(press)
                     triggerStepIfNotDebounced(1)
-                case .leftArrow where canStepLeft:
-                    consumedPressTypes.insert(.leftArrow)
-                    remaining.remove(press)
-                    triggerStepIfNotDebounced(-1)
                 case .playPause:
                     consumedPressTypes.insert(.playPause)
                     remaining.remove(press)

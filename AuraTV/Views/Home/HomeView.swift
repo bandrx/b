@@ -52,19 +52,11 @@ struct HomeView: View {
     @Namespace private var homeFocusNamespace
     @State private var didApplyInitialDebugFocus = false
     @State private var heroScrollProgress: CGFloat = 0
-    @State private var suppressHeroFocus: Bool = HomeView.shouldSuppressInitialHeroFocus
+    @State private var suppressHeroFocus: Bool = false
     @State private var requestedHomeCardId: String? = HomeView.initialRequestedCardIdFromArguments
     @State private var homeFocusRequestTick: Int = 0
     @State private var activeHomeCardId: String? = nil
-
-    private static var shouldSuppressInitialHeroFocus: Bool {
-        #if DEBUG
-        if let arg = debugHomeFocusArgument, (arg == "cw" || arg == "landscape") {
-            return true
-        }
-        #endif
-        return false
-    }
+    @State private var pendingShelfRestoreTask: Task<Void, Never>? = nil
 
     private static var initialRequestedCardIdFromArguments: String? {
         #if DEBUG
@@ -751,11 +743,19 @@ struct HomeView: View {
     }
 
     private func restoreFocusToShelfCard(targetId: String, scrollId: String, scrollProxy: ScrollViewProxy) {
+        pendingShelfRestoreTask?.cancel()
         requestedHomeCardId = targetId
-        suppressHeroFocus = true
-        homeFocusRequestTick &+= 1
-        scrollProxy.scrollTo(scrollId, anchor: .center)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+        pendingShelfRestoreTask = Task { @MainActor in
+            // 1. Scroll the target shelf cleanly into the 1920x1080 viewport BEFORE yielding Hero focus
+            //    so UIFocusSystem finds the on-screen UICollectionView card rather than falling back to the Sidebar.
+            scrollProxy.scrollTo(scrollId, anchor: .bottom)
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled else { return }
+            scrollProxy.scrollTo(scrollId, anchor: .center)
+            suppressHeroFocus = true
+            homeFocusRequestTick &+= 1
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
             if suppressHeroFocus {
                 suppressHeroFocus = false
             }

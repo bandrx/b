@@ -1932,6 +1932,30 @@ private enum AuraUIKitFocusScrollHelper {
     }
 }
 
+@MainActor
+final class AuraFocusCollectionView: UICollectionView {
+    weak var explicitPreferredFocusView: UIView?
+
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        if let explicit = explicitPreferredFocusView,
+           explicit.isDescendant(of: self),
+           explicit.canBecomeFocused {
+            return [explicit]
+        }
+        return super.preferredFocusEnvironments
+    }
+
+    override func didUpdateFocus(
+        in context: UIFocusUpdateContext,
+        with coordinator: UIFocusAnimationCoordinator
+    ) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        if let next = context.nextFocusedView, next.isDescendant(of: self) {
+            explicitPreferredFocusView = nil
+        }
+    }
+}
+
 /// Genuine UIKit `UICollectionView` horizontal shelf with `UICollectionViewCompositionalLayout`,
 /// `remembersLastFocusedIndexPath = true`, `UICollectionViewDataSourcePrefetching`, real cell recycling,
 /// and hardware 3D parallax cells (`UIButton` + `UIImageView.adjustsImageWhenAncestorFocused` + `focusedFrameGuide`).
@@ -2070,8 +2094,8 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
         return UICollectionViewCompositionalLayout(section: section, configuration: config)
     }
 
-    func makeUIView(context: Context) -> UICollectionView {
-        let collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
+    func makeUIView(context: Context) -> AuraFocusCollectionView {
+        let collectionView = AuraFocusCollectionView(frame: .zero, collectionViewLayout: makeLayout())
         collectionView.backgroundColor = .clear
         collectionView.clipsToBounds = false
         collectionView.showsHorizontalScrollIndicator = false
@@ -2088,7 +2112,7 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
         return collectionView
     }
 
-    func updateUIView(_ collectionView: UICollectionView, context: Context) {
+    func updateUIView(_ collectionView: AuraFocusCollectionView, context: Context) {
         let coord = context.coordinator
         let previousById = coord.itemsById
         var seenIds = Set<String>()
@@ -2133,13 +2157,20 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
             coord.requestedFocusIndexPath = ip
             collectionView.layoutIfNeeded()
             collectionView.scrollToItem(at: ip, at: .centeredHorizontally, animated: false)
+            collectionView.layoutIfNeeded()
+            if let cell = collectionView.cellForItem(at: ip) as? AuraCompositionalCardCell {
+                collectionView.explicitPreferredFocusView = cell.hostView.cardControl
+            }
             DispatchQueue.main.async {
+                if let cell = collectionView.cellForItem(at: ip) as? AuraCompositionalCardCell {
+                    collectionView.explicitPreferredFocusView = cell.hostView.cardControl
+                }
                 AuraUIKitFocusScrollHelper.scrollAndFocus(collectionView)
             }
         }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UICollectionView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: AuraFocusCollectionView, context: Context) -> CGSize? {
         let w = proposal.width ?? 1920
         return CGSize(width: w, height: totalHeight)
     }
