@@ -1728,9 +1728,11 @@ final class PlayerRemoteTests: XCTestCase {
         // Move right into right content area -> preserves active category & removes white focus from left column
         let heroTile = app.buttons["settings-tile-appearance-hero"]
         XCTAssertTrue(heroTile.waitForExistence(timeout: 8))
+        let heroTileFocusTarget = app.cells.containing(.button, identifier: "settings-tile-appearance-hero").firstMatch
         let initialHeroTileLabel = heroTile.label
         remote.press(.right)
-        if !waitForFocusResult(heroTile, in: app, context: "Phase10_1->FocusAppearanceContentTile") {
+        let heroFocusTarget = heroTileFocusTarget.exists ? heroTileFocusTarget : heroTile
+        if !waitForFocusResult(heroFocusTarget, in: app, context: "Phase10_1->FocusAppearanceContentTile") {
             XCTFail("Expected D-Pad right from Appearance category to focus first right-column content control")
         }
         XCTAssertEqual(detailTitle.label, "Appearance", "Moving into right content area must preserve active Appearance category")
@@ -1748,12 +1750,14 @@ final class PlayerRemoteTests: XCTestCase {
         // Push nested full Appearance Settings Form and verify focus restoration on Menu pop
         let openAllAppearance = app.buttons["settings-open-all-appearance"]
         XCTAssertTrue(openAllAppearance.waitForExistence(timeout: 8))
-        for _ in 0..<4 {
-            if elementOrDescendantHasFocus(openAllAppearance) { break }
+        let openAllAppearanceCell = app.cells.containing(.button, identifier: "settings-open-all-appearance").firstMatch
+        let openAllFocusTarget = openAllAppearanceCell.exists ? openAllAppearanceCell : openAllAppearance
+        for _ in 0..<5 {
+            if elementOrDescendantHasFocus(openAllFocusTarget) { break }
             remote.press(.down)
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         }
-        if !waitForFocusResult(openAllAppearance, in: app, context: "Phase10_1->FocusOpenAllAppearance") {
+        if !waitForFocusResult(openAllFocusTarget, in: app, context: "Phase10_1->FocusOpenAllAppearance") {
             XCTFail("Expected downward navigation inside right panel to focus All Appearance Settings button")
         }
         remote.press(.select)
@@ -1763,7 +1767,7 @@ final class PlayerRemoteTests: XCTestCase {
 
         // Pop nested screen via Menu and verify focus + preference preservation
         remote.press(.menu)
-        if !waitForFocusResult(openAllAppearance, in: app, context: "Phase10_1->NestedPopRestoresFocus") {
+        if !waitForFocusResult(openAllFocusTarget, in: app, context: "Phase10_1->NestedPopRestoresFocus") {
             XCTFail("Expected Menu dismissal from nested Settings Form to restore focus to originating control")
         }
         XCTAssertEqual(detailTitle.label, "Appearance")

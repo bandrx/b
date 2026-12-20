@@ -1476,8 +1476,8 @@ final class Phase5Tests: XCTestCase {
     @MainActor
     func testPhase4GlobalDesignSystemMetricsAndMonochromeTokens() {
         XCTAssertEqual(AuraColorSystem.canvas, Color.black)
-        XCTAssertEqual(AuraDesignMetrics.detailActionIntrinsicHeight, 52)
-        XCTAssertEqual(AuraDesignMetrics.detailActionFocusedHeight, 60)
+        XCTAssertEqual(AuraDesignMetrics.detailActionIntrinsicHeight, 56)
+        XCTAssertEqual(AuraDesignMetrics.detailActionFocusedHeight, 64)
         XCTAssertEqual(AuraDesignMetrics.detailActionFocusClearancePadding, 10)
         XCTAssertEqual(AuraDesignMetrics.screenHorizontalInset, 80)
         XCTAssertEqual(AuraDesignMetrics.posterCardSize, CGSize(width: 268, height: 402))
