@@ -485,7 +485,6 @@ struct SettingsView: View {
                     }
                 }
                 .listStyle(.grouped)
-                .scrollContentBackground(.hidden)
                 .id("list-\(selectedCategory.rawValue)")
                 .padding(.horizontal, 20)
             }
