@@ -1709,9 +1709,9 @@ private struct SettingsCategoryRowButton: View, Equatable {
                     .frame(width: 8, height: 8)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
 
         Group {
             if isSelected {
@@ -1727,6 +1727,7 @@ private struct SettingsCategoryRowButton: View, Equatable {
             }
         }
         .buttonBorderShape(.capsule)
+        .controlSize(.small)
         .accessibilityIdentifier("settings-cat-\(category.accessibilitySlug)")
         .accessibilityLabel(category.rawValue)
         .accessibilityValue(accessibilityStateValue)

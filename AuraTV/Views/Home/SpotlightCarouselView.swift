@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import UIKit
 
 // MARK: - Home Hero Mode
 
@@ -29,12 +30,15 @@ struct SpotlightCarouselView: View {
     var autoPlayTrailersOnFocus: Bool = false
     var scrollProgress: CGFloat = 0
     var zoomNamespace: Namespace.ID? = nil
+    var allowsFocus: Bool = true
     var focusedItem: FocusState<String?>.Binding
+    var onHeroFocusChanged: ((Bool) -> Void)? = nil
     var onMoveDownFromHero: (() -> Void)? = nil
     var onPlayItem: ((TMDBMovie, Bool) -> Void)? = nil
     var onPlayPreview: ((HomeFocusedTrailerPreview, Bool) -> Void)? = nil
 
     @State private var currentIndex: Int = 0
+    @State private var heroControlFocused: Bool = false
     @State private var kenBurnsExpanded: Bool = false
     @State private var metadataVisible: Bool = true
     @State private var metadataRevealTask: Task<Void, Never>? = nil
@@ -99,7 +103,7 @@ struct SpotlightCarouselView: View {
     }
 
     private var isHeroFocused: Bool {
-        focusedItem.wrappedValue == "home_hero"
+        heroControlFocused || focusedItem.wrappedValue == "home_hero"
     }
 
     private var trailerPreview: HomeFocusedTrailerPreview? {
@@ -298,71 +302,90 @@ struct SpotlightCarouselView: View {
         let scroll = clampedScrollProgress
         let backdropBlur: CGFloat = reduceMotion ? 0 : scroll * 22
         let titleScrollOpacity = max(0.0, 1.0 - (scroll * 1.35))
+        let normalizedCurrent = items.isEmpty ? 0 : (currentIndex % items.count)
+        let canStepLeft = trailerPreview == nil && items.count > 1 && normalizedCurrent > 0
+        let canStepRight = trailerPreview == nil && items.count > 1
 
-        return Button {
-            heroNavigationTarget = makeHeroNavDestination()
-        } label: {
-            GeometryReader { geometry in
-                let resolvedWidth = geometry.size.width > 1 ? geometry.size.width : 1920
-                let resolvedHeight = geometry.size.height > 1 ? geometry.size.height : 1080
+        return GeometryReader { geometry in
+            let resolvedWidth = geometry.size.width > 1 ? geometry.size.width : 1920
+            let resolvedHeight = geometry.size.height > 1 ? geometry.size.height : 1080
 
-                ZStack(alignment: .bottomLeading) {
-                    Color.black
+            ZStack(alignment: .bottomLeading) {
+                Color.black
 
-                    // Full-bleed 100% edge-to-edge 1080pt Apple TV style hero artwork with explicit pixel-locked frame
-                    heroBackdropLayer(width: resolvedWidth, height: resolvedHeight)
-                        .frame(width: resolvedWidth, height: resolvedHeight, alignment: .top)
-                        .blur(radius: backdropBlur)
-                        .clipped()
-                        .overlay(Color.black.opacity(scroll * 0.56))
-                        .overlay(localizedColorMatchedHeroScrim)
+                // Full-bleed 100% edge-to-edge 1080pt Apple TV style hero artwork with explicit pixel-locked frame
+                heroBackdropLayer(width: resolvedWidth, height: resolvedHeight)
+                    .frame(width: resolvedWidth, height: resolvedHeight, alignment: .top)
+                    .blur(radius: backdropBlur)
+                    .clipped()
+                    .overlay(Color.black.opacity(scroll * 0.56))
+                    .overlay(localizedColorMatchedHeroScrim)
+                    .allowsHitTesting(false)
 
-                    // Lower-Left Hero Identity: Title Logo ONLY (zero pagination dots, buttons, badges, or metadata)
-                    activeTitleView(maxWidth: 560, maxHeight: 132, fallbackSize: 54)
-                        .opacity(metadataVisible ? titleScrollOpacity : 0.0)
-                        .scaleEffect(isHeroFocused && !reduceMotion ? 1.03 : 1.0, anchor: .bottomLeading)
-                        .shadow(
-                            color: isHeroFocused ? Color.white.opacity(0.18) : Color.black.opacity(0.45),
-                            radius: isHeroFocused ? 16 : 6,
-                            y: 2
-                        )
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: isHeroFocused)
-                        .offset(y: metadataVisible ? 0 : 8)
-                        .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-                        .padding(.bottom, 88)
-                }
+                // Lower-Left Hero Identity: Title Logo ONLY (zero pagination dots, buttons, badges, or metadata)
+                activeTitleView(maxWidth: 560, maxHeight: 132, fallbackSize: 54)
+                    .opacity(metadataVisible ? titleScrollOpacity : 0.0)
+                    .scaleEffect(isHeroFocused && !reduceMotion ? 1.03 : 1.0, anchor: .bottomLeading)
+                    .shadow(
+                        color: isHeroFocused ? Color.white.opacity(0.18) : Color.black.opacity(0.45),
+                        radius: isHeroFocused ? 16 : 6,
+                        y: 2
+                    )
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: isHeroFocused)
+                    .offset(y: metadataVisible ? 0 : 8)
+                    .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
+                    .padding(.bottom, 88)
+                    .allowsHitTesting(false)
+
+                AuraHeroBannerControlView(
+                    accessibilityId: "home-ambient-hero",
+                    accessibilityLabel: activeHeroAccessibilityTitle,
+                    accessibilityHint: "Opens featured title details",
+                    allowsFocus: allowsFocus,
+                    canStepLeft: canStepLeft,
+                    canStepRight: canStepRight,
+                    onSelect: {
+                        heroNavigationTarget = makeHeroNavDestination()
+                    },
+                    onStepSlide: { delta in
+                        AuraNavigationMemory.shared.noteRealFocusMovement()
+                        advanceHeroSlide(by: delta, userInitiated: true)
+                    },
+                    onPlayPause: {
+                        handlePlayAction(forcePicker: false)
+                    },
+                    onFocusChanged: { focused in
+                        heroControlFocused = focused
+                        onHeroFocusChanged?(focused)
+                        if focused {
+                            AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: "home_hero", scrollId: "home_top_anchor")
+                            if !items.isEmpty {
+                                updateHeroAmbientTheme(for: currentItem)
+                            }
+                        }
+                    },
+                    onContextMenuActions: {
+                        [
+                            AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                                handlePlayAction(forcePicker: false)
+                            },
+                            AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                                handlePlayAction(forcePicker: true)
+                            },
+                            AuraCardMenuAction(title: "Refresh Library", systemImage: "arrow.clockwise") {
+                                AuraLibraryRefreshCoordinator.shared.requestRefresh()
+                            }
+                        ]
+                    }
+                )
                 .frame(width: resolvedWidth, height: resolvedHeight)
-                .contentShape(Rectangle())
-                .clipped()
             }
-            .frame(maxWidth: .infinity, minHeight: 1080, maxHeight: 1080)
+            .frame(width: resolvedWidth, height: resolvedHeight)
+            .contentShape(Rectangle())
+            .clipped()
         }
-        // Native .borderless avoids tvOS .plain full-screen white haze without disabling focus effects.
-        .buttonStyle(.borderless)
-        .focused(focusedItem, equals: "home_hero")
+        .frame(maxWidth: .infinity, minHeight: 1080, maxHeight: 1080)
         .auraMatchedZoomSource(id: activeHeroZoomID, in: resolvedZoomNamespace)
-        .accessibilityIdentifier("home-ambient-hero")
-        .accessibilityLabel(activeHeroAccessibilityTitle)
-        .accessibilityHint("Opens featured title details")
-        .onMoveCommand { direction in
-            handleHeroMoveCommand(direction)
-        }
-        .onPlayPauseCommand {
-            handlePlayAction(forcePicker: false)
-        }
-        .modifier(MediaPosterContextMenuModifier(
-            tmdbId: trailerPreview?.tmdbId ?? currentItem.id,
-            mediaType: trailerPreview?.mediaType ?? "movie",
-            title: trailerPreview?.title ?? currentItem.title,
-            posterPath: trailerPreview?.posterPath ?? currentItem.posterPath,
-            backdropPath: trailerPreview?.backdropPath ?? currentItem.backdropPath
-        ) {
-            Button {
-                AuraLibraryRefreshCoordinator.shared.requestRefresh()
-            } label: {
-                Label("Refresh Library", systemImage: "arrow.clockwise")
-            }
-        })
     }
 
     private var localizedColorMatchedHeroScrim: some View {
@@ -708,5 +731,151 @@ struct SpotlightCarouselView: View {
                 ProgressView()
                     .tint(.white.opacity(0.5))
             }
+    }
+}
+
+// MARK: - Native UIKit Full-Bleed Hero Focus & Press Control
+
+private struct AuraHeroBannerControlView: UIViewRepresentable {
+    let accessibilityId: String
+    let accessibilityLabel: String
+    let accessibilityHint: String
+    let allowsFocus: Bool
+    let canStepLeft: Bool
+    let canStepRight: Bool
+    let onSelect: () -> Void
+    let onStepSlide: (Int) -> Void
+    let onPlayPause: () -> Void
+    let onFocusChanged: (Bool) -> Void
+    let onContextMenuActions: () -> [AuraCardMenuAction]
+
+    @MainActor
+    final class HeroButtonControl: UIButton {
+        var allowsFocus: Bool = true
+        var canStepLeft: Bool = false
+        var canStepRight: Bool = false
+        var onSelect: (() -> Void)?
+        var onStepSlide: ((Int) -> Void)?
+        var onPlayPause: (() -> Void)?
+        var onFocusChanged: ((Bool) -> Void)?
+        var onContextMenuActions: (() -> [AuraCardMenuAction])?
+        private var consumedPressTypes: Set<UIPress.PressType> = []
+
+        override var canBecomeFocused: Bool { allowsFocus }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            isAccessibilityElement = true
+            accessibilityTraits = .button
+            addTarget(self, action: #selector(handlePrimaryAction), for: .primaryActionTriggered)
+            addInteraction(UIContextMenuInteraction(delegate: self))
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        @objc private func handlePrimaryAction() {
+            onSelect?()
+        }
+
+        override func didUpdateFocus(
+            in context: UIFocusUpdateContext,
+            with coordinator: UIFocusAnimationCoordinator
+        ) {
+            super.didUpdateFocus(in: context, with: coordinator)
+            onFocusChanged?(isFocused)
+        }
+
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            var remaining = presses
+            for press in presses {
+                switch press.type {
+                case .rightArrow where canStepRight:
+                    consumedPressTypes.insert(.rightArrow)
+                    remaining.remove(press)
+                    onStepSlide?(1)
+                case .leftArrow where canStepLeft:
+                    consumedPressTypes.insert(.leftArrow)
+                    remaining.remove(press)
+                    onStepSlide?(-1)
+                case .playPause:
+                    consumedPressTypes.insert(.playPause)
+                    remaining.remove(press)
+                    onPlayPause?()
+                default:
+                    break
+                }
+            }
+            if !remaining.isEmpty {
+                super.pressesBegan(remaining, with: event)
+            }
+        }
+
+        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            var remaining = presses
+            for press in presses where consumedPressTypes.contains(press.type) {
+                consumedPressTypes.remove(press.type)
+                remaining.remove(press)
+            }
+            if !remaining.isEmpty {
+                super.pressesEnded(remaining, with: event)
+            }
+        }
+
+        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            var remaining = presses
+            for press in presses where consumedPressTypes.contains(press.type) {
+                consumedPressTypes.remove(press.type)
+                remaining.remove(press)
+            }
+            if !remaining.isEmpty {
+                super.pressesCancelled(remaining, with: event)
+            }
+        }
+
+        override func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            configurationForMenuAtLocation location: CGPoint
+        ) -> UIContextMenuConfiguration? {
+            guard let actions = onContextMenuActions?(), !actions.isEmpty else { return nil }
+            return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+                let uiActions = actions.map { action in
+                    UIAction(
+                        title: action.title,
+                        image: UIImage(systemName: action.systemImage),
+                        attributes: action.isDestructive ? .destructive : []
+                    ) { _ in
+                        action.handler()
+                    }
+                }
+                return UIMenu(title: "", children: uiActions)
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> HeroButtonControl {
+        HeroButtonControl(frame: .zero)
+    }
+
+    func updateUIView(_ uiView: HeroButtonControl, context: Context) {
+        let wasAllowed = uiView.allowsFocus
+        uiView.allowsFocus = allowsFocus
+        uiView.canStepLeft = canStepLeft
+        uiView.canStepRight = canStepRight
+        uiView.accessibilityIdentifier = accessibilityId
+        uiView.accessibilityLabel = accessibilityLabel
+        uiView.accessibilityHint = accessibilityHint
+        uiView.onSelect = onSelect
+        uiView.onStepSlide = onStepSlide
+        uiView.onPlayPause = onPlayPause
+        uiView.onFocusChanged = onFocusChanged
+        uiView.onContextMenuActions = onContextMenuActions
+        if wasAllowed && !allowsFocus && uiView.isFocused {
+            uiView.setNeedsFocusUpdate()
+            uiView.updateFocusIfNeeded()
+        }
     }
 }

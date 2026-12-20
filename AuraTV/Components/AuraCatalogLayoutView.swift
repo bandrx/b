@@ -45,6 +45,17 @@ struct AuraCatalogCardModel: Identifiable, Equatable, Sendable {
 
 // MARK: - Shared 16:9 Catalog Card View (Native UIKit 3D Parallax + focusedFrameGuide Captions)
 
+private struct AuraCatalogFocusReporterKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (String) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var auraCatalogFocusReporter: (@MainActor (String) -> Void)? {
+        get { self[AuraCatalogFocusReporterKey.self] }
+        set { self[AuraCatalogFocusReporterKey.self] = newValue }
+    }
+}
+
 struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
     let model: AuraCatalogCardModel
     let cardSize: CGSize
@@ -54,6 +65,7 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
     @ViewBuilder let extraMenuContent: () -> ExtraMenu
 
     @Environment(\.auraZoomNamespace) private var envZoomNamespace
+    @Environment(\.auraCatalogFocusReporter) private var catalogFocusReporter
     @State private var navigateToDetail: Bool = false
     @State private var ratingsNotifier = MDBListRatingCacheNotifier.shared
 
@@ -99,6 +111,7 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
             onFocusChanged: { focused in
                 if focused {
                     focusedItem.wrappedValue = model.id
+                    catalogFocusReporter?(model.id)
                 }
             },
             onContextMenuActions: {
@@ -275,6 +288,7 @@ struct AuraCatalogLayoutView<
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @FocusState private var focusedItemId: String?
+    @State private var reportedFocusedItemId: String?
     @Namespace private var catalogFocusNamespace
     @State private var navMemory = AuraNavigationMemory.shared
     @State private var themeCoordinator = AppThemeCoordinator.shared
@@ -322,7 +336,8 @@ struct AuraCatalogLayoutView<
     }
 
     private var activeFocusedCatalogItem: AuraCatalogCardModel? {
-        if let focusedItemId, let matched = items.first(where: { $0.id == focusedItemId }) {
+        if let activeId = reportedFocusedItemId ?? focusedItemId,
+           let matched = items.first(where: { $0.id == activeId }) {
             return matched
         }
         #if DEBUG
@@ -408,6 +423,13 @@ struct AuraCatalogLayoutView<
                                     }
                                 }
                                 .accessibilityIdentifier(accessibilityId)
+                                .environment(\.auraCatalogFocusReporter) { itemId in
+                                    reportedFocusedItemId = itemId
+                                    if let matched = items.first(where: { $0.id == itemId }) {
+                                        AuraNavigationMemory.shared.recordFocus(tab: tabKey, itemId: itemId, scrollId: itemId)
+                                        scheduleDebouncedHeroUpdate(for: matched)
+                                    }
+                                }
                                 .padding(.horizontal, horizontalInset)
                                 .padding(.bottom, 64)
                             }

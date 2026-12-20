@@ -101,6 +101,7 @@ struct MovieDetailView: View {
     @FocusState private var focusedCastMemberId: Int?
     @State private var lastActionButton: AuraDetailFocusButton = .play
     @State private var lastFocusedCastMemberId: Int?
+    @State private var pendingCastRestoreId: Int?
     @State private var selectedCastMember: TMDBCastMember?
     @State private var ratingsNotifier = MDBListRatingCacheNotifier.shared
     @State private var didApplyInitialFocus: Bool = false
@@ -166,11 +167,14 @@ struct MovieDetailView: View {
 
                 actionButtons
                     .padding(.top, 4)
+                    .disabled(pendingCastRestoreId != nil)
             }
         } sectionsContent: {
             similarMoviesSection
+                .disabled(pendingCastRestoreId != nil)
             castSection
             collectionSection
+                .disabled(pendingCastRestoreId != nil)
             AuraDetailSynopsisSection(overview: resolvedOverview)
         }
         .defaultFocus(
@@ -510,6 +514,7 @@ struct MovieDetailView: View {
                                 character: member.character,
                                 profilePath: member.profilePath,
                                 imageSize: AuraDesignMetrics.detailCastAvatarSize,
+                                allowsFocus: pendingCastRestoreId == nil || pendingCastRestoreId == member.id,
                                 onSelect: {
                                     lastFocusedCastMemberId = member.id
                                     selectedCastMember = member
@@ -517,6 +522,9 @@ struct MovieDetailView: View {
                                 onFocusChanged: { focused in
                                     if focused {
                                         lastFocusedCastMemberId = member.id
+                                        if pendingCastRestoreId == member.id {
+                                            pendingCastRestoreId = nil
+                                        }
                                     }
                                 }
                             )
@@ -697,7 +705,13 @@ struct MovieDetailView: View {
 
     private func restoreCastFocusAfterNavigationPop(castId: Int) {
         focusedButton = nil
+        pendingCastRestoreId = castId
         focusedCastMemberId = castId
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            if pendingCastRestoreId == castId {
+                pendingCastRestoreId = nil
+            }
+        }
     }
 
     private func launchMovieTrailer() {

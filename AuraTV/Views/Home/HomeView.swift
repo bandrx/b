@@ -52,6 +52,28 @@ struct HomeView: View {
     @Namespace private var homeFocusNamespace
     @State private var didApplyInitialDebugFocus = false
     @State private var heroScrollProgress: CGFloat = 0
+    @State private var suppressHeroFocus: Bool = HomeView.shouldSuppressInitialHeroFocus
+    @State private var requestedHomeCardId: String? = HomeView.initialRequestedCardIdFromArguments
+    @State private var homeFocusRequestTick: Int = 0
+    @State private var activeHomeCardId: String? = nil
+
+    private static var shouldSuppressInitialHeroFocus: Bool {
+        #if DEBUG
+        if let arg = debugHomeFocusArgument, (arg == "cw" || arg == "landscape") {
+            return true
+        }
+        #endif
+        return false
+    }
+
+    private static var initialRequestedCardIdFromArguments: String? {
+        #if DEBUG
+        if debugHomeFocusArgument == "cw" {
+            return "cw_movie_37724"
+        }
+        #endif
+        return nil
+    }
 
     private static var debugHomeFocusArgument: String? {
         #if DEBUG
@@ -228,7 +250,13 @@ struct HomeView: View {
                                         autoPlayTrailersOnFocus: autoPlayTrailersOnFocus,
                                         scrollProgress: heroScrollProgress,
                                         zoomNamespace: activeZoomNamespace,
+                                        allowsFocus: !suppressHeroFocus,
                                         focusedItem: $focusedHomeItem,
+                                        onHeroFocusChanged: { focused in
+                                            if focused {
+                                                activeHomeCardId = "home_hero"
+                                            }
+                                        },
                                         onMoveDownFromHero: {
                                             moveFocusDownFromHero(
                                                 scrollProxy: scrollProxy,
@@ -277,6 +305,14 @@ struct HomeView: View {
                                 autoPlayTrailersOnFocus: autoPlayTrailersOnFocus,
                                 zoomNamespace: activeZoomNamespace,
                                 focusedItem: $focusedHomeItem,
+                                requestedCardId: requestedHomeCardId,
+                                focusRequestTick: homeFocusRequestTick,
+                                onCardFocused: { cardId in
+                                    activeHomeCardId = cardId
+                                    if suppressHeroFocus {
+                                        suppressHeroFocus = false
+                                    }
+                                },
                                 onPlayItem: { historyItem, forcePicker in
                                     let artworkKey = CustomArtwork.makeKey(tmdbId: historyItem.tmdbId, mediaType: historyItem.mediaType)
                                     let logoOverride = historyItem.mediaType == "series"
@@ -369,11 +405,11 @@ struct HomeView: View {
                         guard !didApplyInitialDebugFocus,
                               Self.debugHomeFocusArgument == "cw",
                               !viewModel.continueWatching.isEmpty else { return }
-                        scrollProxy.scrollTo("home_row_cw", anchor: .bottom)
-                        try? await Task.sleep(for: .milliseconds(160))
-                        guard !Task.isCancelled else { return }
                         didApplyInitialDebugFocus = true
-                        focusedHomeItem = "cw_movie_37724"
+                        let targetId = viewModel.continueWatching.contains(where: { "cw_\($0.mediaType)_\($0.tmdbId)" == "cw_movie_37724" })
+                            ? "cw_movie_37724"
+                            : "cw_\(viewModel.continueWatching[0].mediaType)_\(viewModel.continueWatching[0].tmdbId)"
+                        restoreFocusToShelfCard(targetId: targetId, scrollId: "home_row_cw", scrollProxy: scrollProxy)
                         #endif
                     }
                     .task(id: viewModel.trendingMovies.first?.id) {
@@ -381,22 +417,19 @@ struct HomeView: View {
                         guard !didApplyInitialDebugFocus,
                               Self.debugHomeFocusArgument == "landscape",
                               !viewModel.trendingMovies.isEmpty else { return }
-                        let target = "home_movie_\(viewModel.trendingMovies.first?.id ?? 37724)"
-                        scrollProxy.scrollTo("home_row_\(HomeCatalogRowConfig.moviesID)", anchor: .center)
-                        await Task.yield()
-                        scrollProxy.scrollTo(target, anchor: .center)
-                        try? await Task.sleep(for: .milliseconds(160))
-                        guard !Task.isCancelled else { return }
                         didApplyInitialDebugFocus = true
-                        focusedHomeItem = target
+                        let target = "home_movie_\(viewModel.trendingMovies.first?.id ?? 37724)"
+                        restoreFocusToShelfCard(targetId: target, scrollId: "home_row_\(HomeCatalogRowConfig.moviesID)", scrollProxy: scrollProxy)
                         #endif
                     }
                     .onChange(of: navMemory.restoreTick(for: "Home")) { _, _ in
-                        if let scrollTarget = AuraNavigationMemory.shared.lastScrollId(for: "Home") {
-                            scrollProxy.scrollTo(scrollTarget, anchor: scrollTarget == "home_top_anchor" ? .top : .center)
-                        }
-                        if let focusTarget = AuraNavigationMemory.shared.lastFocusedId(for: "Home") {
-                            focusedHomeItem = focusTarget
+                        guard let focusTarget = AuraNavigationMemory.shared.lastFocusedId(for: "Home") else { return }
+                        if focusTarget == "home_hero" {
+                            suppressHeroFocus = false
+                            scrollProxy.scrollTo("home_top_anchor", anchor: .top)
+                        } else {
+                            let scrollTarget = AuraNavigationMemory.shared.lastScrollId(for: "Home") ?? rowScrollId(for: focusTarget)
+                            restoreFocusToShelfCard(targetId: focusTarget, scrollId: scrollTarget, scrollProxy: scrollProxy)
                         }
                     }
                     .onChange(of: focusedHomeItem) { oldId, newId in
@@ -710,8 +743,27 @@ struct HomeView: View {
         }
     }
 
+    private func rowScrollId(for cardId: String) -> String {
+        if cardId.hasPrefix("cw_") { return "home_row_cw" }
+        if cardId.hasPrefix("home_series_") { return "home_row_\(HomeCatalogRowConfig.tvShowsID)" }
+        if cardId.hasPrefix("home_movie_") { return "home_row_\(HomeCatalogRowConfig.moviesID)" }
+        return "home_row_cw"
+    }
+
+    private func restoreFocusToShelfCard(targetId: String, scrollId: String, scrollProxy: ScrollViewProxy) {
+        requestedHomeCardId = targetId
+        suppressHeroFocus = true
+        homeFocusRequestTick &+= 1
+        scrollProxy.scrollTo(scrollId, anchor: .center)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            if suppressHeroFocus {
+                suppressHeroFocus = false
+            }
+        }
+    }
+
     private func handleHomeLongPress() {
-        guard let focusedId = focusedHomeItem else { return }
+        guard let focusedId = activeHomeCardId ?? focusedHomeItem else { return }
         if focusedId == "home_hero" {
             if autoPlayTrailersOnFocus, let preview = HeroTrailerPreviewStore.shared.heroTrailerPreview {
                 launchPlaybackForPreview(preview, forcePicker: true)
@@ -1186,13 +1238,14 @@ struct HomeView: View {
                 bottomInset: 24,
                 hasExternalCaption: true,
                 preferredFocusItemId: requestedShelfFocusId(in: cardItems),
-                focusRequestTick: navMemory.restoreTick(for: "Home"),
+                focusRequestTick: max(homeFocusRequestTick, navMemory.restoreTick(for: "Home")),
                 onSelect: { cardItem in
                     selectedHomeSeries = seriesById[cardItem.id]
                 },
                 onFocusItem: { cardItem in
-                    focusedHomeItem = cardItem.id
-                    AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id)
+                    activeHomeCardId = cardItem.id
+                    if suppressHeroFocus { suppressHeroFocus = false }
+                    AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id, scrollId: "home_row_\(HomeCatalogRowConfig.tvShowsID)")
                 },
                 onContextMenu: { cardItem in
                     guard let selectedSeries = seriesById[cardItem.id] else { return [] }
@@ -1315,13 +1368,14 @@ struct HomeView: View {
                 bottomInset: 24,
                 hasExternalCaption: true,
                 preferredFocusItemId: requestedShelfFocusId(in: cardItems),
-                focusRequestTick: navMemory.restoreTick(for: "Home"),
+                focusRequestTick: max(homeFocusRequestTick, navMemory.restoreTick(for: "Home")),
                 onSelect: { cardItem in
                     selectedHomeMovie = movieById[cardItem.id]
                 },
                 onFocusItem: { cardItem in
-                    focusedHomeItem = cardItem.id
-                    AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id)
+                    activeHomeCardId = cardItem.id
+                    if suppressHeroFocus { suppressHeroFocus = false }
+                    AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id, scrollId: "home_row_\(HomeCatalogRowConfig.moviesID)")
                 },
                 onContextMenu: { cardItem in
                     guard let selectedMovie = movieById[cardItem.id] else { return [] }
@@ -1392,6 +1446,10 @@ struct HomeView: View {
     }
 
     private func requestedShelfFocusId(in cardItems: [AuraParallaxCardItem]) -> String? {
+        if let requestedHomeCardId,
+           cardItems.contains(where: { $0.id == requestedHomeCardId }) {
+            return requestedHomeCardId
+        }
         if let remembered = AuraNavigationMemory.shared.lastFocusedId(for: "Home"),
            cardItems.contains(where: { $0.id == remembered }) {
             return remembered

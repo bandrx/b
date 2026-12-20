@@ -11,6 +11,9 @@ struct ContinueWatchingRow: View {
     var autoPlayTrailersOnFocus: Bool = false
     var zoomNamespace: Namespace.ID? = nil
     var focusedItem: FocusState<String?>.Binding
+    var requestedCardId: String? = nil
+    var focusRequestTick: Int = 0
+    var onCardFocused: ((String) -> Void)? = nil
     var onPlayItem: ((WatchHistory, Bool) -> Void)? = nil
     var onRemoveItem: ((WatchHistory) -> Void)? = nil
     var onMarkWatched: ((WatchHistory) -> Void)? = nil
@@ -92,15 +95,15 @@ struct ContinueWatchingRow: View {
                     bottomInset: 24,
                     hasExternalCaption: false,
                     preferredFocusItemId: requestedCWFocusId(in: cardItems),
-                    focusRequestTick: navMemory.restoreTick(for: "Home"),
+                    focusRequestTick: max(focusRequestTick, navMemory.restoreTick(for: "Home")),
                     onSelect: { cardItem in
                         if let snap = snapshotById[cardItem.id] {
                             selectedItem = snap
                         }
                     },
                     onFocusItem: { cardItem in
-                        focusedItem.wrappedValue = cardItem.id
-                        AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id)
+                        onCardFocused?(cardItem.id)
+                        AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id, scrollId: "home_row_cw")
                         if let snap = snapshotById[cardItem.id] {
                             let key = CustomArtwork.makeKey(tmdbId: snap.tmdbId, mediaType: snap.mediaType)
                             AppThemeCoordinator.shared.onHomeCardFocused(
@@ -181,13 +184,13 @@ struct ContinueWatchingRow: View {
     }
 
     private func requestedCWFocusId(in cardItems: [AuraParallaxCardItem]) -> String? {
+        if let requestedCardId,
+           cardItems.contains(where: { $0.id == requestedCardId }) {
+            return requestedCardId
+        }
         if let remembered = AuraNavigationMemory.shared.lastFocusedId(for: "Home"),
            cardItems.contains(where: { $0.id == remembered }) {
             return remembered
-        }
-        if let active = focusedItem.wrappedValue,
-           cardItems.contains(where: { $0.id == active }) {
-            return active
         }
         return nil
     }

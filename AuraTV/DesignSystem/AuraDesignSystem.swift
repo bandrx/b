@@ -1830,6 +1830,7 @@ struct AuraFocusableParallaxCardView: UIViewRepresentable {
     }
 
     func updateUIView(_ host: AuraParallaxCaptionHostView, context: Context) {
+        host.cardControl.isEnabled = context.environment.isEnabled
         host.configure(
             item: item,
             cardSize: cardSize,
@@ -2367,6 +2368,7 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
     let character: String?
     let profilePath: String?
     var imageSize: CGFloat = AuraDesignMetrics.detailCastAvatarSize
+    var allowsFocus: Bool = true
     let onSelect: () -> Void
     var onFocusChanged: ((Bool) -> Void)? = nil
 
@@ -2374,10 +2376,13 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
 
     @MainActor
     final class MonogramHostControl: TVMonogramView {
+        var allowsFocus: Bool = true
         var onSelect: (() -> Void)?
         var onFocusChanged: ((Bool) -> Void)?
         nonisolated(unsafe) private var imageLoadTask: Task<Void, Never>?
         private var currentKey: String = ""
+
+        override var canBecomeFocused: Bool { allowsFocus }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -2481,6 +2486,7 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: MonogramHostControl, context: Context) {
+        view.allowsFocus = allowsFocus
         view.onSelect = onSelect
         view.onFocusChanged = onFocusChanged
         view.configure(

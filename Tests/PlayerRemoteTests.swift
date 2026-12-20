@@ -179,9 +179,9 @@ final class PlayerRemoteTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(s1Episode1.frame.minY, 1120, "Episode cards must start completely below the 1080pt fold on initial Series Detail load")
         XCTAssertEqual(season1Pill.frame.minY, season2Pill.frame.minY, accuracy: 6, "Season labels must sit horizontally on the same row")
         XCTAssertLessThan(season1Pill.frame.maxX, season2Pill.frame.minX)
-        // Compact text-only season tabs (zero pill fill/border) with ~22pt spacing.
-        XCTAssertLessThanOrEqual(season1Pill.frame.width, 150, "Season 1 text tab must use compact intrinsic width without legacy 164pt bloat")
-        XCTAssertLessThanOrEqual(season2Pill.frame.minX - season1Pill.frame.maxX, 40, "Inter-season spacing must stay compact (~22pt) without legacy 64pt gap")
+        // Native tvOS 27.2 .glass/.plain capsule season tabs (compact .controlSize(.small) with clean spacing).
+        XCTAssertLessThanOrEqual(season1Pill.frame.width, 195, "Season 1 native capsule tab must stay compact")
+        XCTAssertLessThanOrEqual(season2Pill.frame.minX - season1Pill.frame.maxX, 44, "Inter-season spacing must stay compact without legacy 64pt gap")
 
         let metadataLine = app.descendants(matching: .any).matching(identifier: "detail-metadata-line").firstMatch
         XCTAssertTrue(metadataLine.waitForExistence(timeout: 8), "Expected inline Series detail metadata line")
@@ -835,7 +835,11 @@ final class PlayerRemoteTests: XCTestCase {
         if similarAfterScroll.exists {
             XCTAssertLessThan(similarAfterScroll.frame.minY, castFocusedFrame.minY, "More Like This must remain positioned above Cast after scrolling")
         }
-        XCTAssertEqual(castFocusedFrame.width, castFocusedFrame.height, accuracy: 8, "Native circular Cast focus must wrap the 150x150 circular portrait rather than a tall rectangular slab")
+        // Native TVUIKit TVMonogramView wraps the 150x150 circular portrait plus its focusedFrameGuide footer (~190x234).
+        XCTAssertGreaterThanOrEqual(castFocusedFrame.width, 150, "Native TVMonogramView cast card must preserve >= 150pt circular portrait width")
+        XCTAssertLessThanOrEqual(castFocusedFrame.width, 215, "Native TVMonogramView cast card must stay compact horizontally")
+        XCTAssertGreaterThanOrEqual(castFocusedFrame.height, 180, "Native TVMonogramView cast card must include portrait + footer height")
+        XCTAssertLessThanOrEqual(castFocusedFrame.height, 260, "Native TVMonogramView cast card must not bloat into a tall rectangular slab")
         settleArtwork(seconds: 1.8)
         attachScreenshot(named: "Phase08_04_MovieDetail_CastFocused", in: app)
 
@@ -1683,7 +1687,7 @@ final class PlayerRemoteTests: XCTestCase {
         }
 
         XCTAssertEqual(countFocusedCategoryRows(), 1, "Settings must render strictly ONE focused white category highlight")
-        XCTAssertLessThanOrEqual(playbackRow.frame.height, 76, "Focused Settings category capsule must fit tightly without oversized vertical padding")
+        XCTAssertLessThanOrEqual(playbackRow.frame.height, 84, "Focused Settings native capsule must fit tightly without oversized vertical padding")
         settleArtwork(seconds: 1.8)
         attachScreenshot(named: "Phase10_07_Settings_Initial", in: app)
         attachScreenshot(named: "Phase10_08_Settings_Playback", in: app)

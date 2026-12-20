@@ -617,7 +617,7 @@ struct AuraHorizontalSeasonSelector: View {
     private var seasonScrollBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             ScrollViewReader { proxy in
-                HStack(spacing: AuraDesignMetrics.detailSeasonSpacing) {
+                HStack(spacing: 24) {
                     ForEach(seasons) { season in
                         AuraSeasonTabButton(
                             title: AuraSeasonDisplayOrdering.label(for: season),
@@ -719,8 +719,8 @@ private struct AuraSeasonTabButton: View {
         Text(title)
             .font(.system(size: labelFontSize, weight: isSelected ? .semibold : .medium))
             .lineLimit(1)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 36)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
     }
 }
 
