@@ -400,8 +400,7 @@ private struct PlayerHUDBottomBar: View {
                         .accessibilityIdentifier("subtitle-open-sync-to-line")
                     }
                 } label: {
-                    Text("Arabic & Auto Sync")
-                    Text(viewModel.subtitleSyncSettings.autoSyncEnabled ? "Auto Sync On" : "Options")
+                    Text(viewModel.subtitleSyncSettings.autoSyncEnabled ? "Arabic & Auto Sync · On" : "Arabic & Auto Sync")
                 }
             }
         } label: {

@@ -74,20 +74,20 @@ struct CastCardView: View, Equatable {
                 Text(member.name)
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
 
                 // Lighter Character Name
                 if let character = member.character, !character.isEmpty {
                     Text(character)
                         .font(.caption2)
                         .foregroundStyle(Color.white.opacity(0.68))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.9)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
                 }
             }
             .multilineTextAlignment(.center)
-            .frame(width: max(imageSize + 40, 184))
+            .frame(width: max(imageSize + 64, 214))
         }
         .padding(.top, 14)
         .padding(.bottom, 8)

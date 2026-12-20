@@ -185,7 +185,7 @@ struct SubtitleStyleSheet: View {
                     }
                     .padding(.vertical, 2)
                 }
-                .frame(maxHeight: 460)
+                .frame(maxHeight: 540)
 
                 HStack {
                     AuraNativeCapsuleButton(title: "Done", action: onDismiss)
@@ -202,7 +202,7 @@ struct SubtitleStyleSheet: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("subtitle-style-popover")
             .padding(.trailing, 80)
-            .padding(.bottom, 196)
+            .padding(.bottom, 160)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .defaultFocus($focusedRow, .size)

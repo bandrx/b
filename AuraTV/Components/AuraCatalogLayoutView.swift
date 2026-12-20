@@ -523,28 +523,15 @@ struct AuraCatalogLayoutView<
                         }
                     }
                 ) { image in
-                    // Keep heads/faces inside TV overscan safe headroom and gently zoom out (~1660pt width)
-                    // with feathered horizontal edges so portraits & wide ensembles sit cleanly above Row 1.
+                    // Full-bleed edge-to-edge hero backdrop anchored at top with TV overscan headroom.
                     Color.clear
-                        .frame(maxWidth: 1660, minHeight: artworkHeight, maxHeight: artworkHeight)
+                        .frame(maxWidth: .infinity, minHeight: artworkHeight, maxHeight: artworkHeight)
                         .overlay(alignment: .top) {
                             image
                                 .resizable()
                                 .scaledToFill()
                         }
                         .clipped()
-                        .mask(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .clear, location: 0.0),
-                                    .init(color: .white, location: 0.08),
-                                    .init(color: .white, location: 0.92),
-                                    .init(color: .clear, location: 1.0)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
                         .padding(.top, topOverscanInset)
                 } placeholder: {
                     Rectangle().fill(Color.black)

@@ -181,6 +181,7 @@ struct SubtitleSyncSheet: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
                                     .truncationMode(.tail)
                             }
 
@@ -217,7 +218,7 @@ struct SubtitleSyncSheet: View {
                 VStack(spacing: 4) {
                     syncToggleRow(
                         title: "Fix RTL",
-                        subtitle: "For this title only: punctuation at the end of Arabic lines, as Subtitle Edit fix...",
+                        subtitle: "For this title only: keep punctuation at the end of Arabic lines.",
                         icon: "text.alignright",
                         isOn: settings.fixRTL,
                         target: .fixRTL,
@@ -232,7 +233,7 @@ struct SubtitleSyncSheet: View {
 
                     syncToggleRow(
                         title: "Fix Reversed Punctuation",
-                        subtitle: "For this title only: punctuation typed at the wrong end of Arabic lines move...",
+                        subtitle: "For this title only: move reversed punctuation to the correct end.",
                         icon: "arrow.left.arrow.right",
                         isOn: settings.fixReversedPunctuation,
                         target: .fixPunctuation,
@@ -254,7 +255,7 @@ struct SubtitleSyncSheet: View {
                 }
             }
             .padding(22)
-            .frame(width: 820)
+            .frame(width: 860)
             .auraNativeMaterialContainerSurface(cornerRadius: 24)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("subtitle-sync-popover")
@@ -329,7 +330,8 @@ struct SubtitleSyncSheet: View {
                     Text(subtitle)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                         .truncationMode(.tail)
                 }
 

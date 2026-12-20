@@ -183,7 +183,7 @@ enum AuraDesignMetrics {
     /// Text-to-text spacing between bare `.plain` capsule season tabs accounting for tvOS 27.2's
     /// outward `.plain` focus capsule projection so adjacent focus frames never overlap.
     static let detailSeasonTextSpacing: CGFloat = 62
-    static let detailCastAvatarSize: CGFloat = 150
+    static let detailCastAvatarSize: CGFloat = 172
 
     /// Featured 16:9 Continue Watching card geometry aligned with Home shelves.
     static let continueWatchingCardSize = CGSize(width: 336, height: 189)
@@ -558,7 +558,7 @@ struct AuraNativeMoreMenu<MenuContent: View>: View {
     }
 
     private var menuControl: some View {
-        let diameter: CGFloat = prominentHeroSize ? 46 : 32
+        let diameter: CGFloat = prominentHeroSize ? 46 : 36
         return Menu {
             menuContent()
         } label: {
@@ -1857,7 +1857,7 @@ struct AuraFocusableParallaxCardView: UIViewRepresentable {
     @Environment(\.displayScale) private var displayScale
 
     static func totalHeight(for cardSize: CGSize, hasCaption: Bool) -> CGFloat {
-        hasCaption ? (cardSize.height + 68) : cardSize.height
+        hasCaption ? (cardSize.height + 78) : cardSize.height
     }
 
     final class Coordinator {
@@ -2609,7 +2609,7 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
             imageLoadTask = nil
 
             guard let primaryURL = urls.first else {
-                image = nil
+                image = Self.makeDarkMonogramPlaceholder(for: name, size: imageSize, scale: displayScale)
                 return
             }
 
@@ -2625,7 +2625,7 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
                 return
             }
 
-            image = nil
+            image = Self.makeDarkMonogramPlaceholder(for: name, size: imageSize, scale: displayScale)
             let expectedKey = newKey
             imageLoadTask = Task { @MainActor [weak self] in
                 let resolved = await AuraImageLoadResolver.resolveOrderedWithProvisional(
@@ -2645,6 +2645,46 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
                 )
                 guard !Task.isCancelled, let self, self.currentKey == expectedKey, let resolved else { return }
                 self.image = resolved.image
+            }
+        }
+
+        private static func makeDarkMonogramPlaceholder(for name: String, size: CGFloat, scale: CGFloat) -> UIImage {
+            let parts = name.split(separator: " ", omittingEmptySubsequences: true)
+            let initials: String = {
+                if parts.count >= 2, let f = parts.first?.first, let l = parts.last?.first {
+                    return "\(f)\(l)".uppercased()
+                }
+                if let f = parts.first?.first {
+                    return String(f).uppercased()
+                }
+                return "?"
+            }()
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = max(scale, 1.0)
+            format.opaque = false
+            let rect = CGRect(origin: .zero, size: CGSize(width: size, height: size))
+            return UIGraphicsImageRenderer(bounds: rect, format: format).image { ctx in
+                let cg = ctx.cgContext
+                let circlePath = UIBezierPath(ovalIn: rect)
+                cg.addPath(circlePath.cgPath)
+                cg.clip()
+                UIColor(white: 0.16, alpha: 1.0).setFill()
+                cg.fill(rect)
+                UIColor.white.withAlphaComponent(0.14).setStroke()
+                circlePath.lineWidth = 2
+                circlePath.stroke()
+
+                let font = UIFont.systemFont(ofSize: max(size * 0.34, 24), weight: .semibold)
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: font,
+                    .foregroundColor: UIColor.white.withAlphaComponent(0.84)
+                ]
+                let textSize = (initials as NSString).size(withAttributes: attrs)
+                let textOrigin = CGPoint(
+                    x: (size - textSize.width) * 0.5,
+                    y: (size - textSize.height) * 0.5
+                )
+                (initials as NSString).draw(at: textOrigin, withAttributes: attrs)
             }
         }
     }
@@ -2674,7 +2714,7 @@ struct AuraNativeMonogramCardView: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: MonogramHostControl, context: Context) -> CGSize? {
-        CGSize(width: max(imageSize + 40, 190), height: imageSize + 84)
+        CGSize(width: max(imageSize + 24, 196), height: min(imageSize + 72, 248))
     }
 }
 

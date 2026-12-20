@@ -425,9 +425,9 @@ struct SettingsView: View {
                 )
                 .allowsHitTesting(false)
 
-            VStack(alignment: .leading, spacing: 20) {
-                Spacer(minLength: 108)
-                    .frame(maxHeight: 132)
+            VStack(alignment: .leading, spacing: 16) {
+                Spacer(minLength: 48)
+                    .frame(maxHeight: 64)
 
                 // Category icon badge + title + description (keyed per category to prevent text ghosting/overlap)
                 VStack(alignment: .leading, spacing: 10) {

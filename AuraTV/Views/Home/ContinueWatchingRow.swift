@@ -85,6 +85,7 @@ struct ContinueWatchingRow: View {
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
+                    .padding(.top, 28)
 
                 let effectiveTick = max(focusRequestTick, navMemory.restoreTick(for: "Home"))
                 let targetCWId = requestedCWFocusId(in: cardItems)
