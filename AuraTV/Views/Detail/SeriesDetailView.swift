@@ -232,6 +232,27 @@ struct SeriesDetailView: View {
                 lastFocusedCastMemberId = newValue
             }
         }
+        .onChange(of: selectedCastMember) { oldValue, newValue in
+            if oldValue != nil, newValue == nil, let castId = lastFocusedCastMemberId {
+                didApplyInitialFocus = true
+                focusedButton = nil
+                focusedCastMemberId = castId
+                focusRestoreTask?.cancel()
+                focusRestoreTask = Task { @MainActor in
+                    for delayNs in [0 as UInt64, 120_000_000, 350_000_000] {
+                        if delayNs > 0 {
+                            try? await Task.sleep(nanoseconds: delayNs)
+                        } else {
+                            await Task.yield()
+                        }
+                        guard !Task.isCancelled, selectedCastMember == nil else { return }
+                        if focusedCastMemberId == castId { return }
+                        focusedButton = nil
+                        focusedCastMemberId = castId
+                    }
+                }
+            }
+        }
         .onDisappear {
             AuraNavigationMemory.shared.popDetail(id: detailToken)
             prefetchTask?.cancel()
@@ -686,6 +707,7 @@ struct SeriesDetailView: View {
                                 character: member.character,
                                 profilePath: member.profilePath,
                                 imageSize: AuraDesignMetrics.detailCastAvatarSize,
+                                focusedCastId: $focusedCastMemberId,
                                 onSelect: {
                                     lastFocusedCastMemberId = member.id
                                     selectedCastMember = member
@@ -701,7 +723,6 @@ struct SeriesDetailView: View {
                                 count: dynamicTypeSize.isAccessibilitySize ? 4 : 6,
                                 spacing: 40
                             )
-                            .focused($focusedCastMemberId, equals: member.id)
                             .onAppear {
                                 AuraImageCache.shared.prefetchWindow(
                                     items: castList,

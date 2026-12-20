@@ -215,6 +215,15 @@ struct MovieDetailView: View {
             .onChange(of: focusedCastMemberId) { _, newValue in
                 if let newValue {
                     lastFocusedCastMemberId = newValue
+                    if pendingCastRestoreId == newValue {
+                        pendingCastRestoreId = nil
+                    }
+                }
+            }
+            .onChange(of: selectedCastMember) { oldValue, newValue in
+                if oldValue != nil, newValue == nil, let castId = lastFocusedCastMemberId {
+                    didApplyInitialFocus = true
+                    restoreCastFocusAfterNavigationPop(castId: castId)
                 }
             }
             .onDisappear {
@@ -517,8 +526,7 @@ struct MovieDetailView: View {
                                 profilePath: member.profilePath,
                                 imageSize: AuraDesignMetrics.detailCastAvatarSize,
                                 allowsFocus: pendingCastRestoreId == nil || pendingCastRestoreId == member.id,
-                                shouldFocus: pendingCastRestoreId == member.id,
-                                requestFocusTick: castRestoreTick,
+                                focusedCastId: $focusedCastMemberId,
                                 onSelect: {
                                     lastFocusedCastMemberId = member.id
                                     selectedCastMember = member
@@ -537,7 +545,6 @@ struct MovieDetailView: View {
                                 count: dynamicTypeSize.isAccessibilitySize ? 4 : 6,
                                 spacing: 40
                             )
-                            .focused($focusedCastMemberId, equals: member.id)
                             .onAppear {
                                 AuraImageCache.shared.prefetchWindow(
                                     items: castList,
@@ -713,12 +720,30 @@ struct MovieDetailView: View {
     }
 
     private func restoreCastFocusAfterNavigationPop(castId: Int) {
+        focusRestoreTask?.cancel()
         focusedButton = nil
         pendingCastRestoreId = castId
         castRestoreTick &+= 1
         focusedCastMemberId = castId
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
-            if pendingCastRestoreId == castId {
+        focusRestoreTask = Task { @MainActor in
+            for delayNs in [0 as UInt64, 120_000_000, 350_000_000] {
+                if delayNs > 0 {
+                    try? await Task.sleep(nanoseconds: delayNs)
+                } else {
+                    await Task.yield()
+                }
+                guard !Task.isCancelled, selectedCastMember == nil else { return }
+                if focusedCastMemberId == castId {
+                    if pendingCastRestoreId == castId {
+                        pendingCastRestoreId = nil
+                    }
+                    return
+                }
+                focusedButton = nil
+                focusedCastMemberId = castId
+            }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if !Task.isCancelled, pendingCastRestoreId == castId {
                 pendingCastRestoreId = nil
             }
         }

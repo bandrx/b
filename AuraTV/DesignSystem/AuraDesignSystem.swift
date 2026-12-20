@@ -2533,13 +2533,15 @@ struct AuraNativeMonogramCardView: View {
     let profilePath: String?
     var imageSize: CGFloat = AuraDesignMetrics.detailCastAvatarSize
     var allowsFocus: Bool = true
-    var shouldFocus: Bool = false
-    var requestFocusTick: Int = 0
+    var focusedCastId: FocusState<Int?>.Binding
     let onSelect: () -> Void
     var onFocusChanged: ((Bool) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var isFocused: Bool
+
+    private var isFocused: Bool {
+        focusedCastId.wrappedValue == personId
+    }
 
     private var initials: String {
         let parts = name.split(separator: " ", omittingEmptySubsequences: true)
@@ -2635,16 +2637,11 @@ struct AuraNativeMonogramCardView: View {
         .buttonStyle(.borderless)
         .buttonBorderShape(.circle)
         .disabled(!allowsFocus)
-        .focused($isFocused)
+        .focused(focusedCastId, equals: personId)
         .accessibilityIdentifier("card-cast-\(personId)")
         .accessibilityLabel(accessibilityText)
         .onChange(of: isFocused) { _, focused in
             onFocusChanged?(focused)
-        }
-        .onChange(of: requestFocusTick) { _, _ in
-            if shouldFocus {
-                isFocused = true
-            }
         }
     }
 
