@@ -666,6 +666,12 @@ struct AuraHorizontalSeasonSelector: View {
 /// Native Apple TV focusable capsule season tab (zero `.focusEffectDisabled()`, zero custom `ButtonStyle`).
 /// Selected season presents elevated `.glass` capsule; unselected seasons present `.plain` `.capsule`
 /// so native tvOS Liquid Glass focus elevation and ink contrast clearly distinguish selected vs focused states.
+private struct AuraPlatterFreeSeasonTabButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
+
 private struct AuraSeasonTabButton: View {
     let title: String
     let seasonNumber: Int
@@ -674,6 +680,7 @@ private struct AuraSeasonTabButton: View {
     let action: () -> Void
 
     @Environment(\.auraDetailArtworkHarmony) private var artworkHarmony
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var isTabFocused: Bool {
@@ -685,25 +692,47 @@ private struct AuraSeasonTabButton: View {
 
         Button(action: action) {
             tabLabel
-        }
-        .buttonStyle(.plain)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-        .background {
-            if isSelected && !isTabFocused {
-                if reduceTransparency {
-                    capsuleShape.fill(artworkHarmony.cardTint.opacity(0.92))
-                } else {
-                    Color.clear
-                        .glassEffect(.regular.tint(artworkHarmony.cardTint.opacity(0.60)), in: capsuleShape)
+                .background {
+                    if isTabFocused {
+                        capsuleShape.fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white,
+                                    Color(red: 245.0 / 255.0, green: 246.0 / 255.0, blue: 249.0 / 255.0)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    } else if isSelected {
+                        if reduceTransparency {
+                            capsuleShape.fill(artworkHarmony.cardTint.opacity(0.92))
+                        } else {
+                            Color.clear
+                                .glassEffect(.regular.tint(artworkHarmony.cardTint.opacity(0.60)), in: capsuleShape)
+                        }
+                    }
                 }
-            }
+                .overlay {
+                    if isTabFocused {
+                        capsuleShape.strokeBorder(Color.white.opacity(0.95), lineWidth: 1)
+                    } else if isSelected {
+                        capsuleShape.strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
+                    }
+                }
+                .scaleEffect(isTabFocused && !reduceMotion ? 1.05 : 1.0)
+                .shadow(
+                    color: isTabFocused ? Color.white.opacity(0.28) : .clear,
+                    radius: isTabFocused ? 14 : 0,
+                    x: 0,
+                    y: isTabFocused ? 3 : 0
+                )
+                .animation(
+                    reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82),
+                    value: isTabFocused
+                )
         }
-        .overlay {
-            if isSelected && !isTabFocused {
-                capsuleShape.strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
-            }
-        }
+        .buttonStyle(AuraPlatterFreeSeasonTabButtonStyle())
         .focused(focusedSeasonNumber, equals: seasonNumber)
         .accessibilityIdentifier("series-season-pill-\(seasonNumber)")
         .accessibilityLabel(title)
@@ -721,8 +750,8 @@ private struct AuraSeasonTabButton: View {
                     : (isSelected ? Color.white.opacity(0.95) : Color.white.opacity(0.72))
             )
             .lineLimit(1)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 32)
+            .padding(.horizontal, 18)
+            .frame(minHeight: 44)
     }
 }
 
