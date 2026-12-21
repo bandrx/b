@@ -183,7 +183,7 @@ enum AuraDesignMetrics {
     /// Text-to-text spacing between bare `.plain` capsule season tabs accounting for tvOS 27.2's
     /// outward `.plain` focus capsule projection so adjacent focus frames never overlap.
     static let detailSeasonTextSpacing: CGFloat = 62
-    static let detailCastAvatarSize: CGFloat = 150
+    static let detailCastAvatarSize: CGFloat = 180
 
     /// Featured 16:9 Continue Watching card geometry aligned with Home shelves.
     static let continueWatchingCardSize = CGSize(width: 336, height: 189)
@@ -192,12 +192,30 @@ enum AuraDesignMetrics {
     static let catalogGridColumns: Int = 4
     static let catalogGridSpacing: CGFloat = 32
     static let catalogRowVerticalSpacing: CGFloat = 34
-    /// Shared 6-column 2:3 vertical portrait catalog grid layout constants (Movies, Series, Collections).
+    /// Shared 5-column 1:1 square catalog grid layout constants (Movies, Series, Collections: 80*2 + 4*40 + 5*320 = 1920pt).
+    static let catalogSquareColumns: Int = 5
+    static let catalogSquareSpacing: CGFloat = 40
+    static let catalogSquareRowVerticalSpacing: CGFloat = 44
+    static let catalogSquareCardSize = CGSize(width: 320, height: 320)
+    /// Shared 6-column 2:3 vertical portrait catalog grid layout constants.
     static let catalogPosterColumns: Int = 6
     static let catalogPosterSpacing: CGFloat = 40
     static let catalogPosterRowVerticalSpacing: CGFloat = 44
     static let catalogHeroHeaderHeight: CGFloat = 780
     static let catalogGridTopOffset: CGFloat = 532
+
+    /// Computes exact 1:1 pixel-aligned square card size for a fixed column count (320x320 at 1920pt for 5 columns).
+    static func catalogSquareGridCardSize(
+        forAvailableWidth availableWidth: CGFloat,
+        spacing: CGFloat = catalogSquareSpacing,
+        columns: Int = catalogSquareColumns
+    ) -> CGSize {
+        let safeColumns = max(columns, 1)
+        let totalSpacing = spacing * CGFloat(max(safeColumns - 1, 0))
+        let rawSide = max(200, floor((availableWidth - totalSpacing) / CGFloat(safeColumns)))
+        let snappedSide = max(200, floor(rawSide / 2.0) * 2.0)
+        return CGSize(width: snappedSide, height: snappedSide)
+    }
 
     /// Computes exact 2:3 pixel-aligned vertical poster card size for a fixed column count (260x390 at 1920pt).
     static func catalogPosterGridCardSize(
@@ -2594,52 +2612,50 @@ struct AuraNativeMonogramCardView: View {
     }
 
     var body: some View {
+        let diameter = min(imageSize, AuraDesignMetrics.detailCastAvatarSize)
+        let avatarURLs = AuraArtworkURLBuilder.candidateURLs(
+            paths: [profilePath],
+            role: .castAvatar
+        )
+
         Button(action: onSelect) {
             VStack(spacing: 16) {
-                GeometryReader { geo in
-                    let diameter = geo.size.width
-                    let avatarURLs = AuraArtworkURLBuilder.candidateURLs(
-                        paths: [profilePath],
-                        role: .castAvatar
-                    )
-                    ZStack {
-                        if let url = avatarURLs.first {
-                            AuraCachedImage(
-                                url: url,
-                                role: .castAvatar,
-                                targetSize: CGSize(width: max(diameter, 240), height: max(diameter, 240)),
-                                fallbackURLs: Array(avatarURLs.dropFirst())
-                            ) { image in
-                                image
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: diameter, height: diameter, alignment: .top)
-                                    .clipShape(Circle())
-                            } placeholder: {
-                                darkMonogramCircle(diameter: diameter)
-                            }
-                        } else {
+                ZStack {
+                    if let url = avatarURLs.first {
+                        AuraCachedImage(
+                            url: url,
+                            role: .castAvatar,
+                            targetSize: CGSize(width: max(diameter, 240), height: max(diameter, 240)),
+                            fallbackURLs: Array(avatarURLs.dropFirst())
+                        ) { image in
+                            image
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: diameter, height: diameter, alignment: .top)
+                                .clipShape(Circle())
+                        } placeholder: {
                             darkMonogramCircle(diameter: diameter)
                         }
+                    } else {
+                        darkMonogramCircle(diameter: diameter)
                     }
-                    .frame(width: diameter, height: diameter)
-                    .clipShape(Circle())
-                    .overlay(
-                        Circle()
-                            .strokeBorder(
-                                Color.white.opacity(isFocused ? 0.58 : 0.14),
-                                lineWidth: isFocused ? 3 : 1.5
-                            )
-                    )
-                    .scaleEffect(isFocused && !reduceMotion ? 1.07 : 1.0)
-                    .shadow(
-                        color: Color.black.opacity(isFocused ? 0.65 : 0.25),
-                        radius: isFocused ? 24 : 8,
-                        y: isFocused ? 14 : 4
-                    )
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isFocused)
                 }
-                .aspectRatio(1, contentMode: .fit)
+                .frame(width: diameter, height: diameter)
+                .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            Color.white.opacity(isFocused ? 0.58 : 0.14),
+                            lineWidth: isFocused ? 3 : 1.5
+                        )
+                )
+                .scaleEffect(isFocused && !reduceMotion ? 1.07 : 1.0)
+                .shadow(
+                    color: Color.black.opacity(isFocused ? 0.65 : 0.25),
+                    radius: isFocused ? 24 : 8,
+                    y: isFocused ? 14 : 4
+                )
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isFocused)
                 .contentShape(Circle())
                 .contentShape(.hoverEffect, Circle())
                 .hoverEffect(.highlight)

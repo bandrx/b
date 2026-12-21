@@ -100,7 +100,7 @@ enum AuraStreamPresentationHelper {
             bottomParts.append(audio)
         }
 
-        let detailLine = bottomParts.isEmpty ? nil : bottomParts.joined(separator: " · ")
+        let detailLine = bottomParts.isEmpty ? nil : bottomParts.joined(separator: " \u{00B7} ")
         return AuraMinimalistStreamLines(resolutionLine: resolutionLine, detailLine: detailLine)
     }
 
@@ -303,12 +303,38 @@ struct StreamPickerSheet: View {
         return AuraArtworkColorHarmony.resolve(from: source, reduceTransparency: reduceTransparency)
     }
 
-    private var localizedScrimTint: Color {
-        artworkHarmony.ambientWash
+    private var deepScrimPalette: (scrim: Color, bottomScrim: Color, cardTint: Color) {
+        let fallbackScrim = Color(red: 14.0 / 255.0, green: 19.0 / 255.0, blue: 26.0 / 255.0)
+        let fallbackBottom = Color(red: 9.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0)
+        let fallbackCard = Color(red: 24.0 / 255.0, green: 32.0 / 255.0, blue: 44.0 / 255.0)
+
+        guard let source = extractedArtworkColor ?? (themeCoordinator.focusedGlowColor == .clear ? nil : themeCoordinator.focusedGlowColor) else {
+            return (fallbackScrim, fallbackBottom, fallbackCard)
+        }
+        var h: CGFloat = 0
+        var s: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        let uiColor = UIColor(source)
+        guard uiColor.getHue(&h, saturation: &s, brightness: &b, alpha: &a), s >= 0.08 else {
+            return (fallbackScrim, fallbackBottom, fallbackCard)
+        }
+
+        let scrimSat = min(max(s * 0.62, 0.28), 0.48)
+        let scrimBri = min(max(b * 0.26, 0.10), 0.18)
+        let bottomBri = min(max(scrimBri * 0.72, 0.07), 0.13)
+        let cardSat = min(max(scrimSat * 0.78, 0.20), 0.36)
+        let cardBri = min(max(scrimBri * 1.55, 0.20), 0.28)
+
+        return (
+            Color(hue: Double(h), saturation: Double(scrimSat), brightness: Double(scrimBri)),
+            Color(hue: Double(h), saturation: Double(scrimSat), brightness: Double(bottomBri)),
+            Color(hue: Double(h), saturation: Double(cardSat), brightness: Double(cardBri))
+        )
     }
 
     private var deepBottomCanvasColor: Color {
-        artworkHarmony.deepCanvas
+        deepScrimPalette.bottomScrim
     }
 
     private var initialFocusTarget: PickerFocus? {
@@ -351,12 +377,12 @@ struct StreamPickerSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 topBackButton
                     .padding(.leading, AuraDesignMetrics.screenHorizontalInset)
-                    .padding(.top, 50)
+                    .padding(.top, 52)
 
                 Spacer(minLength: 0)
 
                 bottomCinemaShelf(items: currentItems)
-                    .padding(.bottom, 54)
+                    .padding(.bottom, 64)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
@@ -415,14 +441,14 @@ struct StreamPickerSheet: View {
         Button(action: onDismiss) {
             HStack(spacing: 10) {
                 Image(systemName: "chevron.left")
-                    .font(.caption2.weight(.semibold))
+                    .font(.caption.weight(.medium))
                     .flipsForRightToLeftLayoutDirection(true)
                 Text(title)
-                    .font(.caption2.weight(.medium))
+                    .font(.caption.weight(.medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 6)
+            .foregroundStyle(Color.white.opacity(focusedControl == .close ? 0.96 : 0.72))
+            .padding(.horizontal, 4)
             .padding(.vertical, 2)
         }
         .buttonStyle(.plain)
@@ -433,15 +459,13 @@ struct StreamPickerSheet: View {
         .accessibilityLabel("Back to \(title)")
     }
 
-    // MARK: - Unobstructed Upper ~60% Cinematic Backdrop + Color-Matched Scrim Melt
+    // MARK: - Unobstructed Upper ~42% Cinematic Backdrop + Velvet Artwork-Derived Midnight Scrim
 
     private var upperBackdropLayer: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
             let height = geometry.size.height
-            let backdropHeight = height * 0.78
-            let scrimTint = localizedScrimTint
-            let baseDark = deepBottomCanvasColor
+            let palette = deepScrimPalette
 
             ZStack(alignment: .top) {
                 Group {
@@ -457,47 +481,36 @@ struct StreamPickerSheet: View {
                             image
                                 .resizable()
                                 .aspectRatio(contentMode: .fill)
-                                .frame(width: width, height: backdropHeight, alignment: .top)
+                                .frame(width: width, height: height, alignment: .top)
                                 .clipped()
                         } placeholder: {
-                            Color.auraSurface
-                                .frame(width: width, height: backdropHeight)
+                            palette.scrim
+                                .frame(width: width, height: height)
                         }
                     } else {
                         LinearGradient(
-                            colors: [Color.auraSurface, baseDark],
+                            colors: [palette.cardTint, palette.bottomScrim],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(width: width, height: backdropHeight)
+                        .frame(width: width, height: height)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
-                // Dynamic poster-derived lower-half color gradient keeping the upper ~60% artwork clean & unobstructed
+                // Smooth velvet artwork-derived midnight melt keeping upper ~42% completely crisp
                 LinearGradient(
                     stops: [
-                        .init(color: .clear, location: 0.0),
-                        .init(color: .clear, location: 0.44),
-                        .init(color: scrimTint.opacity(0.62), location: 0.62),
-                        .init(color: scrimTint.opacity(0.88), location: 0.80),
-                        .init(color: baseDark.opacity(0.94), location: 1.0)
+                        .init(color: .clear, location: 0.00),
+                        .init(color: .clear, location: 0.42),
+                        .init(color: palette.scrim.opacity(0.32), location: 0.56),
+                        .init(color: palette.scrim.opacity(0.72), location: 0.68),
+                        .init(color: palette.scrim.opacity(0.94), location: 0.80),
+                        .init(color: palette.bottomScrim.opacity(1.00), location: 1.00)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
-
-                if !reduceTransparency {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.48),
-                            .init(color: scrimTint.opacity(0.54), location: 0.76),
-                            .init(color: Color.black.opacity(0.38), location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                }
             }
             .frame(width: width, height: height, alignment: .top)
         }
@@ -509,14 +522,26 @@ struct StreamPickerSheet: View {
     // MARK: - Minimalist Lower-Left Title + Bottom Horizontal Stream Shelf
 
     private func bottomCinemaShelf(items: [AuraIdentifiedStream]) -> some View {
-        VStack(alignment: .leading, spacing: 26) {
+        VStack(alignment: .leading, spacing: 36) {
             HStack(alignment: .center, spacing: 16) {
-                Text(title.uppercased())
-                    .font(.title2.weight(.bold))
-                    .tracking(0.8)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                if let tmdbId, let logoPath, !logoPath.isEmpty {
+                    TitleLogoView(
+                        title: title.uppercased(),
+                        mediaType: mediaType,
+                        tmdbId: tmdbId,
+                        preloadedLogoPath: logoPath,
+                        maxWidth: 520,
+                        maxHeight: 62,
+                        alignment: .leading
+                    )
+                } else {
+                    Text(title.uppercased())
+                        .font(.title2.weight(.bold))
+                        .tracking(1.0)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
 
                 if isLoadingMore && !streams.isEmpty {
                     ProgressView()
@@ -606,24 +631,26 @@ struct StreamPickerSheet: View {
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 ScrollViewReader { proxy in
-                    LazyHStack(spacing: 24) {
+                    LazyHStack(spacing: 32) {
                         ForEach(items, id: \.stableId) { item in
+                            let cardFocused = focusedControl == .stream(item.stableId)
                             StreamPickerCardView(
                                 index: item.index,
                                 stream: item.stream,
                                 isActive: AuraStreamPickerIdentity.matchesSelected(item.stream, selected: selectedStream),
-                                isFocused: focusedControl == .stream(item.stableId),
+                                isFocused: cardFocused,
                                 lines: AuraStreamPresentationHelper.minimalistCardLines(for: item.stream, index: item.index),
-                                harmony: artworkHarmony,
+                                deepCardTint: deepScrimPalette.cardTint,
                                 onSelect: { onSelect(item.stream) }
                             )
                             .equatable()
+                            .zIndex(cardFocused ? 10 : 0)
                             .focused($focusedControl, equals: .stream(item.stableId))
                             .id(item.stableId)
                         }
                     }
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 8)
                     .onChange(of: focusedControl) { _, target in
                         if case .stream(let stableId) = target {
                             withAnimation(AuraAccessibility.effectiveAnimation(.easeInOut(duration: 0.18), reduceMotion: reduceMotion)) {
@@ -665,7 +692,13 @@ private struct StreamShelfStatusSurfaceModifier: ViewModifier {
     }
 }
 
-// MARK: - Minimalist 2-Line Native Liquid Glass Stream Card
+// MARK: - Minimalist 2-Line Native Liquid Glass & Pearlescent White-Focus Stream Card
+
+private struct AuraPlatterFreeStreamCardButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
 
 private struct StreamPickerCardView: View, Equatable {
     let index: Int
@@ -673,9 +706,10 @@ private struct StreamPickerCardView: View, Equatable {
     let isActive: Bool
     let isFocused: Bool
     let lines: AuraMinimalistStreamLines
-    let harmony: AuraArtworkColorHarmony
+    let deepCardTint: Color
     let onSelect: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     static func == (lhs: StreamPickerCardView, rhs: StreamPickerCardView) -> Bool {
@@ -684,7 +718,7 @@ private struct StreamPickerCardView: View, Equatable {
         lhs.isActive == rhs.isActive &&
         lhs.isFocused == rhs.isFocused &&
         lhs.lines == rhs.lines &&
-        lhs.harmony == rhs.harmony
+        lhs.deepCardTint == rhs.deepCardTint
     }
 
     private var cardAccessibilityLabel: String {
@@ -694,38 +728,58 @@ private struct StreamPickerCardView: View, Equatable {
     }
 
     var body: some View {
-        let cardShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let cardShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
 
         Button(action: onSelect) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(lines.resolutionLine)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.primary)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(isFocused ? Color(red: 10.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0) : .white)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 if let detailLine = lines.detailLine {
                     Text(detailLine)
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(
+                            isFocused
+                                ? Color(red: 0.16, green: 0.19, blue: 0.24).opacity(0.85)
+                                : Color.white.opacity(0.76)
+                        )
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 20)
-            .frame(width: 416, height: 112, alignment: .leading)
+            .padding(.leading, 26)
+            .padding(.trailing, 24)
+            .frame(width: 416, height: 124, alignment: .leading)
             .modifier(
                 StreamCardSurfaceModifier(
                     shape: cardShape,
-                    isActive: isActive,
-                    harmony: harmony,
+                    isFocused: isFocused,
+                    deepCardTint: deepCardTint,
                     reduceTransparency: reduceTransparency
                 )
             )
+            .scaleEffect(isFocused && !reduceMotion ? 1.05 : 1.0)
+            .shadow(
+                color: isFocused ? Color.white.opacity(0.28) : .clear,
+                radius: isFocused ? 18 : 0,
+                x: 0,
+                y: isFocused ? 2 : 0
+            )
+            .shadow(
+                color: isFocused ? Color(red: 1.0, green: 0.97, blue: 0.90).opacity(0.18) : .clear,
+                radius: isFocused ? 34 : 0,
+                x: 0,
+                y: isFocused ? 8 : 0
+            )
+            .animation(
+                reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82),
+                value: isFocused
+            )
         }
-        .buttonStyle(.card)
-        .buttonBorderShape(.roundedRectangle(radius: 18))
+        .buttonStyle(AuraPlatterFreeStreamCardButtonStyle())
         .accessibilityIdentifier("stream-card-\(index)")
         .accessibilityLabel(cardAccessibilityLabel)
         .accessibilityValue(isActive ? "Current" : "")
@@ -735,26 +789,39 @@ private struct StreamPickerCardView: View, Equatable {
 
 private struct StreamCardSurfaceModifier: ViewModifier {
     let shape: RoundedRectangle
-    let isActive: Bool
-    let harmony: AuraArtworkColorHarmony
+    let isFocused: Bool
+    let deepCardTint: Color
     let reduceTransparency: Bool
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if reduceTransparency {
+        if isFocused {
             content
-                .background(AuraColorSystem.reducedTransparencySurface, in: shape)
+                .background(
+                    LinearGradient(
+                        colors: [
+                            Color.white,
+                            Color(red: 0.949, green: 0.957, blue: 0.969)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    in: shape
+                )
                 .overlay(
-                    shape.strokeBorder(Color.white.opacity(isActive ? 0.42 : 0.16), lineWidth: isActive ? 1.5 : 1.0)
+                    shape.strokeBorder(Color.white.opacity(0.95), lineWidth: 1)
+                )
+        } else if reduceTransparency {
+            content
+                .background(deepCardTint.opacity(0.92), in: shape)
+                .overlay(
+                    shape.strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
                 )
         } else {
             content
-                .glassEffect(.regular.tint(harmony.cardTint.opacity(0.55)), in: shape)
+                .glassEffect(.regular.tint(deepCardTint.opacity(0.58)), in: shape)
                 .overlay(
-                    shape.strokeBorder(
-                        harmony.borderTint.opacity(isActive ? 0.56 : 0.28),
-                        lineWidth: isActive ? 1.5 : 1.0
-                    )
+                    shape.strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
                 )
         }
     }
