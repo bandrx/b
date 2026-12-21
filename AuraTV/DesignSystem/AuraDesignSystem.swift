@@ -374,6 +374,12 @@ struct AuraNativeCapsuleButton: View {
     }
 }
 
+private struct AuraPlatterFreeHeroButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
+
 /// Genuine native primary Play/Resume capsule button with approved A4-2-52 compact icon-only Play mode,
 /// optional inline progress track, and long-press stream picker support.
 struct AuraNativePlayCapsuleButton: View {
@@ -382,25 +388,40 @@ struct AuraNativePlayCapsuleButton: View {
     var iconOnly: Bool = false
     var prominentHeroSize: Bool = false
     var glassTint: Color? = nil
+    var isFocusedExternally: Bool? = nil
     var onLongPress: (() -> Void)? = nil
     let action: () -> Void
 
-    @Environment(\.isFocused) private var isFocused
+    @Environment(\.isFocused) private var envIsFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var suppressTapUntil: CFAbsoluteTime = 0
+
+    private var effectiveFocused: Bool {
+        isFocusedExternally ?? envIsFocused
+    }
 
     var body: some View {
         Group {
             if let glassTint {
                 playButton
-                    .buttonStyle(.glassProminent)
-                    .tint(glassTint)
+                    .buttonStyle(AuraPlatterFreeHeroButtonStyle())
+                    .modifier(
+                        AuraHarmonyHeroSurfaceModifier(
+                            shape: Capsule(style: .continuous),
+                            glassTint: glassTint,
+                            isFocused: effectiveFocused,
+                            reduceMotion: reduceMotion,
+                            reduceTransparency: reduceTransparency
+                        )
+                    )
             } else {
                 playButton
                     .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
             }
         }
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
         .accessibilityLabel(title)
         .accessibilityHint("Starts playback. Press and hold to choose another stream.")
         .onPlayPauseCommand {
@@ -414,9 +435,14 @@ struct AuraNativePlayCapsuleButton: View {
             action()
         } label: {
             labelContent
+                .foregroundStyle(
+                    glassTint != nil
+                        ? (effectiveFocused ? Color(red: 13.0 / 255.0, green: 17.0 / 255.0, blue: 23.0 / 255.0) : Color.white.opacity(0.95))
+                        : Color.primary
+                )
                 .background {
                     if let onLongPress {
-                        TvOSPlayLongPressBridge(isEnabled: isFocused) {
+                        TvOSPlayLongPressBridge(isEnabled: effectiveFocused) {
                             suppressTapUntil = CFAbsoluteTimeGetCurrent() + 1.1
                             onLongPress()
                         }
@@ -427,16 +453,16 @@ struct AuraNativePlayCapsuleButton: View {
 
     @ViewBuilder
     private var labelContent: some View {
-        let minHeight: CGFloat = prominentHeroSize ? 46 : 32
+        let minHeight: CGFloat = glassTint != nil ? (prominentHeroSize ? 62 : 48) : (prominentHeroSize ? 46 : 32)
         if let progress, progress > 0 && progress < 0.90 {
             AuraNativePlayProgressLabel(remainingTimeText: title, progress: progress)
-                .padding(.horizontal, prominentHeroSize ? 20 : 14)
+                .padding(.horizontal, glassTint != nil ? (prominentHeroSize ? 28 : 20) : (prominentHeroSize ? 20 : 14))
                 .frame(minHeight: minHeight)
         } else if iconOnly {
             Image(systemName: AuraSymbols.play)
                 .font(prominentHeroSize ? .caption.weight(.bold) : AuraTypography.actionLabel)
                 .frame(
-                    minWidth: prominentHeroSize ? 104 : AuraDesignMetrics.detailPlayIconCapsuleMinWidth,
+                    minWidth: glassTint != nil ? (prominentHeroSize ? 148 : 88) : (prominentHeroSize ? 104 : AuraDesignMetrics.detailPlayIconCapsuleMinWidth),
                     minHeight: minHeight
                 )
         } else {
@@ -447,9 +473,58 @@ struct AuraNativePlayCapsuleButton: View {
                     .font(AuraTypography.actionLabel)
                     .lineLimit(1)
             }
-            .padding(.horizontal, prominentHeroSize ? 20 : 14)
+            .padding(.horizontal, glassTint != nil ? (prominentHeroSize ? 28 : 20) : (prominentHeroSize ? 20 : 14))
             .frame(minHeight: minHeight)
         }
+    }
+}
+
+/// Shared poster-derived Liquid Glass (unfocused) + pearlescent white (focused) hero button surface.
+private struct AuraHarmonyHeroSurfaceModifier<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let glassTint: Color
+    let isFocused: Bool
+    let reduceMotion: Bool
+    let reduceTransparency: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if isFocused {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                Color.white,
+                                Color(red: 245.0 / 255.0, green: 246.0 / 255.0, blue: 249.0 / 255.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                } else if reduceTransparency {
+                    shape.fill(glassTint.opacity(0.92))
+                } else {
+                    Color.clear
+                        .glassEffect(.regular.tint(glassTint.opacity(0.60)), in: shape)
+                }
+            }
+            .overlay(
+                shape.strokeBorder(
+                    isFocused ? Color.white.opacity(0.95) : Color.white.opacity(0.24),
+                    lineWidth: 1
+                )
+            )
+            .scaleEffect(isFocused && !reduceMotion ? 1.06 : 1.0)
+            .shadow(
+                color: isFocused ? Color.white.opacity(0.28) : .clear,
+                radius: isFocused ? 16 : 0,
+                x: 0,
+                y: isFocused ? 3 : 0
+            )
+            .animation(
+                reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82),
+                value: isFocused
+            )
     }
 }
 
@@ -462,38 +537,61 @@ struct AuraNativeCircleButton: View {
     var prominent: Bool = false
     var prominentHeroSize: Bool = false
     var glassTint: Color? = nil
+    var isFocusedExternally: Bool? = nil
     let action: () -> Void
+
+    @Environment(\.isFocused) private var envIsFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var effectiveFocused: Bool {
+        isFocusedExternally ?? envIsFocused
+    }
 
     var body: some View {
         Group {
             if let glassTint {
                 Button(action: action) {
                     iconLabel
+                        .foregroundStyle(
+                            effectiveFocused
+                                ? Color(red: 13.0 / 255.0, green: 17.0 / 255.0, blue: 23.0 / 255.0)
+                                : Color.white.opacity(0.95)
+                        )
                 }
-                .buttonStyle(.glassProminent)
-                .tint(glassTint)
+                .buttonStyle(AuraPlatterFreeHeroButtonStyle())
+                .modifier(
+                    AuraHarmonyHeroSurfaceModifier(
+                        shape: Circle(),
+                        glassTint: glassTint,
+                        isFocused: effectiveFocused,
+                        reduceMotion: reduceMotion,
+                        reduceTransparency: reduceTransparency
+                    )
+                )
             } else if prominent {
                 Button(action: action) {
                     iconLabel
                 }
                 .buttonStyle(.glassProminent)
+                .buttonBorderShape(.circle)
+                .controlSize(.small)
             } else {
                 Button(action: action) {
                     iconLabel
                 }
                 .buttonStyle(.glass)
-                .tint(Color.black.opacity(0.55))
+                .buttonBorderShape(.circle)
+                .controlSize(.small)
             }
         }
-        .buttonBorderShape(.circle)
-        .controlSize(.small)
         .accessibilityLabel(accessibilityTitle)
         .accessibilityHint(accessibilityHintText ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var iconLabel: some View {
-        let diameter: CGFloat = prominentHeroSize ? 46 : 36
+        let diameter: CGFloat = glassTint != nil ? (prominentHeroSize ? 62 : 48) : (prominentHeroSize ? 46 : 36)
         return Image(systemName: systemImage)
             .font(prominentHeroSize ? .caption2.weight(.semibold) : AuraTypography.actionLabel)
             .frame(width: diameter, height: diameter)
@@ -576,22 +674,45 @@ struct AuraNativeMoreMenu<MenuContent: View>: View {
     var accessibilityTitle: String = "More Options"
     var prominentHeroSize: Bool = false
     var glassTint: Color? = nil
+    var isFocusedExternally: Bool? = nil
     @ViewBuilder var menuContent: () -> MenuContent
+
+    @Environment(\.isFocused) private var envIsFocused
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var effectiveFocused: Bool {
+        isFocusedExternally ?? envIsFocused
+    }
 
     var body: some View {
         Group {
             if let glassTint {
                 menuControl
-                    .buttonStyle(.glassProminent)
-                    .tint(glassTint)
+                    .buttonStyle(.plain)
+                    .buttonBorderShape(.circle)
+                    .controlSize(.small)
+                    .background {
+                        if !effectiveFocused {
+                            if reduceTransparency {
+                                Circle().fill(glassTint.opacity(0.92))
+                            } else {
+                                Color.clear
+                                    .glassEffect(.regular.tint(glassTint.opacity(0.60)), in: Circle())
+                            }
+                        }
+                    }
+                    .overlay {
+                        if !effectiveFocused {
+                            Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
+                        }
+                    }
             } else {
                 menuControl
                     .buttonStyle(.glass)
-                    .tint(Color.black.opacity(0.55))
+                    .buttonBorderShape(.circle)
+                    .controlSize(.small)
             }
         }
-        .buttonBorderShape(.circle)
-        .controlSize(.small)
         .accessibilityLabel(accessibilityTitle)
     }
 
@@ -602,6 +723,11 @@ struct AuraNativeMoreMenu<MenuContent: View>: View {
         } label: {
             Image(systemName: AuraSymbols.more)
                 .font(prominentHeroSize ? .caption2.weight(.semibold) : AuraTypography.actionLabel)
+                .foregroundStyle(
+                    glassTint != nil
+                        ? (effectiveFocused ? Color(red: 13.0 / 255.0, green: 17.0 / 255.0, blue: 23.0 / 255.0) : Color.white.opacity(0.95))
+                        : Color.primary
+                )
                 .frame(width: diameter, height: diameter)
         }
         .menuStyle(.button)
@@ -758,7 +884,7 @@ struct AuraMediaMetadataLineView: View {
     var fallbackText: String? = nil
     var placement: RatingPlacement = .afterYear
     var font: Font? = nil
-    var fontSize: CGFloat = 18
+    var fontSize: CGFloat = 23
     var starSize: CGFloat? = nil
     var foregroundColor: Color = AuraColorSystem.metadataGray
     var starColor: Color = AuraColorSystem.metadataGray
@@ -1132,7 +1258,7 @@ enum AuraMetadataAttributedStringBuilder {
     @MainActor
     static func make(
         text: String,
-        fontSize: CGFloat = 18,
+        fontSize: CGFloat = 23,
         textColor: UIColor = UIColor(white: 0.64, alpha: 1.0)
     ) -> NSAttributedString {
         let font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
@@ -1240,6 +1366,7 @@ final class AuraParallaxCardControl: UIButton {
         posterImageView.contentMode = .scaleToFill
         posterImageView.clipsToBounds = false
         posterImageView.adjustsImageWhenAncestorFocused = true
+        posterImageView.masksFocusEffectToContents = true
         posterImageView.isUserInteractionEnabled = false
         addSubview(posterImageView)
 
@@ -1309,7 +1436,7 @@ final class AuraParallaxCardControl: UIButton {
             .withTintColor(UIColor.white.withAlphaComponent(0.92), renderingMode: .alwaysOriginal)
         spoilerLabel.text = "Spoiler Shield"
         spoilerLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-            for: UIFont.systemFont(ofSize: 18, weight: .semibold)
+            for: UIFont.systemFont(ofSize: 23, weight: .semibold)
         )
         spoilerLabel.adjustsFontForContentSizeCategory = true
         spoilerLabel.textColor = UIColor.white.withAlphaComponent(0.92)
@@ -1335,7 +1462,7 @@ final class AuraParallaxCardControl: UIButton {
         overlayClipContainer.addSubview(insetStackView)
 
         insetTitleLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-            for: UIFont.systemFont(ofSize: 18, weight: .semibold)
+            for: UIFont.systemFont(ofSize: 23, weight: .semibold)
         )
         insetTitleLabel.adjustsFontForContentSizeCategory = true
         insetTitleLabel.textColor = .white
@@ -1385,7 +1512,7 @@ final class AuraParallaxCardControl: UIButton {
 
         topLeadingBadgeLabel.translatesAutoresizingMaskIntoConstraints = false
         topLeadingBadgeLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-            for: UIFont.systemFont(ofSize: 18, weight: .bold)
+            for: UIFont.systemFont(ofSize: 23, weight: .bold)
         )
         topLeadingBadgeLabel.adjustsFontForContentSizeCategory = true
         topLeadingBadgeLabel.textColor = .black
@@ -1505,7 +1632,7 @@ final class AuraParallaxCardControl: UIButton {
         coordinator.addCoordinatedAnimations {
             self.overlayClipContainer.layer.borderWidth = focusedNow ? 2.0 : 0.0
             self.overlayClipContainer.layer.borderColor = focusedNow
-                ? UIColor.white.withAlphaComponent(0.52).cgColor
+                ? UIColor.white.withAlphaComponent(0.80).cgColor
                 : UIColor.clear.cgColor
             self.focusPlayContainer.isHidden = !showPlay && self.focusPlayContainer.alpha < 0.01
             self.focusPlayContainer.alpha = showPlay ? 1.0 : 0.0
@@ -1785,7 +1912,7 @@ final class AuraParallaxCaptionHostView: UIView {
         addSubview(captionStackView)
 
         titleLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-            for: UIFont.systemFont(ofSize: 19, weight: .semibold)
+            for: UIFont.systemFont(ofSize: 25, weight: .semibold)
         )
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.textColor = UIColor.white.withAlphaComponent(0.92)
@@ -1793,7 +1920,7 @@ final class AuraParallaxCaptionHostView: UIView {
         titleLabel.lineBreakMode = .byTruncatingTail
 
         subtitleLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-            for: UIFont.monospacedDigitSystemFont(ofSize: 18, weight: .medium)
+            for: UIFont.monospacedDigitSystemFont(ofSize: 23, weight: .medium)
         )
         subtitleLabel.adjustsFontForContentSizeCategory = true
         subtitleLabel.textColor = UIColor(white: 0.64, alpha: 1.0)
@@ -1888,7 +2015,7 @@ final class AuraParallaxCaptionHostView: UIView {
             if let subtitle = item.subtitle, !subtitle.isEmpty {
                 subtitleLabel.attributedText = AuraMetadataAttributedStringBuilder.make(
                     text: subtitle,
-                    fontSize: 18
+                    fontSize: 23
                 )
             } else {
                 subtitleLabel.attributedText = nil
@@ -1913,7 +2040,7 @@ struct AuraFocusableParallaxCardView: UIViewRepresentable {
     @Environment(\.displayScale) private var displayScale
 
     static func totalHeight(for cardSize: CGSize, hasCaption: Bool) -> CGFloat {
-        hasCaption ? (cardSize.height + 78) : cardSize.height
+        hasCaption ? (cardSize.height + 88) : cardSize.height
     }
 
     final class Coordinator {

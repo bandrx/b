@@ -96,7 +96,7 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
         )
         let isSquareOrPortrait = cardSize.height >= cardSize.width
         let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
-            paths: isSquareOrPortrait ? model.orderedPosterCandidatePaths : model.orderedBackdropCandidatePaths,
+            paths: model.orderedBackdropCandidatePaths,
             role: .catalogCard
         )
         let cardItem = AuraParallaxCardItem(

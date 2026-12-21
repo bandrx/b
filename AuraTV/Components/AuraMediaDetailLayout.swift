@@ -152,7 +152,6 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
                     VStack(alignment: .leading, spacing: sectionSpacing) {
                         heroContent()
                             .environment(\.auraDetailHeroRevealStage, reduceMotion ? 3 : heroRevealStage)
-                            .environment(\.auraDetailArtworkHarmony, artworkHarmony)
                             .padding(.bottom, heroBottomInset)
                             .frame(
                                 maxWidth: geometry.size.width * 0.62,
@@ -166,6 +165,7 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
 
                         Spacer().frame(height: 60)
                     }
+                    .environment(\.auraDetailArtworkHarmony, artworkHarmony)
                 }
                 .scrollClipDisabled()
                 .contentMargins(.all, 0, for: .scrollContent)
@@ -467,15 +467,18 @@ struct AuraDetailActionBar<ExtraMenuContent: View>: View {
         let isResuming = (resumeProgress ?? 0) > 0 && (resumeProgress ?? 0) < 0.90
         let buttonTitle = isResuming ? (resumeLabel ?? playAccessibilityLabel) : playAccessibilityLabel
 
-        // Use untinted native tvOS 27.2 Liquid Glass so Play, +, ✓, and ⋯ flip cleanly to crisp
-        // dark icons on luminous white glass on focus (zero washed-out contrast from dark custom tints).
+        // Unified poster-derived Liquid Glass tint for all four hero buttons (Play/Resume, +, ✓, ⋯)
+        // with crisp white symbols unfocused and pearlescent white + dark ink on focus.
+        let heroGlassTint = artworkHarmony.cardTint
+
         AuraNativeGlassActionGroup(spacing: AuraDesignMetrics.detailActionSpacing) {
             AuraNativePlayCapsuleButton(
                 title: buttonTitle,
                 progress: isResuming ? resumeProgress : nil,
                 iconOnly: !isResuming,
                 prominentHeroSize: true,
-                glassTint: nil,
+                glassTint: heroGlassTint,
+                isFocusedExternally: focusedButton.wrappedValue == .play,
                 onLongPress: {
                     onFocusRecorded(.play)
                     onPlay(true)
@@ -492,7 +495,8 @@ struct AuraDetailActionBar<ExtraMenuContent: View>: View {
                 accessibilityTitle: isInWatchlist ? "Remove from Watchlist" : "Add to Watchlist",
                 isSelected: isInWatchlist,
                 prominentHeroSize: true,
-                glassTint: nil
+                glassTint: heroGlassTint,
+                isFocusedExternally: focusedButton.wrappedValue == .watchlist
             ) {
                 onFocusRecorded(.watchlist)
                 onToggleWatchlist()
@@ -505,7 +509,8 @@ struct AuraDetailActionBar<ExtraMenuContent: View>: View {
                 accessibilityTitle: isWatched ? "Marked as Watched" : "Mark as Watched",
                 isSelected: isWatched,
                 prominentHeroSize: true,
-                glassTint: nil
+                glassTint: heroGlassTint,
+                isFocusedExternally: focusedButton.wrappedValue == .watched
             ) {
                 onFocusRecorded(.watched)
                 onToggleWatched()
@@ -513,7 +518,11 @@ struct AuraDetailActionBar<ExtraMenuContent: View>: View {
             .focused(focusedButton, equals: .watched)
             .accessibilityIdentifier("detail-watched-button")
 
-            AuraNativeMoreMenu(prominentHeroSize: true, glassTint: nil) {
+            AuraNativeMoreMenu(
+                prominentHeroSize: true,
+                glassTint: heroGlassTint,
+                isFocusedExternally: focusedButton.wrappedValue == .more
+            ) {
                 Button {
                     onFocusRecorded(.more)
                     onPlay(true)
@@ -664,24 +673,37 @@ private struct AuraSeasonTabButton: View {
     var focusedSeasonNumber: FocusState<Int?>.Binding
     let action: () -> Void
 
-    @ScaledMetric(relativeTo: .callout) private var labelFontSize: CGFloat = 21
+    @Environment(\.auraDetailArtworkHarmony) private var artworkHarmony
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var isTabFocused: Bool {
+        focusedSeasonNumber.wrappedValue == seasonNumber
+    }
 
     var body: some View {
-        Group {
-            if isSelected {
-                Button(action: action) {
-                    tabLabel
-                }
-                .buttonStyle(.glass)
-            } else {
-                Button(action: action) {
-                    tabLabel
-                }
-                .buttonStyle(.plain)
-            }
+        let capsuleShape = Capsule(style: .continuous)
+
+        Button(action: action) {
+            tabLabel
         }
+        .buttonStyle(.plain)
         .buttonBorderShape(.capsule)
         .controlSize(.small)
+        .background {
+            if isSelected && !isTabFocused {
+                if reduceTransparency {
+                    capsuleShape.fill(artworkHarmony.cardTint.opacity(0.92))
+                } else {
+                    Color.clear
+                        .glassEffect(.regular.tint(artworkHarmony.cardTint.opacity(0.60)), in: capsuleShape)
+                }
+            }
+        }
+        .overlay {
+            if isSelected && !isTabFocused {
+                capsuleShape.strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
+            }
+        }
         .focused(focusedSeasonNumber, equals: seasonNumber)
         .accessibilityIdentifier("series-season-pill-\(seasonNumber)")
         .accessibilityLabel(title)
@@ -693,9 +715,14 @@ private struct AuraSeasonTabButton: View {
     private var tabLabel: some View {
         Text(title)
             .font(.caption.weight(isSelected ? .semibold : .medium))
+            .foregroundStyle(
+                isTabFocused
+                    ? Color(red: 13.0 / 255.0, green: 17.0 / 255.0, blue: 23.0 / 255.0)
+                    : (isSelected ? Color.white.opacity(0.95) : Color.white.opacity(0.72))
+            )
             .lineLimit(1)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 32)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 34)
     }
 }
 

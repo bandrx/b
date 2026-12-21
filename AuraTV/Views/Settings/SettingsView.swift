@@ -1790,7 +1790,7 @@ private struct SettingsSubtitleStylePreviewView: View {
                                 Spacer()
 
                                 Text(preset.subtitle)
-                                    .font(.footnote)
+                                    .font(.caption2)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
 
