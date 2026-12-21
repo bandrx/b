@@ -601,7 +601,7 @@ struct AuraHorizontalSeasonSelector: View {
     private var seasonScrollBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             ScrollViewReader { proxy in
-                HStack(spacing: 36) {
+                HStack(spacing: 24) {
                     ForEach(seasons) { season in
                         AuraSeasonTabButton(
                             title: AuraSeasonDisplayOrdering.label(for: season),
@@ -711,6 +711,8 @@ private struct AuraSeasonTabButton: View {
                             Color.clear
                                 .glassEffect(.regular.tint(artworkHarmony.cardTint.opacity(0.60)), in: capsuleShape)
                         }
+                    } else {
+                        capsuleShape.fill(Color.white.opacity(0.001))
                     }
                 }
                 .overlay {
