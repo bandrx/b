@@ -721,8 +721,8 @@ private struct AuraSeasonTabButton: View {
                     : (isSelected ? Color.white.opacity(0.95) : Color.white.opacity(0.72))
             )
             .lineLimit(1)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 34)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
     }
 }
 
