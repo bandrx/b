@@ -94,9 +94,9 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
             fallbackText: model.fallbackSubtitle,
             placement: .afterYear
         )
-        let isSquareOrPortrait = cardSize.height >= cardSize.width
+        let isVerticalPortrait = cardSize.height > cardSize.width
         let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
-            paths: model.orderedBackdropCandidatePaths,
+            paths: isVerticalPortrait ? model.orderedPosterCandidatePaths : model.orderedBackdropCandidatePaths,
             role: .catalogCard
         )
         let cardItem = AuraParallaxCardItem(
@@ -106,11 +106,11 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
             accessibilityHint: "Opens \(model.mediaType == "series" ? "series" : "movie") details",
             candidateURLs: candidateURLs,
             role: .catalogCard,
-            cropAlignment: isSquareOrPortrait ? .center : .top,
+            cropAlignment: isVerticalPortrait ? .center : .top,
             placeholderIcon: model.placeholderIcon,
             title: model.title,
-            subtitle: isSquareOrPortrait ? nil : subtitle,
-            showCaptionOnlyWhenFocused: isSquareOrPortrait,
+            subtitle: isVerticalPortrait ? nil : subtitle,
+            showCaptionOnlyWhenFocused: isVerticalPortrait,
             overlaySpec: AuraParallaxCardOverlaySpec(
                 isWatched: model.isWatched
             )
@@ -119,7 +119,7 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
         AuraFocusableParallaxCardView(
             item: cardItem,
             cardSize: cardSize,
-            cornerRadius: AuraDesignMetrics.cardCornerRadius,
+            cornerRadius: isVerticalPortrait ? AuraDesignMetrics.catalogPosterCornerRadius : AuraDesignMetrics.cardCornerRadius,
             onSelect: { navigateToDetail = true },
             onFocusChanged: { focused in
                 if focused {
@@ -387,11 +387,11 @@ struct AuraCatalogLayoutView<
     var body: some View {
         GeometryReader { geometry in
             let horizontalInset = AuraDesignMetrics.screenHorizontalInset
-            let spacing = AuraDesignMetrics.catalogSquareSpacing
-            let columnCount = dynamicTypeSize.isAccessibilitySize ? 3 : AuraDesignMetrics.catalogSquareColumns
+            let spacing = AuraDesignMetrics.catalogPosterSpacing
+            let columnCount = dynamicTypeSize.isAccessibilitySize ? 4 : AuraDesignMetrics.catalogPosterColumns
             let totalWidth = geometry.size.width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing
             let availableWidth = max(totalWidth - (horizontalInset * 2), 320)
-            let cardSize = AuraDesignMetrics.catalogSquareGridCardSize(
+            let cardSize = AuraDesignMetrics.catalogPosterGridCardSize(
                 forAvailableWidth: availableWidth,
                 spacing: spacing,
                 columns: columnCount
@@ -427,7 +427,7 @@ struct AuraCatalogLayoutView<
                             } else {
                                 LazyVGrid(
                                     columns: gridColumns,
-                                    spacing: AuraDesignMetrics.catalogSquareRowVerticalSpacing
+                                    spacing: AuraDesignMetrics.catalogPosterRowVerticalSpacing
                                 ) {
                                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                         cardBuilder(item, index, cardSize, $focusedItemId)

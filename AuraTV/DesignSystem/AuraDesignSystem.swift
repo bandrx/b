@@ -183,7 +183,7 @@ enum AuraDesignMetrics {
     /// Text-to-text spacing between bare `.plain` capsule season tabs accounting for tvOS 27.2's
     /// outward `.plain` focus capsule projection so adjacent focus frames never overlap.
     static let detailSeasonTextSpacing: CGFloat = 62
-    static let detailCastAvatarSize: CGFloat = 180
+    static let detailCastAvatarSize: CGFloat = 240
 
     /// Featured 16:9 Continue Watching card geometry aligned with Home shelves.
     static let continueWatchingCardSize = CGSize(width: 336, height: 189)
@@ -197,10 +197,11 @@ enum AuraDesignMetrics {
     static let catalogSquareSpacing: CGFloat = 40
     static let catalogSquareRowVerticalSpacing: CGFloat = 44
     static let catalogSquareCardSize = CGSize(width: 320, height: 320)
-    /// Shared 6-column 2:3 vertical portrait catalog grid layout constants.
+    /// Shared 6-column 2:3 vertical portrait catalog grid layout constants (Movies, Series, Collections).
     static let catalogPosterColumns: Int = 6
-    static let catalogPosterSpacing: CGFloat = 40
+    static let catalogPosterSpacing: CGFloat = 36
     static let catalogPosterRowVerticalSpacing: CGFloat = 44
+    static let catalogPosterCornerRadius: CGFloat = 16
     static let catalogHeroHeaderHeight: CGFloat = 780
     static let catalogGridTopOffset: CGFloat = 532
 
@@ -226,7 +227,7 @@ enum AuraDesignMetrics {
         let safeColumns = max(columns, 1)
         let totalSpacing = spacing * CGFloat(max(safeColumns - 1, 0))
         let rawWidth = max(180, floor((availableWidth - totalSpacing) / CGFloat(safeColumns)))
-        let snappedWidth = max(180, floor(rawWidth / 2.0) * 2.0)
+        let snappedWidth = (safeColumns == 6 && rawWidth >= 260) ? 260 : max(180, floor(rawWidth / 2.0) * 2.0)
         let exactHeight = snappedWidth * 3.0 / 2.0
         return CGSize(width: snappedWidth, height: exactHeight)
     }
@@ -404,19 +405,10 @@ struct AuraNativePlayCapsuleButton: View {
     var body: some View {
         Group {
             if let glassTint {
-                playButton
+                playButton(glassTint: glassTint)
                     .buttonStyle(AuraPlatterFreeHeroButtonStyle())
-                    .modifier(
-                        AuraHarmonyHeroSurfaceModifier(
-                            shape: Capsule(style: .continuous),
-                            glassTint: glassTint,
-                            isFocused: effectiveFocused,
-                            reduceMotion: reduceMotion,
-                            reduceTransparency: reduceTransparency
-                        )
-                    )
             } else {
-                playButton
+                playButton(glassTint: nil)
                     .buttonStyle(.glass)
                     .buttonBorderShape(.capsule)
                     .controlSize(.small)
@@ -429,25 +421,40 @@ struct AuraNativePlayCapsuleButton: View {
         }
     }
 
-    private var playButton: some View {
+    private func playButton(glassTint: Color?) -> some View {
         Button {
             guard CFAbsoluteTimeGetCurrent() >= suppressTapUntil else { return }
             action()
         } label: {
-            labelContent
-                .foregroundStyle(
-                    glassTint != nil
-                        ? (effectiveFocused ? Color(red: 13.0 / 255.0, green: 17.0 / 255.0, blue: 23.0 / 255.0) : Color.white.opacity(0.95))
-                        : Color.primary
-                )
-                .background {
-                    if let onLongPress {
-                        TvOSPlayLongPressBridge(isEnabled: effectiveFocused) {
-                            suppressTapUntil = CFAbsoluteTimeGetCurrent() + 1.1
-                            onLongPress()
-                        }
+            Group {
+                if let glassTint {
+                    AuraHarmonyHeroSurfaceContainer(
+                        shape: Capsule(style: .continuous),
+                        glassTint: glassTint,
+                        isFocused: effectiveFocused,
+                        reduceMotion: reduceMotion,
+                        reduceTransparency: reduceTransparency
+                    ) {
+                        labelContent
+                            .foregroundStyle(
+                                effectiveFocused
+                                    ? Color(red: 13.0 / 255.0, green: 17.0 / 255.0, blue: 23.0 / 255.0)
+                                    : Color.white.opacity(0.95)
+                            )
+                    }
+                } else {
+                    labelContent
+                        .foregroundStyle(Color.primary)
+                }
+            }
+            .background {
+                if let onLongPress {
+                    TvOSPlayLongPressBridge(isEnabled: effectiveFocused) {
+                        suppressTapUntil = CFAbsoluteTimeGetCurrent() + 1.1
+                        onLongPress()
                     }
                 }
+            }
         }
     }
 
@@ -479,52 +486,55 @@ struct AuraNativePlayCapsuleButton: View {
     }
 }
 
-/// Shared poster-derived Liquid Glass (unfocused) + pearlescent white (focused) hero button surface.
-private struct AuraHarmonyHeroSurfaceModifier<S: InsettableShape>: ViewModifier {
+/// Shared poster-derived Liquid Glass (strictly behind content) + pearlescent white (focused) hero surface.
+private struct AuraHarmonyHeroSurfaceContainer<S: InsettableShape, Content: View>: View {
     let shape: S
     let glassTint: Color
     let isFocused: Bool
     let reduceMotion: Bool
     let reduceTransparency: Bool
+    @ViewBuilder var content: () -> Content
 
-    func body(content: Content) -> some View {
-        content
-            .background {
-                if isFocused {
-                    shape.fill(
-                        LinearGradient(
-                            colors: [
-                                Color.white,
-                                Color(red: 245.0 / 255.0, green: 246.0 / 255.0, blue: 249.0 / 255.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+    var body: some View {
+        ZStack {
+            if isFocused {
+                shape.fill(
+                    LinearGradient(
+                        colors: [
+                            Color.white,
+                            Color(red: 245.0 / 255.0, green: 246.0 / 255.0, blue: 249.0 / 255.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
                     )
-                } else if reduceTransparency {
-                    shape.fill(glassTint.opacity(0.92))
-                } else {
-                    Color.clear
-                        .glassEffect(.regular.tint(glassTint.opacity(0.60)), in: shape)
-                }
-            }
-            .overlay(
-                shape.strokeBorder(
-                    isFocused ? Color.white.opacity(0.95) : Color.white.opacity(0.24),
-                    lineWidth: 1
                 )
+            } else if reduceTransparency {
+                shape.fill(glassTint.opacity(0.92))
+            } else {
+                Color.clear
+                    .glassEffect(.regular.tint(glassTint.opacity(0.60)), in: shape)
+            }
+
+            content()
+        }
+        .fixedSize(horizontal: true, vertical: true)
+        .overlay(
+            shape.strokeBorder(
+                isFocused ? Color.white.opacity(0.95) : Color.white.opacity(0.24),
+                lineWidth: 1
             )
-            .scaleEffect(isFocused && !reduceMotion ? 1.06 : 1.0)
-            .shadow(
-                color: isFocused ? Color.white.opacity(0.28) : .clear,
-                radius: isFocused ? 16 : 0,
-                x: 0,
-                y: isFocused ? 3 : 0
-            )
-            .animation(
-                reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82),
-                value: isFocused
-            )
+        )
+        .scaleEffect(isFocused && !reduceMotion ? 1.06 : 1.0)
+        .shadow(
+            color: isFocused ? Color.white.opacity(0.28) : .clear,
+            radius: isFocused ? 16 : 0,
+            x: 0,
+            y: isFocused ? 3 : 0
+        )
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82),
+            value: isFocused
+        )
     }
 }
 
@@ -552,23 +562,22 @@ struct AuraNativeCircleButton: View {
         Group {
             if let glassTint {
                 Button(action: action) {
-                    iconLabel
-                        .foregroundStyle(
-                            effectiveFocused
-                                ? Color(red: 13.0 / 255.0, green: 17.0 / 255.0, blue: 23.0 / 255.0)
-                                : Color.white.opacity(0.95)
-                        )
-                }
-                .buttonStyle(AuraPlatterFreeHeroButtonStyle())
-                .modifier(
-                    AuraHarmonyHeroSurfaceModifier(
+                    AuraHarmonyHeroSurfaceContainer(
                         shape: Circle(),
                         glassTint: glassTint,
                         isFocused: effectiveFocused,
                         reduceMotion: reduceMotion,
                         reduceTransparency: reduceTransparency
-                    )
-                )
+                    ) {
+                        iconLabel
+                            .foregroundStyle(
+                                effectiveFocused
+                                    ? Color(red: 13.0 / 255.0, green: 17.0 / 255.0, blue: 23.0 / 255.0)
+                                    : Color.white.opacity(0.95)
+                            )
+                    }
+                }
+                .buttonStyle(AuraPlatterFreeHeroButtonStyle())
             } else if prominent {
                 Button(action: action) {
                     iconLabel
@@ -1140,6 +1149,7 @@ final class AuraParallaxCardImageCache: @unchecked Sendable {
 
         ctx.interpolationQuality = .high
         let bounds = CGRect(x: 0, y: 0, width: CGFloat(pixelW), height: CGFloat(pixelH))
+        ctx.clear(bounds)
         let clipPath = CGPath(roundedRect: bounds, cornerWidth: radiusPx, cornerHeight: radiusPx, transform: nil)
         ctx.addPath(clipPath)
         ctx.clip()
@@ -1365,6 +1375,7 @@ final class AuraParallaxCardControl: UIButton {
         posterImageView.backgroundColor = .clear
         posterImageView.contentMode = .scaleToFill
         posterImageView.clipsToBounds = false
+        posterImageView.layer.cornerCurve = .continuous
         posterImageView.adjustsImageWhenAncestorFocused = true
         posterImageView.masksFocusEffectToContents = true
         posterImageView.isUserInteractionEnabled = false
@@ -1669,6 +1680,7 @@ final class AuraParallaxCardControl: UIButton {
         accessibilityValue = item.accessibilityValue
         accessibilityHint = item.accessibilityHint
 
+        posterImageView.layer.cornerRadius = cornerRadius
         overlayClipContainer.layer.cornerRadius = cornerRadius
 
         // Configure overlays
