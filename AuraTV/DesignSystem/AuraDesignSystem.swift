@@ -486,7 +486,7 @@ struct AuraNativePlayCapsuleButton: View {
     }
 }
 
-/// Shared poster-derived Liquid Glass (strictly behind content) + pearlescent white (focused) hero surface.
+/// Shared poster-derived dark frosted glass (unfocused) + pearlescent white (focused) hero surface.
 private struct AuraHarmonyHeroSurfaceContainer<S: InsettableShape, Content: View>: View {
     let shape: S
     let glassTint: Color
@@ -511,8 +511,13 @@ private struct AuraHarmonyHeroSurfaceContainer<S: InsettableShape, Content: View
             } else if reduceTransparency {
                 shape.fill(glassTint.opacity(0.92))
             } else {
-                Color.clear
-                    .glassEffect(.regular.tint(glassTint.opacity(0.60)), in: shape)
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                        .environment(\.colorScheme, .dark)
+                    shape.fill(Color.black.opacity(0.30))
+                    shape.fill(glassTint.opacity(0.28))
+                }
+                .clipShape(shape)
             }
 
             content()
@@ -520,16 +525,16 @@ private struct AuraHarmonyHeroSurfaceContainer<S: InsettableShape, Content: View
         .fixedSize(horizontal: true, vertical: true)
         .overlay(
             shape.strokeBorder(
-                isFocused ? Color.white.opacity(0.95) : Color.white.opacity(0.24),
+                isFocused ? Color.white.opacity(0.95) : Color.white.opacity(0.22),
                 lineWidth: 1
             )
         )
         .scaleEffect(isFocused && !reduceMotion ? 1.06 : 1.0)
         .shadow(
-            color: isFocused ? Color.white.opacity(0.28) : .clear,
-            radius: isFocused ? 16 : 0,
+            color: isFocused ? Color.black.opacity(0.45) : .clear,
+            radius: isFocused ? 18 : 0,
             x: 0,
-            y: isFocused ? 3 : 0
+            y: isFocused ? 8 : 0
         )
         .animation(
             reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82),
@@ -705,14 +710,19 @@ struct AuraNativeMoreMenu<MenuContent: View>: View {
                             if reduceTransparency {
                                 Circle().fill(glassTint.opacity(0.92))
                             } else {
-                                Color.clear
-                                    .glassEffect(.regular.tint(glassTint.opacity(0.60)), in: Circle())
+                                ZStack {
+                                    Circle().fill(.ultraThinMaterial)
+                                        .environment(\.colorScheme, .dark)
+                                    Circle().fill(Color.black.opacity(0.30))
+                                    Circle().fill(glassTint.opacity(0.28))
+                                }
+                                .clipShape(Circle())
                             }
                         }
                     }
                     .overlay {
                         if !effectiveFocused {
-                            Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
+                            Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
                         }
                     }
             } else {
@@ -1268,7 +1278,7 @@ enum AuraMetadataAttributedStringBuilder {
     @MainActor
     static func make(
         text: String,
-        fontSize: CGFloat = 23,
+        fontSize: CGFloat = 18,
         textColor: UIColor = UIColor(white: 0.64, alpha: 1.0)
     ) -> NSAttributedString {
         let font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
@@ -1447,7 +1457,7 @@ final class AuraParallaxCardControl: UIButton {
             .withTintColor(UIColor.white.withAlphaComponent(0.92), renderingMode: .alwaysOriginal)
         spoilerLabel.text = "Spoiler Shield"
         spoilerLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-            for: UIFont.systemFont(ofSize: 23, weight: .semibold)
+            for: UIFont.systemFont(ofSize: 18, weight: .semibold)
         )
         spoilerLabel.adjustsFontForContentSizeCategory = true
         spoilerLabel.textColor = UIColor.white.withAlphaComponent(0.92)
@@ -1473,7 +1483,7 @@ final class AuraParallaxCardControl: UIButton {
         overlayClipContainer.addSubview(insetStackView)
 
         insetTitleLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-            for: UIFont.systemFont(ofSize: 23, weight: .semibold)
+            for: UIFont.systemFont(ofSize: 18, weight: .semibold)
         )
         insetTitleLabel.adjustsFontForContentSizeCategory = true
         insetTitleLabel.textColor = .white
@@ -1523,7 +1533,7 @@ final class AuraParallaxCardControl: UIButton {
 
         topLeadingBadgeLabel.translatesAutoresizingMaskIntoConstraints = false
         topLeadingBadgeLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-            for: UIFont.systemFont(ofSize: 23, weight: .bold)
+            for: UIFont.systemFont(ofSize: 18, weight: .bold)
         )
         topLeadingBadgeLabel.adjustsFontForContentSizeCategory = true
         topLeadingBadgeLabel.textColor = .black
@@ -1641,10 +1651,14 @@ final class AuraParallaxCardControl: UIButton {
         let showSpoiler = currentOverlaySpec.spoilerBlurActive && !focusedNow
 
         coordinator.addCoordinatedAnimations {
-            self.overlayClipContainer.layer.borderWidth = focusedNow ? 2.0 : 0.0
+            self.overlayClipContainer.layer.borderWidth = focusedNow ? 1.0 : 0.0
             self.overlayClipContainer.layer.borderColor = focusedNow
-                ? UIColor.white.withAlphaComponent(0.80).cgColor
+                ? UIColor.white.withAlphaComponent(0.26).cgColor
                 : UIColor.clear.cgColor
+            self.layer.shadowColor = UIColor.black.cgColor
+            self.layer.shadowOpacity = focusedNow ? 0.55 : 0.0
+            self.layer.shadowRadius = focusedNow ? 24 : 0
+            self.layer.shadowOffset = CGSize(width: 0, height: 14)
             self.focusPlayContainer.isHidden = !showPlay && self.focusPlayContainer.alpha < 0.01
             self.focusPlayContainer.alpha = showPlay ? 1.0 : 0.0
             self.spoilerBlurView.isHidden = false
@@ -1924,7 +1938,7 @@ final class AuraParallaxCaptionHostView: UIView {
         addSubview(captionStackView)
 
         titleLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-            for: UIFont.systemFont(ofSize: 25, weight: .semibold)
+            for: UIFont.systemFont(ofSize: 21, weight: .semibold)
         )
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.textColor = UIColor.white.withAlphaComponent(0.92)
@@ -1932,7 +1946,7 @@ final class AuraParallaxCaptionHostView: UIView {
         titleLabel.lineBreakMode = .byTruncatingTail
 
         subtitleLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-            for: UIFont.monospacedDigitSystemFont(ofSize: 23, weight: .medium)
+            for: UIFont.monospacedDigitSystemFont(ofSize: 18, weight: .medium)
         )
         subtitleLabel.adjustsFontForContentSizeCategory = true
         subtitleLabel.textColor = UIColor(white: 0.64, alpha: 1.0)
@@ -2027,7 +2041,7 @@ final class AuraParallaxCaptionHostView: UIView {
             if let subtitle = item.subtitle, !subtitle.isEmpty {
                 subtitleLabel.attributedText = AuraMetadataAttributedStringBuilder.make(
                     text: subtitle,
-                    fontSize: 23
+                    fontSize: 18
                 )
             } else {
                 subtitleLabel.attributedText = nil
@@ -2183,6 +2197,7 @@ private enum AuraUIKitFocusScrollHelper {
 @MainActor
 final class AuraFocusCollectionView: UICollectionView {
     weak var explicitPreferredFocusView: UIView?
+    var pendingPreferredFocusIndexPath: IndexPath?
     private var hasHadFocus: Bool = false
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
@@ -2191,7 +2206,13 @@ final class AuraFocusCollectionView: UICollectionView {
            explicit.canBecomeFocused {
             return [explicit]
         }
+        if let pendingIP = pendingPreferredFocusIndexPath,
+           let cell = cellForItem(at: pendingIP) as? AuraCompositionalCardCell,
+           cell.hostView.cardControl.canBecomeFocused {
+            return [cell.hostView.cardControl]
+        }
         if !hasHadFocus,
+           pendingPreferredFocusIndexPath == nil,
            let firstVisible = visibleCells
             .compactMap({ $0 as? AuraCompositionalCardCell })
             .min(by: { $0.frame.minX < $1.frame.minX }),
@@ -2209,6 +2230,7 @@ final class AuraFocusCollectionView: UICollectionView {
         if let next = context.nextFocusedView, next.isDescendant(of: self) {
             hasHadFocus = true
             explicitPreferredFocusView = nil
+            pendingPreferredFocusIndexPath = nil
         }
     }
 }
@@ -2430,9 +2452,12 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
             coord.lastFocusTick = focusRequestTick
             let ip = IndexPath(item: idx, section: 0)
             coord.requestedFocusIndexPath = ip
+            collectionView.pendingPreferredFocusIndexPath = ip
             collectionView.layoutIfNeeded()
-            collectionView.scrollToItem(at: ip, at: .centeredHorizontally, animated: false)
-            collectionView.layoutIfNeeded()
+            if !collectionView.indexPathsForVisibleItems.contains(ip) {
+                collectionView.scrollToItem(at: ip, at: .centeredHorizontally, animated: false)
+                collectionView.layoutIfNeeded()
+            }
             if let cell = collectionView.cellForItem(at: ip) as? AuraCompositionalCardCell {
                 collectionView.explicitPreferredFocusView = cell.hostView.cardControl
             }
