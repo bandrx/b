@@ -301,24 +301,34 @@ struct SpotlightCarouselView: View {
 
     private var ambientHero: some View {
         let scroll = clampedScrollProgress
-        let backdropBlur: CGFloat = reduceMotion ? 0 : scroll * 22
         let titleScrollOpacity = max(0.0, 1.0 - (scroll * 1.35))
         let slideTitles: [String] = trailerPreview.map { [$0.title] } ?? items.map(\.title)
         let activeSlideIndex = slideTitles.isEmpty ? 0 : (currentIndex % slideTitles.count)
 
         return GeometryReader { geometry in
-            let resolvedWidth = geometry.size.width > 1 ? geometry.size.width : 1920
-            let resolvedHeight = geometry.size.height > 1 ? geometry.size.height : 1080
+            let resolvedWidth = max(geometry.size.width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing, 1920)
+            let resolvedHeight: CGFloat = 1080
 
             ZStack(alignment: .bottomLeading) {
                 Color.black
 
-                // Full-bleed 100% edge-to-edge 1080pt Apple TV style hero artwork with explicit pixel-locked frame
+                // Full-bleed 100% edge-to-edge 1920x1080 Apple TV style hero artwork locked with aspectFill
                 heroBackdropLayer(width: resolvedWidth, height: resolvedHeight)
-                    .frame(width: resolvedWidth, height: resolvedHeight, alignment: .top)
-                    .blur(radius: backdropBlur)
+                    .frame(width: resolvedWidth, height: resolvedHeight, alignment: .center)
                     .clipped()
-                    .overlay(Color.black.opacity(scroll * 0.56))
+                    .overlay {
+                        // Permanently mounted fold-transition material/dim layer: animate opacity only (zero black flash)
+                        ZStack {
+                            if !reduceTransparency {
+                                Rectangle()
+                                    .fill(.ultraThinMaterial)
+                                    .environment(\.colorScheme, .dark)
+                            }
+                            Color.black.opacity(0.56)
+                        }
+                        .opacity(reduceMotion ? (scroll > 0.05 ? 0.56 : 0.0) : scroll * 0.85)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: scroll)
+                    }
                     .overlay(localizedColorMatchedHeroScrim)
                     .allowsHitTesting(false)
 
@@ -677,7 +687,6 @@ struct SpotlightCarouselView: View {
         height: CGFloat
     ) -> some View {
         let resolvedWidth = max(width ?? 1920, 1)
-        let shouldKenBurns = trailerPreview?.trailerStreamURL == nil
         let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
             paths: paths.map { Optional($0) },
             role: .homeBackdrop
@@ -697,17 +706,18 @@ struct SpotlightCarouselView: View {
                     }
                 }
             ) { image in
-                // Lock the Image itself to explicit resolvedWidth × height so every slide fills 100% edge-to-edge.
-                image
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: resolvedWidth, height: height, alignment: .top)
+                // Lock every slide strictly to full-bleed resolvedWidth × height via Color.clear.overlay so differing aspect ratios never show black bars.
+                Color.clear
+                    .frame(width: resolvedWidth, height: height)
+                    .overlay {
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    }
                     .clipped()
             } placeholder: {
                 backdropPlaceholder(width: resolvedWidth, height: height)
             }
-            .frame(width: resolvedWidth, height: height)
-            .scaleEffect(shouldKenBurns ? (kenBurnsExpanded ? 1.05 : 1.0) : 1.0, anchor: .center)
             .frame(width: resolvedWidth, height: height)
             .clipped()
         } else {

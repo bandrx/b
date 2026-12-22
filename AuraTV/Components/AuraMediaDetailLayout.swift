@@ -467,17 +467,15 @@ struct AuraDetailActionBar<ExtraMenuContent: View>: View {
         let isResuming = (resumeProgress ?? 0) > 0 && (resumeProgress ?? 0) < 0.90
         let buttonTitle = isResuming ? (resumeLabel ?? playAccessibilityLabel) : playAccessibilityLabel
 
-        // Unified poster-derived Liquid Glass tint for all four hero buttons (Play/Resume, +, ✓, ⋯)
-        // with crisp white symbols unfocused and pearlescent white + dark ink on focus.
-        let heroGlassTint = artworkHarmony.cardTint
-
+        // Pure native tvOS 27.2 Liquid Glass across all four hero controls (Play/Resume, +, ✓, ⋯)
+        // inside a single GlassEffectContainer with zero custom tint wash.
         AuraNativeGlassActionGroup(spacing: AuraDesignMetrics.detailActionSpacing) {
             AuraNativePlayCapsuleButton(
                 title: buttonTitle,
                 progress: isResuming ? resumeProgress : nil,
                 iconOnly: !isResuming,
                 prominentHeroSize: true,
-                glassTint: heroGlassTint,
+                glassTint: nil,
                 isFocusedExternally: focusedButton.wrappedValue == .play,
                 onLongPress: {
                     onFocusRecorded(.play)
@@ -495,7 +493,7 @@ struct AuraDetailActionBar<ExtraMenuContent: View>: View {
                 accessibilityTitle: isInWatchlist ? "Remove from Watchlist" : "Add to Watchlist",
                 isSelected: isInWatchlist,
                 prominentHeroSize: true,
-                glassTint: heroGlassTint,
+                glassTint: nil,
                 isFocusedExternally: focusedButton.wrappedValue == .watchlist
             ) {
                 onFocusRecorded(.watchlist)
@@ -509,7 +507,7 @@ struct AuraDetailActionBar<ExtraMenuContent: View>: View {
                 accessibilityTitle: isWatched ? "Marked as Watched" : "Mark as Watched",
                 isSelected: isWatched,
                 prominentHeroSize: true,
-                glassTint: heroGlassTint,
+                glassTint: nil,
                 isFocusedExternally: focusedButton.wrappedValue == .watched
             ) {
                 onFocusRecorded(.watched)
@@ -520,7 +518,7 @@ struct AuraDetailActionBar<ExtraMenuContent: View>: View {
 
             AuraNativeMoreMenu(
                 prominentHeroSize: true,
-                glassTint: heroGlassTint,
+                glassTint: nil,
                 isFocusedExternally: focusedButton.wrappedValue == .more
             ) {
                 Button {
@@ -694,40 +692,24 @@ private struct AuraSeasonTabButton: View {
             tabLabel
                 .background {
                     if isTabFocused {
-                        capsuleShape.fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.white,
-                                    Color(red: 245.0 / 255.0, green: 246.0 / 255.0, blue: 249.0 / 255.0)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
+                        capsuleShape.fill(Color.white)
                     } else if isSelected {
                         if reduceTransparency {
-                            capsuleShape.fill(artworkHarmony.cardTint.opacity(0.92))
+                            capsuleShape.fill(Color(white: 0.22))
                         } else {
                             Color.clear
-                                .glassEffect(.regular.tint(artworkHarmony.cardTint.opacity(0.60)), in: capsuleShape)
+                                .glassEffect(.regular, in: capsuleShape)
                         }
                     } else {
                         capsuleShape.fill(Color.white.opacity(0.001))
                     }
                 }
-                .overlay {
-                    if isTabFocused {
-                        capsuleShape.strokeBorder(Color.white.opacity(0.95), lineWidth: 1)
-                    } else if isSelected {
-                        capsuleShape.strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
-                    }
-                }
                 .scaleEffect(isTabFocused && !reduceMotion ? 1.05 : 1.0)
                 .shadow(
-                    color: isTabFocused ? Color.white.opacity(0.28) : .clear,
+                    color: isTabFocused ? Color.black.opacity(0.35) : .clear,
                     radius: isTabFocused ? 14 : 0,
                     x: 0,
-                    y: isTabFocused ? 3 : 0
+                    y: isTabFocused ? 6 : 0
                 )
                 .animation(
                     reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82),
@@ -748,7 +730,7 @@ private struct AuraSeasonTabButton: View {
             .font(.caption.weight(isSelected ? .semibold : .medium))
             .foregroundStyle(
                 isTabFocused
-                    ? Color(red: 13.0 / 255.0, green: 17.0 / 255.0, blue: 23.0 / 255.0)
+                    ? Color.black
                     : (isSelected ? Color.white.opacity(0.95) : Color.white.opacity(0.72))
             )
             .lineLimit(1)

@@ -352,32 +352,29 @@ struct HomeView: View {
                             )
                             .id("home_row_cw")
 
-                            // Materialize the first non-empty shelf eagerly when Continue Watching is empty
-                            // so UIFocusSystem always has a real focusable target below the 1080pt hero.
-                            let materializedFirstRowID: String? = viewModel.continueWatching.isEmpty
-                                ? firstPopulatedShelfRow(in: visibleLayoutRows, catalogsByConfigID: catalogsByConfigID)?.id
-                                : nil
-                            if let eagerRowID = materializedFirstRowID,
-                               let eagerRow = visibleLayoutRows.first(where: { $0.id == eagerRowID }) {
+                            // Pre-materialize the first two shelves eagerly (TV Shows & Movies) outside LazyVStack
+                            // so the very first downward press from the 1080pt Hero glides smoothly without cold-start layout hitch.
+                            let eagerRows = Array(visibleLayoutRows.prefix(2))
+                            let eagerRowIDs = Set(eagerRows.map(\.id))
+                            ForEach(Array(eagerRows.enumerated()), id: \.element.id) { rowIndex, eagerRow in
                                 homeShelfView(for: eagerRow, catalogsByConfigID: catalogsByConfigID, zoomNamespace: activeZoomNamespace)
                                     .id("home_row_\(eagerRow.id)")
                                     .onAppear {
-                                        if let idx = visibleLayoutRows.firstIndex(where: { $0.id == eagerRow.id }) {
-                                            viewModel.prefetchVerticalRowsAhead(
-                                                currentRowIndex: idx,
-                                                visibleRows: visibleLayoutRows,
-                                                catalogsByConfigID: catalogsByConfigID,
-                                                customMovieBackdrops: customMovieBackdrops,
-                                                customSeriesBackdrops: customSeriesBackdrops
-                                            )
-                                        }
+                                        viewModel.prefetchVerticalRowsAhead(
+                                            currentRowIndex: rowIndex,
+                                            visibleRows: visibleLayoutRows,
+                                            catalogsByConfigID: catalogsByConfigID,
+                                            customMovieBackdrops: customMovieBackdrops,
+                                            customSeriesBackdrops: customSeriesBackdrops
+                                        )
                                     }
                             }
+                            .disabled(suppressHeroFocus && (requestedHomeCardId?.hasPrefix("cw_") ?? false))
 
                             // Ordered, Renameable, Hideable Built-In & JSON Addon Shelves
                             LazyVStack(alignment: .leading, spacing: AuraDesignMetrics.homeSectionSpacing) {
                                 ForEach(Array(visibleLayoutRows.enumerated()), id: \.element.id) { rowIndex, row in
-                                    if row.id != materializedFirstRowID {
+                                    if !eagerRowIDs.contains(row.id) {
                                         homeShelfView(for: row, catalogsByConfigID: catalogsByConfigID, zoomNamespace: activeZoomNamespace)
                                             .id("home_row_\(row.id)")
                                             .onAppear {
