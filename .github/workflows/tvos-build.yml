@@ -4,7 +4,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.head_ref || github.ref_name }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
 
 on:
@@ -25,7 +25,7 @@ jobs:
   build:
     name: Build AuraTV (tvOS)
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -213,6 +213,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.mode != 'fast-dev'
     name: Build Control Laboratory IPA (tvOS)
     runs-on: xcode-27
+    needs: [unit-tests]
     timeout-minutes: 30
 
     steps:
@@ -358,6 +359,7 @@ jobs:
   unit-tests:
     name: Unit Tests (tvOS)
     runs-on: xcode-27
+    needs: [build]
     timeout-minutes: 25
 
     steps:
@@ -508,6 +510,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.mode != 'fast-dev'
     name: "UI Tests: Core, Catalog & Details (tvOS)"
     runs-on: xcode-27
+    needs: [build]
     timeout-minutes: 35
 
     steps:
@@ -718,6 +721,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.mode != 'fast-dev'
     name: "UI Tests: Player, Subtitles & Control Lab (tvOS)"
     runs-on: xcode-27
+    needs: [unit-tests]
     timeout-minutes: 35
 
     steps:
