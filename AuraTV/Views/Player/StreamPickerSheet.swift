@@ -303,13 +303,14 @@ struct StreamPickerSheet: View {
         return AuraArtworkColorHarmony.resolve(from: source, reduceTransparency: reduceTransparency)
     }
 
-    private var deepScrimPalette: (scrim: Color, bottomScrim: Color, cardTint: Color) {
+    private var deepScrimPalette: (scrim: Color, bottomScrim: Color, unfocusedCard: Color, focusedCard: Color) {
         let fallbackScrim = Color(red: 14.0 / 255.0, green: 19.0 / 255.0, blue: 26.0 / 255.0)
         let fallbackBottom = Color(red: 9.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0)
-        let fallbackCard = Color(red: 24.0 / 255.0, green: 32.0 / 255.0, blue: 44.0 / 255.0)
+        let fallbackUnfocusedCard = Color(red: 18.0 / 255.0, green: 23.0 / 255.0, blue: 31.0 / 255.0)
+        let fallbackFocusedCard = Color(red: 28.0 / 255.0, green: 37.0 / 255.0, blue: 52.0 / 255.0)
 
         guard let source = extractedArtworkColor ?? (themeCoordinator.focusedGlowColor == .clear ? nil : themeCoordinator.focusedGlowColor) else {
-            return (fallbackScrim, fallbackBottom, fallbackCard)
+            return (fallbackScrim, fallbackBottom, fallbackUnfocusedCard, fallbackFocusedCard)
         }
         var h: CGFloat = 0
         var s: CGFloat = 0
@@ -317,19 +318,22 @@ struct StreamPickerSheet: View {
         var a: CGFloat = 0
         let uiColor = UIColor(source)
         guard uiColor.getHue(&h, saturation: &s, brightness: &b, alpha: &a), s >= 0.08 else {
-            return (fallbackScrim, fallbackBottom, fallbackCard)
+            return (fallbackScrim, fallbackBottom, fallbackUnfocusedCard, fallbackFocusedCard)
         }
 
         let scrimSat = min(max(s * 0.62, 0.28), 0.48)
         let scrimBri = min(max(b * 0.26, 0.10), 0.18)
         let bottomBri = min(max(scrimBri * 0.72, 0.07), 0.13)
-        let cardSat = min(max(scrimSat * 0.78, 0.20), 0.36)
-        let cardBri = min(max(scrimBri * 1.55, 0.20), 0.28)
+        let unfocusedCardSat = min(max(scrimSat * 0.72, 0.18), 0.34)
+        let unfocusedCardBri = min(max(scrimBri * 1.12, 0.11), 0.15)
+        let focusedCardSat = min(max(scrimSat * 1.05, 0.30), 0.50)
+        let focusedCardBri = min(max(scrimBri * 1.48, 0.17), 0.23)
 
         return (
             Color(hue: Double(h), saturation: Double(scrimSat), brightness: Double(scrimBri)),
             Color(hue: Double(h), saturation: Double(scrimSat), brightness: Double(bottomBri)),
-            Color(hue: Double(h), saturation: Double(cardSat), brightness: Double(cardBri))
+            Color(hue: Double(h), saturation: Double(unfocusedCardSat), brightness: Double(unfocusedCardBri)),
+            Color(hue: Double(h), saturation: Double(focusedCardSat), brightness: Double(focusedCardBri))
         )
     }
 
@@ -489,7 +493,7 @@ struct StreamPickerSheet: View {
                         }
                     } else {
                         LinearGradient(
-                            colors: [palette.cardTint, palette.bottomScrim],
+                            colors: [palette.unfocusedCard, palette.bottomScrim],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -640,7 +644,8 @@ struct StreamPickerSheet: View {
                                 isActive: AuraStreamPickerIdentity.matchesSelected(item.stream, selected: selectedStream),
                                 isFocused: cardFocused,
                                 lines: AuraStreamPresentationHelper.minimalistCardLines(for: item.stream, index: item.index),
-                                deepCardTint: deepScrimPalette.cardTint,
+                                unfocusedCardColor: deepScrimPalette.unfocusedCard,
+                                focusedCardColor: deepScrimPalette.focusedCard,
                                 onSelect: { onSelect(item.stream) }
                             )
                             .equatable()
@@ -692,7 +697,7 @@ private struct StreamShelfStatusSurfaceModifier: ViewModifier {
     }
 }
 
-// MARK: - Minimalist 2-Line Native Liquid Glass & Pearlescent White-Focus Stream Card
+// MARK: - Minimalist Borderless Dark Stream Card (Stays Dark on Focus with Deep Shadow & Richer Poster Tint)
 
 private struct AuraPlatterFreeStreamCardButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -706,11 +711,11 @@ private struct StreamPickerCardView: View, Equatable {
     let isActive: Bool
     let isFocused: Bool
     let lines: AuraMinimalistStreamLines
-    let deepCardTint: Color
+    let unfocusedCardColor: Color
+    let focusedCardColor: Color
     let onSelect: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     static func == (lhs: StreamPickerCardView, rhs: StreamPickerCardView) -> Bool {
         lhs.index == rhs.index &&
@@ -718,7 +723,8 @@ private struct StreamPickerCardView: View, Equatable {
         lhs.isActive == rhs.isActive &&
         lhs.isFocused == rhs.isFocused &&
         lhs.lines == rhs.lines &&
-        lhs.deepCardTint == rhs.deepCardTint
+        lhs.unfocusedCardColor == rhs.unfocusedCardColor &&
+        lhs.focusedCardColor == rhs.focusedCardColor
     }
 
     private var cardAccessibilityLabel: String {
@@ -734,18 +740,14 @@ private struct StreamPickerCardView: View, Equatable {
             VStack(alignment: .leading, spacing: 5) {
                 Text(lines.resolutionLine)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(isFocused ? Color(red: 10.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0) : .white)
+                    .foregroundStyle(isFocused ? Color.white : Color.white.opacity(0.78))
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 if let detailLine = lines.detailLine {
                     Text(detailLine)
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(
-                            isFocused
-                                ? Color(red: 0.16, green: 0.19, blue: 0.24).opacity(0.85)
-                                : Color.white.opacity(0.76)
-                        )
+                        .foregroundStyle(isFocused ? Color.white.opacity(0.88) : Color.white.opacity(0.54))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -753,26 +755,21 @@ private struct StreamPickerCardView: View, Equatable {
             .padding(.leading, 26)
             .padding(.trailing, 24)
             .frame(width: 416, height: 124, alignment: .leading)
-            .modifier(
-                StreamCardSurfaceModifier(
-                    shape: cardShape,
-                    isFocused: isFocused,
-                    deepCardTint: deepCardTint,
-                    reduceTransparency: reduceTransparency
-                )
+            .background(
+                cardShape.fill(isFocused ? focusedCardColor : unfocusedCardColor)
             )
             .scaleEffect(isFocused && !reduceMotion ? 1.05 : 1.0)
             .shadow(
-                color: isFocused ? Color.white.opacity(0.28) : .clear,
-                radius: isFocused ? 18 : 0,
+                color: isFocused ? Color.black.opacity(0.72) : .clear,
+                radius: isFocused ? 26 : 0,
                 x: 0,
-                y: isFocused ? 2 : 0
+                y: isFocused ? 14 : 0
             )
             .shadow(
-                color: isFocused ? Color(red: 1.0, green: 0.97, blue: 0.90).opacity(0.18) : .clear,
-                radius: isFocused ? 34 : 0,
+                color: isFocused ? Color.black.opacity(0.45) : .clear,
+                radius: isFocused ? 10 : 0,
                 x: 0,
-                y: isFocused ? 8 : 0
+                y: isFocused ? 5 : 0
             )
             .animation(
                 reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82),
@@ -780,49 +777,10 @@ private struct StreamPickerCardView: View, Equatable {
             )
         }
         .buttonStyle(AuraPlatterFreeStreamCardButtonStyle())
+        .focusEffectDisabled()
         .accessibilityIdentifier("stream-card-\(index)")
         .accessibilityLabel(cardAccessibilityLabel)
         .accessibilityValue(isActive ? "Current" : "")
         .accessibilityHint("Starts playback using this stream")
-    }
-}
-
-private struct StreamCardSurfaceModifier: ViewModifier {
-    let shape: RoundedRectangle
-    let isFocused: Bool
-    let deepCardTint: Color
-    let reduceTransparency: Bool
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if isFocused {
-            content
-                .background(
-                    LinearGradient(
-                        colors: [
-                            Color.white,
-                            Color(red: 0.949, green: 0.957, blue: 0.969)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    in: shape
-                )
-                .overlay(
-                    shape.strokeBorder(Color.white.opacity(0.95), lineWidth: 1)
-                )
-        } else if reduceTransparency {
-            content
-                .background(deepCardTint.opacity(0.92), in: shape)
-                .overlay(
-                    shape.strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
-                )
-        } else {
-            content
-                .glassEffect(.regular.tint(deepCardTint.opacity(0.58)), in: shape)
-                .overlay(
-                    shape.strokeBorder(Color.white.opacity(0.24), lineWidth: 1)
-                )
-        }
     }
 }

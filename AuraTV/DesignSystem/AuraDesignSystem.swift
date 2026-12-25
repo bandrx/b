@@ -375,19 +375,95 @@ struct AuraNativeCapsuleButton: View {
     }
 }
 
-/// Genuine native primary Play/Resume capsule button with approved A4-2-52 compact icon-only Play mode,
-/// optional inline progress track, and long-press stream picker support.
+/// Minimal platter-free `ButtonStyle` that prevents tvOS from drawing default milky/white focus plates.
+private struct AuraOpaqueDarkHeroButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
+
+/// Resolves a guaranteed deep, opaque dark base fill and richer dark focused fill from a bottom-poster sampled color.
+enum AuraOpaqueDarkHeroTone {
+    static func resolve(from source: Color?) -> (unfocused: Color, focused: Color) {
+        let fallbackUnfocused = Color(red: 20.0 / 255.0, green: 23.0 / 255.0, blue: 30.0 / 255.0)
+        let fallbackFocused = Color(red: 32.0 / 255.0, green: 37.0 / 255.0, blue: 48.0 / 255.0)
+
+        guard let source, source != .clear else {
+            return (fallbackUnfocused, fallbackFocused)
+        }
+        var h: CGFloat = 0
+        var s: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        let uiColor = UIColor(source)
+        guard uiColor.getHue(&h, saturation: &s, brightness: &b, alpha: &a), a > 0.05 else {
+            return (fallbackUnfocused, fallbackFocused)
+        }
+
+        let isNearNeutral = s < 0.08
+        let resolvedHue = isNearNeutral ? 0.60 : Double(h)
+        let unfocusedSat = isNearNeutral ? 0.12 : min(max(Double(s) * 0.72, 0.16), 0.36)
+        let focusedSat = isNearNeutral ? 0.14 : min(max(Double(s) * 0.85, 0.22), 0.44)
+        let unfocusedBri = min(max(Double(b) * 0.85, 0.12), 0.16)
+        let focusedBri = min(max(unfocusedBri + 0.06, 0.18), 0.23)
+
+        return (
+            Color(hue: resolvedHue, saturation: unfocusedSat, brightness: unfocusedBri),
+            Color(hue: resolvedHue, saturation: focusedSat, brightness: focusedBri)
+        )
+    }
+}
+
+/// Opaque dark bottom-poster tinted hero button surface: stays dark on focus with subtle scale, lift shadow, and cleaner border.
+private struct AuraOpaqueDarkHeroSurface<S: InsettableShape, Content: View>: View {
+    let shape: S
+    let sourceColor: Color
+    let isFocused: Bool
+    let reduceMotion: Bool
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let tone = AuraOpaqueDarkHeroTone.resolve(from: sourceColor)
+
+        content()
+            .background(
+                shape.fill(isFocused ? tone.focused : tone.unfocused)
+            )
+            .overlay(
+                shape.strokeBorder(
+                    Color.white.opacity(isFocused ? 0.42 : 0.10),
+                    lineWidth: isFocused ? 1.5 : 1.0
+                )
+            )
+            .scaleEffect(isFocused && !reduceMotion ? 1.06 : 1.0)
+            .shadow(
+                color: Color.black.opacity(isFocused ? 0.58 : 0.22),
+                radius: isFocused ? 18 : 6,
+                x: 0,
+                y: isFocused ? 8 : 2
+            )
+            .animation(
+                reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82),
+                value: isFocused
+            )
+    }
+}
+
+/// Primary Play/Resume capsule button supporting opaque dark bottom-poster hero styling (never flips white on focus)
+/// and legacy native `.glass` styling for non-hero surfaces.
 struct AuraNativePlayCapsuleButton: View {
     let title: String
     var progress: Double? = nil
     var iconOnly: Bool = false
     var prominentHeroSize: Bool = false
     var glassTint: Color? = nil
+    var opaqueDarkTint: Color? = nil
     var isFocusedExternally: Bool? = nil
     var onLongPress: (() -> Void)? = nil
     let action: () -> Void
 
     @Environment(\.isFocused) private var envIsFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var suppressTapUntil: CFAbsoluteTime = 0
 
     private var effectiveFocused: Bool {
@@ -396,17 +472,44 @@ struct AuraNativePlayCapsuleButton: View {
 
     var body: some View {
         Group {
-            if let glassTint {
+            if let opaqueDarkTint {
+                Button {
+                    guard CFAbsoluteTimeGetCurrent() >= suppressTapUntil else { return }
+                    action()
+                } label: {
+                    AuraOpaqueDarkHeroSurface(
+                        shape: Capsule(style: .continuous),
+                        sourceColor: opaqueDarkTint,
+                        isFocused: effectiveFocused,
+                        reduceMotion: reduceMotion
+                    ) {
+                        opaqueLabelContent
+                            .foregroundStyle(effectiveFocused ? Color.white : Color.white.opacity(0.92))
+                    }
+                    .background {
+                        if let onLongPress {
+                            TvOSPlayLongPressBridge(isEnabled: effectiveFocused) {
+                                suppressTapUntil = CFAbsoluteTimeGetCurrent() + 1.1
+                                onLongPress()
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(AuraOpaqueDarkHeroButtonStyle())
+                .focusEffectDisabled()
+            } else if let glassTint {
                 playButton
                     .buttonStyle(.glassProminent)
                     .tint(glassTint)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
             } else {
                 playButton
                     .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
             }
         }
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
         .accessibilityLabel(title)
         .accessibilityHint("Starts playback. Press and hold to choose another stream.")
         .onPlayPauseCommand {
@@ -429,6 +532,33 @@ struct AuraNativePlayCapsuleButton: View {
                         }
                     }
                 }
+        }
+    }
+
+    @ViewBuilder
+    private var opaqueLabelContent: some View {
+        let minHeight: CGFloat = prominentHeroSize ? 62 : 48
+        if let progress, progress > 0 && progress < 0.90 {
+            AuraNativePlayProgressLabel(remainingTimeText: title, progress: progress)
+                .padding(.horizontal, prominentHeroSize ? 28 : 20)
+                .frame(minHeight: minHeight)
+        } else if iconOnly {
+            Image(systemName: AuraSymbols.play)
+                .font(prominentHeroSize ? .caption.weight(.bold) : AuraTypography.actionLabel)
+                .frame(
+                    minWidth: prominentHeroSize ? 152 : 88,
+                    minHeight: minHeight
+                )
+        } else {
+            HStack(spacing: 10) {
+                Image(systemName: AuraSymbols.play)
+                    .font(prominentHeroSize ? .caption.weight(.bold) : AuraTypography.actionLabel)
+                Text(title)
+                    .font(AuraTypography.actionLabel)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, prominentHeroSize ? 28 : 20)
+            .frame(minHeight: minHeight)
         }
     }
 
@@ -460,7 +590,8 @@ struct AuraNativePlayCapsuleButton: View {
     }
 }
 
-/// Genuine native circular icon-only Liquid Glass button matching tvOS 27.2 action bar ergonomics.
+/// Circular icon-only action button supporting opaque dark bottom-poster hero styling (never flips white on focus)
+/// and native `.glass` styling for non-hero surfaces.
 struct AuraNativeCircleButton: View {
     let systemImage: String
     let accessibilityTitle: String
@@ -469,10 +600,12 @@ struct AuraNativeCircleButton: View {
     var prominent: Bool = false
     var prominentHeroSize: Bool = false
     var glassTint: Color? = nil
+    var opaqueDarkTint: Color? = nil
     var isFocusedExternally: Bool? = nil
     let action: () -> Void
 
     @Environment(\.isFocused) private var envIsFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var effectiveFocused: Bool {
         isFocusedExternally ?? envIsFocused
@@ -480,26 +613,47 @@ struct AuraNativeCircleButton: View {
 
     var body: some View {
         Group {
-            if let glassTint {
+            if let opaqueDarkTint {
+                Button(action: action) {
+                    let diameter: CGFloat = prominentHeroSize ? 62 : 48
+                    AuraOpaqueDarkHeroSurface(
+                        shape: Circle(),
+                        sourceColor: opaqueDarkTint,
+                        isFocused: effectiveFocused,
+                        reduceMotion: reduceMotion
+                    ) {
+                        Image(systemName: systemImage)
+                            .font(prominentHeroSize ? .caption2.weight(.semibold) : AuraTypography.actionLabel)
+                            .foregroundStyle(effectiveFocused ? Color.white : Color.white.opacity(0.92))
+                            .frame(width: diameter, height: diameter)
+                    }
+                }
+                .buttonStyle(AuraOpaqueDarkHeroButtonStyle())
+                .focusEffectDisabled()
+            } else if let glassTint {
                 Button(action: action) {
                     iconLabel
                 }
                 .buttonStyle(.glassProminent)
                 .tint(glassTint)
+                .buttonBorderShape(.circle)
+                .controlSize(.small)
             } else if prominent {
                 Button(action: action) {
                     iconLabel
                 }
                 .buttonStyle(.glassProminent)
+                .buttonBorderShape(.circle)
+                .controlSize(.small)
             } else {
                 Button(action: action) {
                     iconLabel
                 }
                 .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.small)
             }
         }
-        .buttonBorderShape(.circle)
-        .controlSize(.small)
         .accessibilityLabel(accessibilityTitle)
         .accessibilityHint(accessibilityHintText ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -585,15 +739,18 @@ extension AuraNativeMinimalCircleButton where LabelContent == AuraNativeMinimalS
     }
 }
 
-/// Genuine native circular `Menu` control (`•••` More Options) for detail action bars (approved A2-1).
+/// Circular `Menu` control (`•••` More Options) supporting opaque dark bottom-poster hero styling
+/// (stays dark on focus with zero white plate) and native `.glass` styling for non-hero surfaces.
 struct AuraNativeMoreMenu<MenuContent: View>: View {
     var accessibilityTitle: String = "More Options"
     var prominentHeroSize: Bool = false
     var glassTint: Color? = nil
+    var opaqueDarkTint: Color? = nil
     var isFocusedExternally: Bool? = nil
     @ViewBuilder var menuContent: () -> MenuContent
 
     @Environment(\.isFocused) private var envIsFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var effectiveFocused: Bool {
         isFocusedExternally ?? envIsFocused
@@ -601,17 +758,39 @@ struct AuraNativeMoreMenu<MenuContent: View>: View {
 
     var body: some View {
         Group {
-            if let glassTint {
+            if let opaqueDarkTint {
+                let diameter: CGFloat = prominentHeroSize ? 62 : 48
+                Menu {
+                    menuContent()
+                } label: {
+                    AuraOpaqueDarkHeroSurface(
+                        shape: Circle(),
+                        sourceColor: opaqueDarkTint,
+                        isFocused: effectiveFocused,
+                        reduceMotion: reduceMotion
+                    ) {
+                        Image(systemName: AuraSymbols.more)
+                            .font(prominentHeroSize ? .caption2.weight(.semibold) : AuraTypography.actionLabel)
+                            .foregroundStyle(effectiveFocused ? Color.white : Color.white.opacity(0.92))
+                            .frame(width: diameter, height: diameter)
+                    }
+                }
+                .menuStyle(.button)
+                .buttonStyle(AuraOpaqueDarkHeroButtonStyle())
+                .focusEffectDisabled()
+            } else if let glassTint {
                 menuControl
                     .buttonStyle(.glassProminent)
                     .tint(glassTint)
+                    .buttonBorderShape(.circle)
+                    .controlSize(.small)
             } else {
                 menuControl
                     .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .controlSize(.small)
             }
         }
-        .buttonBorderShape(.circle)
-        .controlSize(.small)
         .accessibilityLabel(accessibilityTitle)
     }
 

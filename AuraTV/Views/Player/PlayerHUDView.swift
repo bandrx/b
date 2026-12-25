@@ -173,7 +173,7 @@ private struct PlayerHUDBottomBar: View {
 
                     // Approved exact 5-control right cluster order directly above scrubber (zero left play/pause button):
                     // 1. Subtitles  2. Subtitle Style (Aa)  3. Audio  4. Chapters/Options  5. Source Information (i)
-                    HStack(spacing: 18) {
+                    HStack(spacing: 22) {
                         subtitlesMenu
 
                         PlayerHUDIconButton(
@@ -404,13 +404,18 @@ private struct PlayerHUDBottomBar: View {
                 }
             }
         } label: {
-            AuraNativeMinimalSymbolIcon(systemImage: "captions.bubble")
-                .frame(width: 32, height: 32)
+            let isSubtitlesFocused = focusedControl.wrappedValue == .subtitles
+            Image(systemName: "captions.bubble")
+                .font(.system(size: 27, weight: .semibold))
+                .foregroundStyle(isSubtitlesFocused ? .white : Color.white.opacity(hasActiveSubtitles ? 0.96 : 0.80))
+                .shadow(color: .black.opacity(0.55), radius: 4, y: 1)
+                .frame(width: 44, height: 44)
+                .scaleEffect(isSubtitlesFocused && !reduceMotion ? 1.18 : 1.0)
+                .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.80), value: isSubtitlesFocused)
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
-        .buttonBorderShape(.circle)
-        .controlSize(.small)
+        .buttonStyle(PlayerHUDTransparentIconButtonStyle())
+        .focusEffectDisabled()
         .accessibilityIdentifier("hud-subtitles")
         .accessibilityLabel("Subtitles")
         .accessibilityValue(hasActiveSubtitles ? "On" : "Off")
@@ -489,13 +494,18 @@ private struct PlayerHUDBottomBar: View {
                 }
             }
         } label: {
-            AuraNativeMinimalSymbolIcon(systemImage: "waveform")
-                .frame(width: 32, height: 32)
+            let isAudioFocused = focusedControl.wrappedValue == .audio
+            Image(systemName: "waveform")
+                .font(.system(size: 27, weight: .semibold))
+                .foregroundStyle(isAudioFocused ? .white : Color.white.opacity(viewModel.dialogueBoostEnabled ? 0.96 : 0.80))
+                .shadow(color: .black.opacity(0.55), radius: 4, y: 1)
+                .frame(width: 44, height: 44)
+                .scaleEffect(isAudioFocused && !reduceMotion ? 1.18 : 1.0)
+                .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.80), value: isAudioFocused)
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
-        .buttonBorderShape(.circle)
-        .controlSize(.small)
+        .buttonStyle(PlayerHUDTransparentIconButtonStyle())
+        .focusEffectDisabled()
         .accessibilityIdentifier("hud-audio")
         .accessibilityLabel("Audio")
         .accessibilityValue(viewModel.showAudioPicker ? "Open" : (viewModel.dialogueBoostEnabled ? "Dialogue Boost On" : ""))
@@ -580,13 +590,18 @@ private struct PlayerHUDBottomBar: View {
                 .accessibilityIdentifier("options-live-stats")
             }
         } label: {
-            AuraNativeMinimalSymbolIcon(systemImage: "list.bullet.rectangle")
-                .frame(width: 32, height: 32)
+            let isChaptersFocused = focusedControl.wrappedValue == .chapters
+            Image(systemName: "list.bullet.rectangle")
+                .font(.system(size: 27, weight: .semibold))
+                .foregroundStyle(isChaptersFocused ? .white : Color.white.opacity(viewModel.showOptionsMenu ? 0.96 : 0.80))
+                .shadow(color: .black.opacity(0.55), radius: 4, y: 1)
+                .frame(width: 44, height: 44)
+                .scaleEffect(isChaptersFocused && !reduceMotion ? 1.18 : 1.0)
+                .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.80), value: isChaptersFocused)
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
-        .buttonBorderShape(.circle)
-        .controlSize(.small)
+        .buttonStyle(PlayerHUDTransparentIconButtonStyle())
+        .focusEffectDisabled()
         .accessibilityIdentifier("hud-chapters")
         .accessibilityLabel("Chapters and Playback Options")
         .accessibilityValue(viewModel.showOptionsMenu ? "Open" : "")
@@ -648,6 +663,12 @@ private struct PlayerHUDBottomBar: View {
     }
 }
 
+private struct PlayerHUDTransparentIconButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
+
 private struct PlayerHUDIconButton: View {
     var icon: String? = nil
     var textLabel: String? = nil
@@ -659,21 +680,35 @@ private struct PlayerHUDIconButton: View {
     var focusedControl: FocusState<HUDFocusTarget?>.Binding
     let action: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var isControlFocused: Bool {
+        focusedControl.wrappedValue == control
+    }
+
     var body: some View {
-        AuraNativeMinimalCircleButton(
-            accessibilityTitle: accessibilityLabel,
-            isSelected: isActive,
-            action: action
-        ) {
-            if let icon {
-                AuraNativeMinimalSymbolIcon(systemImage: icon)
-            } else if let textLabel {
-                Text(textLabel)
-                    .font(.system(size: 20, weight: .semibold))
+        Button(action: action) {
+            Group {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 27, weight: .semibold))
+                } else if let textLabel {
+                    Text(textLabel)
+                        .font(.system(size: 25, weight: .bold))
+                }
             }
+            .foregroundStyle(isControlFocused ? .white : Color.white.opacity(isActive ? 0.96 : 0.80))
+            .shadow(color: .black.opacity(0.55), radius: 4, y: 1)
+            .frame(width: 44, height: 44)
+            .scaleEffect(isControlFocused && !reduceMotion ? 1.18 : 1.0)
+            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.80), value: isControlFocused)
         }
+        .buttonStyle(PlayerHUDTransparentIconButtonStyle())
+        .focusEffectDisabled()
         .accessibilityIdentifier("hud-\(control)")
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityValue(accessibilityValue)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
         .focused(focusedControl, equals: control)
     }
 }

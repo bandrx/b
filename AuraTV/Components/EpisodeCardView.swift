@@ -123,7 +123,7 @@ struct EpisodeCardView: View, Equatable {
                 progress: progress,
                 topLeadingBadge: nil,
                 isWatched: isWatched,
-                showPlayIconOnFocus: true,
+                showPlayIconOnFocus: false,
                 spoilerBlurActive: shouldBlurThumbnail
             )
         )
