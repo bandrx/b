@@ -241,6 +241,7 @@ struct TMDBSearchResult: Codable, Identifiable, Hashable, Sendable {
     let firstAirDate: String?
     let voteAverage: Double?
     let genreIds: [Int]?
+    var collectionName: String? = nil
 
     var displayTitle: String { title ?? name ?? "Unknown" }
     var displayDate: String { releaseDate ?? firstAirDate ?? "" }
@@ -258,7 +259,8 @@ struct TMDBSearchResult: Codable, Identifiable, Hashable, Sendable {
         releaseDate: String?,
         firstAirDate: String?,
         voteAverage: Double?,
-        genreIds: [Int]?
+        genreIds: [Int]?,
+        collectionName: String? = nil
     ) {
         self.id = id
         self.mediaType = mediaType
@@ -271,9 +273,10 @@ struct TMDBSearchResult: Codable, Identifiable, Hashable, Sendable {
         self.firstAirDate = firstAirDate
         self.voteAverage = voteAverage
         self.genreIds = genreIds
+        self.collectionName = collectionName
     }
 
-    init(movie: TMDBMovie) {
+    init(movie: TMDBMovie, collectionName: String? = nil) {
         self.init(
             id: movie.id,
             mediaType: "movie",
@@ -285,11 +288,12 @@ struct TMDBSearchResult: Codable, Identifiable, Hashable, Sendable {
             releaseDate: movie.releaseDate,
             firstAirDate: nil,
             voteAverage: movie.voteAverage,
-            genreIds: movie.genreIds
+            genreIds: movie.genreIds,
+            collectionName: collectionName
         )
     }
 
-    init(series: TMDBSeries) {
+    init(series: TMDBSeries, collectionName: String? = nil) {
         self.init(
             id: series.id,
             mediaType: "tv",
@@ -301,7 +305,8 @@ struct TMDBSearchResult: Codable, Identifiable, Hashable, Sendable {
             releaseDate: nil,
             firstAirDate: series.firstAirDate,
             voteAverage: series.voteAverage,
-            genreIds: series.genreIds
+            genreIds: series.genreIds,
+            collectionName: collectionName
         )
     }
 }

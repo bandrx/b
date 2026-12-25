@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-// MARK: - Settings Categories (Approved 9-Category Hierarchy)
+// MARK: - Settings Categories (Reference Hierarchy — Only Real Implemented Sections Shown)
 
 enum SettingsCategory: String, CaseIterable, Identifiable, Hashable, Sendable {
     case playback = "Playback"
@@ -15,6 +15,22 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable, Sendable {
     case about = "About"
 
     var id: String { rawValue }
+
+    /// Sections that have real, working settings implemented in AuraTV today.
+    /// Future sections (e.g. `.trakt`) remain modeled here for clean enablement without shipping dead tabs.
+    var isImplemented: Bool {
+        switch self {
+        case .trakt:
+            return false
+        case .playback, .subtitles, .skipIntroCredits, .appearance,
+             .library, .serversAccounts, .artworkMetadata, .about:
+            return true
+        }
+    }
+
+    static var visibleCategories: [SettingsCategory] {
+        allCases.filter(\.isImplemented)
+    }
 
     var accessibilitySlug: String {
         switch self {
@@ -49,7 +65,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .playback:
             return "How titles start, what plays next, and which player and audio Aura uses."
         case .subtitles:
-            return "Languages, Mini LED-safe look of the text, custom fonts, and online subtitles."
+            return "Languages, Mini LED-safe look of the text, custom fonts, and live translation."
         case .skipIntroCredits:
             return "What happens at intros, recaps, and end credits during playback."
         case .appearance:
@@ -59,21 +75,21 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .serversAccounts:
             return "Phone QR onboarding, addon validation, TMDB, MDBList, and subtitle keys."
         case .trakt:
-            return "Trakt profile preferences, scrobbling setting, and backup compatibility."
+            return "Scrobbling and watched history with Trakt."
         case .artworkMetadata:
             return "Transparent title logos, artwork language preferences, and subtitle auto-sync."
         case .about:
-            return "AuraTV build details, video engine, and platform specifications."
+            return "AuraTV version details, video engine, and platform specifications."
         }
     }
 }
 
-// MARK: - Testable Single-Focus-Highlight Policy (Eliminates Dual White Highlight Defect)
+// MARK: - Testable Single-Focus-Highlight Policy (At Most ONE White Highlight)
 
 enum AuraSettingsRowVisualState: Equatable, Sendable {
-    case focused          // Prominent white capsule highlight — at most ONE control on screen
-    case selectedInactive // Subtle neutral dark tint + indicator without competing white fill
-    case idle             // Clean transparent row with muted label
+    case focused          // Pure solid white capsule highlight — at most ONE control on screen
+    case selectedInactive // Rounded dark-gray capsule while right pane is active
+    case idle             // Floating muted icon & text directly on charcoal background
 }
 
 enum AuraSettingsHighlightPolicy {
@@ -101,35 +117,27 @@ enum AuraSettingsHighlightPolicy {
     }
 }
 
-// MARK: - Settings Navigation Routes & Unified Focus Target
+// MARK: - Settings Navigation Routes & Focus Targets
 
 private enum SettingsRoute: Hashable {
-    case fullCategory(SettingsCategory)
     case subtitleStyle
     case subtitleSize
     case customFonts
     case firstLanguage
     case secondLanguage
+    case aiTranslation
     case homeLayout
     case backupRestore
+    case addonsAndKeys
 }
 
 private enum SettingsFocusTarget: Hashable {
+    case backPill
     case category(SettingsCategory)
-    case tile(String)
-    case openAll(SettingsCategory)
+    case detailRow(String)
 }
 
-private struct SettingsSummaryTileItem: Identifiable {
-    let id: String
-    let accessibilityId: String
-    let label: String
-    let value: String
-    let isInteractive: Bool
-    let action: () -> Void
-}
-
-// MARK: - Native Two-Column tvOS Settings View
+// MARK: - Two-Pane Split View Settings (Unified Deep Charcoal + Preview/Detail Modes)
 
 struct SettingsView: View {
     static let focusMemoryTabKey: String = "Settings"
@@ -143,17 +151,20 @@ struct SettingsView: View {
         return SettingsCategory.allCases.first { categoryFocusID(for: $0) == focusID }
     }
 
+    var onOpenSidebar: (() -> Void)? = nil
+
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Query private var artworkOverrides: [CustomArtwork]
     @Query(sort: \WatchHistory.lastWatched, order: .reverse) private var recentHistory: [WatchHistory]
 
     @State private var viewModel = SettingsViewModel()
     @SceneStorage("auratv.settingsCategoryRaw") private var storedCategoryRaw: String = SettingsCategory.playback.rawValue
     @State private var selectedCategory: SettingsCategory = .playback
+    @State private var previewCategory: SettingsCategory = .playback
+    @State private var isInDetailPane: Bool = false
     @State private var navigationPath: [SettingsRoute] = []
-    @State private var lastFocusedRootTarget: SettingsFocusTarget?
+    @State private var lastFocusedDetailRowIdByCategory: [SettingsCategory: String] = [:]
     @State private var didInitializeState: Bool = false
 
     @State private var navMemory = AuraNavigationMemory.shared
@@ -173,12 +184,19 @@ struct SettingsView: View {
     @State private var pendingAddonRemoval: InstalledJSONAddon? = nil
 
     @FocusState private var focusTarget: SettingsFocusTarget?
+    @Namespace private var sidebarPillNamespace
 
     private var focusedCategoryInSidebar: SettingsCategory? {
         if case .category(let cat) = focusTarget {
             return cat
         }
         return nil
+    }
+
+    private var activeDetailPaneMode: Bool {
+        if isInDetailPane { return true }
+        if case .detailRow = focusTarget { return true }
+        return false
     }
 
     private var contextualBackdropURL: URL? {
@@ -191,25 +209,28 @@ struct SettingsView: View {
         return nil
     }
 
-    private var artworkHarmony: AuraArtworkColorHarmony {
-        AuraArtworkColorHarmony.resolve(
-            from: themeCoordinator.focusedGlowColor == .clear ? nil : themeCoordinator.focusedGlowColor,
-            reduceTransparency: reduceTransparency
-        )
+    private var appVersionDisplay: String {
+        let shortVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        let buildNumber = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        return "\(shortVersion) (\(buildNumber))"
     }
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            ZStack {
+            ZStack(alignment: .topLeading) {
                 AuraColorSystem.charcoalCanvas.ignoresSafeArea()
 
-                twoColumnRootLayout
+                splitViewRootLayout
             }
+            .ignoresSafeArea()
             .navigationDestination(for: SettingsRoute.self) { route in
                 destinationView(for: route)
             }
         }
         .preferredColorScheme(.dark)
+        .onExitCommand {
+            handleMenuExit()
+        }
         .onAppear {
             initializeCategoryAndFocusIfNeeded()
         }
@@ -217,8 +238,25 @@ struct SettingsView: View {
             viewModel.loadSettings(context: modelContext)
             await cacheService.refreshCacheSize()
         }
+        // Cancellable micro-debounced preview update so fast sidebar scrolling stays 60fps
+        .task(id: focusedCategoryInSidebar) {
+            guard let hovered = focusedCategoryInSidebar, !activeDetailPaneMode else { return }
+            if hovered != previewCategory {
+                do {
+                    try await Task.sleep(for: .milliseconds(80))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                previewCategory = hovered
+                if hovered == .library {
+                    await cacheService.refreshCacheSize()
+                }
+            }
+        }
         .onChange(of: selectedCategory) { _, newCat in
             storedCategoryRaw = newCat.rawValue
+            previewCategory = newCat
             if newCat == .library {
                 cacheService.clearStatusMessage()
                 Task {
@@ -227,32 +265,46 @@ struct SettingsView: View {
             }
         }
         .onChange(of: focusTarget) { _, newTarget in
-            if let newTarget, navigationPath.isEmpty {
-                lastFocusedRootTarget = newTarget
-                if case .category(let cat) = newTarget {
-                    AuraNavigationMemory.shared.recordFocus(
-                        tab: Self.focusMemoryTabKey,
-                        itemId: Self.categoryFocusID(for: cat)
-                    )
+            guard navigationPath.isEmpty else { return }
+            switch newTarget {
+            case .category(let cat):
+                if isInDetailPane {
+                    isInDetailPane = false
                 }
+                AuraNavigationMemory.shared.recordFocus(
+                    tab: Self.focusMemoryTabKey,
+                    itemId: Self.categoryFocusID(for: cat)
+                )
+            case .detailRow(let rowId):
+                if !isInDetailPane {
+                    isInDetailPane = true
+                }
+                lastFocusedDetailRowIdByCategory[selectedCategory] = rowId
+            default:
+                break
             }
         }
         .onChange(of: navigationPath.count) { oldCount, newCount in
             AuraNavigationMemory.shared.hasActiveNestedSettings = newCount > 0
             if oldCount > 0 && newCount == 0 {
-                let targetToRestore = lastFocusedRootTarget ?? .category(selectedCategory)
+                let rowId = lastFocusedDetailRowIdByCategory[selectedCategory] ?? firstDetailRowId(for: selectedCategory)
                 Task { @MainActor in
                     await Task.yield()
-                    focusTarget = targetToRestore
+                    isInDetailPane = true
+                    focusTarget = .detailRow(rowId)
                 }
             }
         }
         .onChange(of: navMemory.restoreTick(for: Self.focusMemoryTabKey)) { _, _ in
             if navigationPath.isEmpty {
-                let target = lastFocusedRootTarget ?? .category(selectedCategory)
                 Task { @MainActor in
                     await Task.yield()
-                    focusTarget = target
+                    if isInDetailPane {
+                        let rowId = lastFocusedDetailRowIdByCategory[selectedCategory] ?? firstDetailRowId(for: selectedCategory)
+                        focusTarget = .detailRow(rowId)
+                    } else {
+                        focusTarget = .category(selectedCategory)
+                    }
                 }
             }
         }
@@ -327,714 +379,1080 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Two-Column Approved Reference Layout
+    // MARK: - Split View Root Layout (Matches Attached Reference Screenshots)
 
-    private var twoColumnRootLayout: some View {
-        HStack(alignment: .top, spacing: 52) {
-            leftCategoryColumn
-                .frame(width: 520, alignment: .topLeading)
-                .focusSection()
+    private var splitViewRootLayout: some View {
+        ZStack(alignment: .topLeading) {
+            // Top-left '< ⚙ Settings' back pill appears ONLY when right detail pane is focused
+            if activeDetailPaneMode {
+                AuraNavigationBackPill(
+                    title: "Settings",
+                    systemImage: "gearshape.fill",
+                    accessibilityId: "settings-back-pill"
+                ) {
+                    exitDetailPaneToSidebar()
+                }
+                .focused($focusTarget, equals: .backPill)
+                .padding(.leading, 40)
+                .padding(.top, 32)
+                .transition(.opacity)
+                .zIndex(2)
+            }
 
-            rightContextPanel
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .focusSection()
+            HStack(alignment: .top, spacing: 56) {
+                leftSidebarColumn
+                    .frame(width: 500, alignment: .topLeading)
+                    .focusSection()
+                    .onMoveCommand { direction in
+                        if direction == .right {
+                            let target = focusedCategoryInSidebar ?? selectedCategory
+                            enterDetailPane(for: target)
+                        } else if direction == .left {
+                            onOpenSidebar?()
+                        }
+                    }
+
+                rightPaneContainer
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .focusSection()
+                    .onMoveCommand { direction in
+                        if direction == .left && activeDetailPaneMode {
+                            exitDetailPaneToSidebar()
+                        }
+                    }
+            }
+            .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
+            .padding(.top, 108)
+            .padding(.bottom, 48)
         }
-        .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-        .padding(.top, 104)
-        .padding(.bottom, 50)
         .defaultFocus($focusTarget, .category(selectedCategory))
+        .animation(reduceMotion ? nil : AuraMotion.panelSpring, value: activeDetailPaneMode)
     }
 
-    private var leftCategoryColumn: some View {
+    // MARK: - Left Sidebar Column (3 Exact States: Focused White Capsule / Active Dark Gray Capsule / Floating Muted)
+
+    private var leftSidebarColumn: some View {
         VStack(alignment: .leading, spacing: 26) {
             Text("Settings")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(.white)
+                .font(.system(size: 46, weight: .bold))
+                .foregroundStyle(.white.opacity(activeDetailPaneMode ? 0.42 : 1.0))
                 .lineLimit(1)
-                .padding(.leading, 20)
+                .padding(.leading, 18)
+                .animation(reduceMotion ? nil : AuraMotion.panelSpring, value: activeDetailPaneMode)
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
-                    ForEach(SettingsCategory.allCases) { category in
-                        let rowState = AuraSettingsHighlightPolicy.visualState(
-                            for: category,
-                            selectedCategory: selectedCategory,
-                            focusedCategory: focusedCategoryInSidebar
-                        )
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(SettingsCategory.visibleCategories) { category in
+                        let rowState: AuraSettingsRowVisualState = {
+                            if focusedCategoryInSidebar == category {
+                                return .focused
+                            }
+                            if activeDetailPaneMode && selectedCategory == category {
+                                return .selectedInactive
+                            }
+                            if !activeDetailPaneMode && selectedCategory == category && focusedCategoryInSidebar == nil {
+                                return .selectedInactive
+                            }
+                            return .idle
+                        }()
 
-                        SettingsCategoryRowButton(
+                        SettingsSidebarCategoryRow(
                             category: category,
                             visualState: rowState,
                             isSelected: selectedCategory == category,
-                            reduceTransparency: reduceTransparency
+                            isSidebarDimmed: activeDetailPaneMode,
+                            pillNamespace: sidebarPillNamespace
                         ) {
-                            // Explicit activation switches category cleanly (focus movement alone never switches it)
-                            if selectedCategory != category {
-                                selectedCategory = category
-                            }
+                            enterDetailPane(for: category)
                         }
                         .equatable()
                         .focused($focusTarget, equals: .category(category))
                     }
                 }
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 8)
                 .padding(.vertical, 10)
             }
             .scrollClipDisabled()
         }
     }
 
-    private var rightContextPanel: some View {
-        let tiles = summaryTiles(for: selectedCategory)
-        let harmony = artworkHarmony
-        let panelShape = RoundedRectangle(cornerRadius: 30, style: .continuous)
-        let cardSurface = reduceTransparency
-            ? AuraColorSystem.reducedTransparencySurface
-            : AuraColorSystem.elevatedSurface
+    // MARK: - Right Pane Container (Preview Mode vs Detail Mode)
 
-        return ZStack(alignment: .top) {
-            Group {
-                if reduceTransparency {
-                    panelShape
-                        .fill(cardSurface)
-                        .overlay(
-                            panelShape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-                        )
-                } else {
-                    panelShape
-                        .fill(harmony.deepCanvas.opacity(0.24))
-                        .glassEffect(.regular, in: panelShape)
-                        .overlay(
-                            panelShape.strokeBorder(harmony.borderTint.opacity(0.18), lineWidth: 1)
-                        )
-                }
-            }
-            .allowsHitTesting(false)
+    private var rightPaneContainer: some View {
+        let panelShape = RoundedRectangle(cornerRadius: 28, style: .continuous)
 
-            // Upper cinematic artwork band fading cleanly into the harmonized dark panel surface
-            rightPanelHeaderArtwork(cardSurface: cardSurface, harmony: harmony)
-                .frame(height: 336)
-                .clipShape(
-                    UnevenRoundedRectangle(
-                        topLeadingRadius: 30,
-                        bottomLeadingRadius: 0,
-                        bottomTrailingRadius: 0,
-                        topTrailingRadius: 30,
-                        style: .continuous
-                    )
+        return ZStack(alignment: .topLeading) {
+            panelShape
+                .fill(AuraColorSystem.charcoalCanvasElevated)
+                .overlay(
+                    panelShape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
                 )
                 .allowsHitTesting(false)
 
-            VStack(alignment: .leading, spacing: 16) {
-                Spacer(minLength: 48)
-                    .frame(maxHeight: 64)
-
-                // Category icon badge + title + description (keyed per category to prevent text ghosting/overlap)
-                VStack(alignment: .leading, spacing: 10) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(reduceTransparency ? Color(white: 0.20) : harmony.cardTint.opacity(0.55))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .strokeBorder(harmony.borderTint.opacity(0.28), lineWidth: 1)
-                            )
-                        Image(systemName: selectedCategory.iconName)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.white)
-                    }
-                    .frame(width: 64, height: 64)
-
-                    Text(selectedCategory.rawValue)
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .accessibilityIdentifier("settings-detail-title")
-
-                    Text(selectedCategory.summarySubtitle)
-                        .font(.caption2)
-                        .foregroundStyle(AuraColorSystem.metadataGray)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("settings-detail-subtitle")
-                }
-                .padding(.horizontal, 44)
-                .id(selectedCategory)
-
-                // Native tvOS List + Section rows (zero custom card borders over system list rows)
-                List {
-                    Section(selectedCategory.rawValue) {
-                        ForEach(tiles) { tile in
-                            Button(action: tile.action) {
-                                LabeledContent(tile.label, value: tile.value)
-                            }
-                            .focused($focusTarget, equals: .tile(tile.id))
-                            .accessibilityIdentifier(tile.accessibilityId)
-                            .accessibilityLabel("\(tile.label), \(tile.value)")
-                        }
-                    }
-
-                    Section {
-                        Button {
-                            pushRoute(.fullCategory(selectedCategory))
-                        } label: {
-                            Label("All \(selectedCategory.rawValue) Settings", systemImage: "slider.horizontal.3")
-                        }
-                        .focused($focusTarget, equals: .openAll(selectedCategory))
-                        .accessibilityIdentifier("settings-open-all-\(selectedCategory.accessibilitySlug)")
-                    }
-                }
-                .listStyle(.grouped)
-                .id("list-\(selectedCategory.rawValue)")
-                .padding(.horizontal, 20)
+            if activeDetailPaneMode {
+                rightDetailPane(for: selectedCategory)
+                    .transition(.opacity)
+            } else {
+                rightPreviewPane(for: previewCategory)
+                    .transition(.opacity)
             }
-            .padding(.bottom, 24)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .clipShape(panelShape)
+        .animation(reduceMotion ? nil : AuraMotion.panelSpring, value: activeDetailPaneMode)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-detail-panel")
     }
 
-    @ViewBuilder
-    private func rightPanelHeaderArtwork(cardSurface: Color, harmony: AuraArtworkColorHarmony) -> some View {
-        GeometryReader { geo in
-            ZStack {
-                if let url = contextualBackdropURL, !reduceTransparency {
-                    AuraCachedImage(
-                        url: url,
-                        role: .settingsBackdrop,
-                        targetSize: CGSize(width: 1120, height: 380),
-                        keepPreviousWhileLoading: true,
-                        crossfadeDuration: reduceMotion ? 0.0 : 0.25
-                    ) { image in
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-                            .clipped()
-                            .opacity(0.42)
-                    } placeholder: {
-                        atmosphericFallbackBackdrop
-                    }
-                } else {
-                    atmosphericFallbackBackdrop
+    // MARK: - Right Pane: Preview Mode (Matches Trakt Preview Reference)
+
+    private func rightPreviewPane(for category: SettingsCategory) -> some View {
+        let summary = livePreviewSummary(for: category)
+
+        return ZStack(alignment: .topLeading) {
+            // Subtle artistic top backdrop fading cleanly into #11141C
+            previewHeaderArtwork
+                .frame(height: 390)
+                .allowsHitTesting(false)
+
+            VStack(alignment: .leading, spacing: 20) {
+                Spacer()
+                    .frame(height: 120)
+
+                // Large rounded-square section icon
+                ZStack {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(AuraColorSystem.charcoalCardSurface.opacity(0.92))
+                    Image(systemName: category.iconName)
+                        .font(.system(size: 30, weight: .medium))
+                        .foregroundStyle(.white)
                 }
+                .frame(width: 72, height: 72)
 
-                // Moody artwork-harmonized vignette + smooth transition into dark panel surface
-                RadialGradient(
-                    colors: [
-                        (reduceTransparency ? Color.white.opacity(0.03) : harmony.ambientWash.opacity(0.28)),
-                        Color.clear
-                    ],
-                    center: .top,
-                    startRadius: 20,
-                    endRadius: 380
-                )
+                Text(category.rawValue)
+                    .font(.system(size: 40, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("settings-detail-title")
 
-                LinearGradient(
-                    stops: [
-                        .init(color: Color.black.opacity(0.20), location: 0.0),
-                        .init(color: cardSurface.opacity(0.68), location: 0.56),
-                        .init(color: cardSurface, location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
+                Text(category.summarySubtitle)
+                    .font(.system(size: 22, weight: .regular))
+                    .foregroundStyle(Color.white.opacity(0.56))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-detail-subtitle")
+
+                // Compact dark summary card bound to REAL live AuraTV state
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(summary.label)
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.46))
+                        .lineLimit(1)
+
+                    Text(summary.value)
+                        .font(.system(size: 24, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .frame(width: 440, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(AuraColorSystem.charcoalCardSurface)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
+                        )
                 )
+                .padding(.top, 10)
+
+                Spacer()
             }
+            .padding(.horizontal, 52)
+            .id(category)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var previewHeaderArtwork: some View {
+        ZStack {
+            if let url = contextualBackdropURL {
+                AuraCachedImage(
+                    url: url,
+                    role: .settingsBackdrop,
+                    targetSize: CGSize(width: 1120, height: 390),
+                    keepPreviousWhileLoading: true,
+                    crossfadeDuration: reduceMotion ? 0.0 : 0.24
+                ) { image in
+                    image
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(maxWidth: .infinity, maxHeight: 390, alignment: .top)
+                        .clipped()
+                        .opacity(0.36)
+                } placeholder: {
+                    previewFallbackBackdrop
+                }
+            } else {
+                previewFallbackBackdrop
+            }
+
+            LinearGradient(
+                stops: [
+                    .init(color: AuraColorSystem.charcoalCanvasElevated.opacity(0.18), location: 0.0),
+                    .init(color: AuraColorSystem.charcoalCanvasElevated.opacity(0.66), location: 0.56),
+                    .init(color: AuraColorSystem.charcoalCanvasElevated, location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
         }
     }
 
-    private var atmosphericFallbackBackdrop: some View {
+    private var previewFallbackBackdrop: some View {
         LinearGradient(
             colors: [
-                Color(white: 0.16),
-                Color(white: 0.08),
-                AuraColorSystem.elevatedSurface
+                Color(red: 28.0 / 255.0, green: 34.0 / 255.0, blue: 48.0 / 255.0),
+                AuraColorSystem.charcoalCanvasElevated
             ],
             startPoint: .top,
             endPoint: .bottom
         )
     }
 
-    // MARK: - Category Summary Tiles (Compact Interactive Controls + Sub-Navigation)
-
-    private func summaryTiles(for category: SettingsCategory) -> [SettingsSummaryTileItem] {
+    private func livePreviewSummary(for category: SettingsCategory) -> (label: String, value: String) {
         switch category {
         case .playback:
-            return [
-                SettingsSummaryTileItem(
-                    id: "playback-resume",
-                    accessibilityId: "settings-tile-playback-resume",
-                    label: "Resume",
+            return ("Player Engine", "\(viewModel.playerEngineName) · \(viewModel.preferredQuality)")
+        case .subtitles:
+            return ("First Language", "\(viewModel.displayLanguageName(for: viewModel.subtitleLanguage)) · \(Int(viewModel.subtitleFontSize)) pt")
+        case .skipIntroCredits:
+            return ("Skip Intro", "\(viewModel.skipIntroMode) · \(viewModel.skipDelaySeconds) s")
+        case .appearance:
+            return ("Home & Theme", "\(viewModel.homeHeroStyle) · \(viewModel.backgroundStyle)")
+        case .library:
+            return ("Cache & Addons", "\(cacheService.formattedSize) · \(viewModel.installedAddons.filter(\.isEnabled).count) enabled")
+        case .serversAccounts:
+            return ("Connected Addons", "\(viewModel.installedAddons.count) configured · \(viewModel.tmdbApiKey.isEmpty ? "TMDB Unset" : "TMDB Active")")
+        case .trakt:
+            return ("Account", "Not Configured")
+        case .artworkMetadata:
+            return ("Custom Artwork", "\(artworkOverrides.count) title\(artworkOverrides.count == 1 ? "" : "s") · \(viewModel.preferredArtworkLanguage)")
+        case .about:
+            return ("AuraTV Version", appVersionDisplay)
+        }
+    }
+
+    // MARK: - Right Pane: Detail Mode (Matches Skip Intro, Subtitles & Trakt Detail References)
+
+    private func rightDetailPane(for category: SettingsCategory) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(category.rawValue)
+                .font(.system(size: 38, weight: .bold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 44)
+                .padding(.top, 38)
+                .padding(.bottom, 22)
+                .accessibilityIdentifier("settings-detail-title")
+
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 26) {
+                    detailGroups(for: category)
+                }
+                .padding(.horizontal, 44)
+                .padding(.top, 8)
+                .padding(.bottom, 52)
+            }
+            .scrollClipDisabled()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .id("detail-\(category.rawValue)")
+    }
+
+    // MARK: - Real Working Settings Groups per Category (4 Standardized Row Styles)
+
+    @ViewBuilder
+    private func detailGroups(for category: SettingsCategory) -> some View {
+        switch category {
+        case .playback:
+            AuraSettingsGroupSection(
+                header: "Playback & Resume",
+                footer: "Smart Auto-Play selects the highest-ranked stream on Play tap (long-press Play opens manual streams)."
+            ) {
+                AuraSettingsPickerRow(
+                    icon: "arrow.uturn.backward",
+                    title: "Resume Playback",
                     value: viewModel.resumePlaybackBehavior,
-                    isInteractive: true
+                    accessibilityId: "settings-tile-playback-resume"
                 ) {
-                    viewModel.resumePlaybackBehavior = viewModel.nextValue(
-                        after: viewModel.resumePlaybackBehavior,
-                        in: SettingsViewModel.resumeOptions
-                    )
-                    viewModel.saveSettings(context: modelContext)
-                },
-                SettingsSummaryTileItem(
-                    id: "playback-next",
-                    accessibilityId: "settings-tile-playback-next",
-                    label: "Next episode",
-                    value: viewModel.nextEpisodeBehavior,
-                    isInteractive: true
-                ) {
-                    viewModel.nextEpisodeBehavior = viewModel.nextValue(
-                        after: viewModel.nextEpisodeBehavior,
-                        in: SettingsViewModel.nextEpisodeOptions
-                    )
-                    viewModel.saveSettings(context: modelContext)
-                },
-                SettingsSummaryTileItem(
-                    id: "playback-engine",
-                    accessibilityId: "settings-tile-playback-engine",
-                    label: "Player engine",
-                    value: viewModel.playerEngineName,
-                    isInteractive: true
-                ) {
-                    viewModel.playerEngineName = viewModel.nextValue(
-                        after: viewModel.playerEngineName,
-                        in: SettingsViewModel.playerEngineOptions
-                    )
-                    viewModel.saveSettings(context: modelContext)
-                },
-                SettingsSummaryTileItem(
-                    id: "playback-audio",
-                    accessibilityId: "settings-tile-playback-audio",
-                    label: "TrueHD and DTS-HD",
-                    value: viewModel.audioOutputMode,
-                    isInteractive: true
-                ) {
-                    viewModel.audioOutputMode = viewModel.nextValue(
-                        after: viewModel.audioOutputMode,
-                        in: SettingsViewModel.audioModeOptions
-                    )
+                    viewModel.resumePlaybackBehavior = viewModel.nextValue(after: viewModel.resumePlaybackBehavior, in: SettingsViewModel.resumeOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-            ]
+                .focused($focusTarget, equals: .detailRow("playback-resume"))
+
+                AuraSettingsPickerRow(
+                    icon: "gobackward",
+                    title: "Rewind on Resume",
+                    value: viewModel.displayRewindOnResume(viewModel.rewindOnResumeSeconds),
+                    accessibilityId: "settings-tile-playback-rewind"
+                ) {
+                    viewModel.rewindOnResumeSeconds = viewModel.nextValue(after: viewModel.rewindOnResumeSeconds, in: SettingsViewModel.rewindOnResumeOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("playback-rewind"))
+
+                AuraSettingsPickerRow(
+                    icon: "forward.end",
+                    title: "Next Episode",
+                    value: viewModel.nextEpisodeBehavior,
+                    accessibilityId: "settings-tile-playback-next"
+                ) {
+                    viewModel.nextEpisodeBehavior = viewModel.nextValue(after: viewModel.nextEpisodeBehavior, in: SettingsViewModel.nextEpisodeOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("playback-next"))
+
+                AuraSettingsToggleRow(
+                    icon: "sparkles",
+                    title: "Smart Auto-Play Best Stream",
+                    isOn: persistedBinding(\.autoPlayBestStream),
+                    accessibilityId: "settings-tile-playback-autoplay"
+                )
+                .focused($focusTarget, equals: .detailRow("playback-autoplay"))
+
+                AuraSettingsToggleRow(
+                    icon: "bolt.fill",
+                    title: "Play at Once",
+                    isOn: persistedBinding(\.playAtOnce),
+                    accessibilityId: "settings-tile-playback-playatonce"
+                )
+                .focused($focusTarget, equals: .detailRow("playback-playatonce"))
+            }
+
+            AuraSettingsGroupSection(
+                header: "Player & Audio",
+                footer: "Dialogue Boost clarifies speech (1–4 kHz) and tames loud bass. Lossless Multichannel and Spatial Audio pass through 7.1 LPCM and object tracks when supported."
+            ) {
+                AuraSettingsPickerRow(
+                    icon: "play.tv",
+                    title: "Player Engine",
+                    value: viewModel.playerEngineName,
+                    accessibilityId: "settings-tile-playback-engine"
+                ) {
+                    viewModel.playerEngineName = viewModel.nextValue(after: viewModel.playerEngineName, in: SettingsViewModel.playerEngineOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("playback-engine"))
+
+                AuraSettingsPickerRow(
+                    icon: "arrow.up.right.square",
+                    title: "External Player",
+                    value: viewModel.externalPlayer,
+                    accessibilityId: "settings-tile-playback-external"
+                ) {
+                    viewModel.externalPlayer = viewModel.nextValue(after: viewModel.externalPlayer, in: SettingsViewModel.externalPlayerOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("playback-external"))
+
+                AuraSettingsPickerRow(
+                    icon: "speaker.wave.3",
+                    title: "Audio Output",
+                    value: viewModel.audioOutputMode,
+                    accessibilityId: "settings-tile-playback-audio"
+                ) {
+                    viewModel.audioOutputMode = viewModel.nextValue(after: viewModel.audioOutputMode, in: SettingsViewModel.audioModeOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("playback-audio"))
+
+                AuraSettingsPickerRow(
+                    icon: "4k.tv",
+                    title: "Preferred Stream Quality",
+                    value: viewModel.preferredQuality,
+                    accessibilityId: "settings-tile-playback-quality"
+                ) {
+                    viewModel.preferredQuality = viewModel.nextValue(after: viewModel.preferredQuality, in: SettingsViewModel.qualityOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("playback-quality"))
+
+                AuraSettingsToggleRow(
+                    icon: "waveform",
+                    title: "Dialogue Boost",
+                    isOn: persistedBinding(\.dialogueBoostEnabled),
+                    accessibilityId: "settings-tile-playback-dialogue"
+                )
+                .focused($focusTarget, equals: .detailRow("playback-dialogue"))
+
+                AuraSettingsToggleRow(
+                    icon: "hifispeaker.2",
+                    title: "Lossless Multichannel Audio",
+                    isOn: persistedBinding(\.losslessMultichannelAudio),
+                    accessibilityId: "settings-tile-playback-lossless"
+                )
+                .focused($focusTarget, equals: .detailRow("playback-lossless"))
+
+                AuraSettingsToggleRow(
+                    icon: "dot.radiowaves.left.and.right",
+                    title: "TrueHD Atmos & DTS:X",
+                    isOn: persistedBinding(\.objectAudioEnabled),
+                    accessibilityId: "settings-tile-playback-objectaudio"
+                )
+                .focused($focusTarget, equals: .detailRow("playback-objectaudio"))
+            }
+
+            AuraSettingsGroupSection(header: "Audio Sync Offset") {
+                AuraSettingsActionStatusRow(
+                    icon: "minus.circle",
+                    title: "Shift Earlier (-25 ms)",
+                    trailingValue: viewModel.formatAudioSyncOffset(viewModel.audioSyncOffsetMs),
+                    accessibilityId: "settings-tile-audio-earlier"
+                ) {
+                    viewModel.adjustAudioSyncOffset(by: -25)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("playback-sync-earlier"))
+
+                AuraSettingsActionStatusRow(
+                    icon: "arrow.counterclockwise",
+                    title: "Reset Audio Delay",
+                    trailingValue: "0 ms",
+                    accessibilityId: "settings-tile-audio-reset"
+                ) {
+                    viewModel.audioSyncOffsetMs = 0
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("playback-sync-reset"))
+
+                AuraSettingsActionStatusRow(
+                    icon: "plus.circle",
+                    title: "Shift Later (+25 ms)",
+                    trailingValue: viewModel.formatAudioSyncOffset(viewModel.audioSyncOffsetMs),
+                    accessibilityId: "settings-tile-audio-later"
+                ) {
+                    viewModel.adjustAudioSyncOffset(by: 25)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("playback-sync-later"))
+            }
+
+            AuraSettingsGroupSection(
+                header: "Dynamic Range & Caching",
+                footer: "Match Content Frame Rate aligns TV refresh rate and dynamic range. Seek Cache spools 2–4 GB to disk."
+            ) {
+                AuraSettingsToggleRow(
+                    icon: "sparkles.tv",
+                    title: "Dolby Vision",
+                    isOn: persistedBinding(\.dolbyVisionEnabled),
+                    accessibilityId: "settings-tile-playback-dv"
+                )
+                .focused($focusTarget, equals: .detailRow("playback-dv"))
+
+                AuraSettingsToggleRow(
+                    icon: "tv.inset.filled",
+                    title: "DV Profile 7 to HDR10 Fallback",
+                    isOn: persistedBinding(\.dolbyVisionP7ToHDR10Fallback),
+                    accessibilityId: "settings-tile-playback-dvp7"
+                )
+                .focused($focusTarget, equals: .detailRow("playback-dvp7"))
+
+                AuraSettingsToggleRow(
+                    icon: "sun.max",
+                    title: "HDR Enabled",
+                    isOn: persistedBinding(\.hdrEnabled),
+                    accessibilityId: "settings-tile-playback-hdr"
+                )
+                .focused($focusTarget, equals: .detailRow("playback-hdr"))
+
+                AuraSettingsToggleRow(
+                    icon: "film",
+                    title: "Match Content Frame Rate",
+                    isOn: persistedBinding(\.matchContentFrameRate),
+                    accessibilityId: "settings-tile-playback-framerate"
+                )
+                .focused($focusTarget, equals: .detailRow("playback-framerate"))
+
+                AuraSettingsToggleRow(
+                    icon: "internaldrive",
+                    title: "Seek Cache",
+                    isOn: persistedBinding(\.seekCacheEnabled),
+                    accessibilityId: "settings-tile-playback-seekcache"
+                )
+                .focused($focusTarget, equals: .detailRow("playback-seekcache"))
+
+                AuraSettingsPickerRow(
+                    icon: "gauge.with.dots.needle.67percent",
+                    title: "Buffer Ahead",
+                    value: viewModel.bufferAheadMode,
+                    accessibilityId: "settings-tile-playback-buffer"
+                ) {
+                    viewModel.bufferAheadMode = viewModel.nextValue(after: viewModel.bufferAheadMode, in: SettingsViewModel.bufferAheadOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("playback-buffer"))
+
+                AuraSettingsPickerRow(
+                    icon: "externaldrive",
+                    title: "Session Cache Limit",
+                    value: viewModel.displaySessionCacheLimit(viewModel.sessionCacheLimitGB),
+                    accessibilityId: "settings-tile-playback-cachelimit"
+                ) {
+                    viewModel.sessionCacheLimitGB = viewModel.nextValue(after: viewModel.sessionCacheLimitGB, in: SettingsViewModel.sessionCacheLimitOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("playback-cachelimit"))
+            }
 
         case .subtitles:
-            return [
-                SettingsSummaryTileItem(
-                    id: "subtitles-mode",
-                    accessibilityId: "settings-tile-subtitles-mode",
-                    label: "Turn on subtitles",
-                    value: viewModel.subtitleAutoMode,
-                    isInteractive: true
-                ) {
-                    viewModel.subtitleAutoMode = viewModel.nextValue(
-                        after: viewModel.subtitleAutoMode,
-                        in: SettingsViewModel.subtitleAutoOptions
-                    )
-                    viewModel.saveSettings(context: modelContext)
-                },
-                SettingsSummaryTileItem(
-                    id: "subtitles-lang",
-                    accessibilityId: "settings-tile-subtitles-lang",
-                    label: "First language",
-                    value: viewModel.displayLanguageName(for: viewModel.subtitleLanguage),
-                    isInteractive: true
-                ) {
-                    pushRoute(.firstLanguage)
-                },
-                SettingsSummaryTileItem(
-                    id: "subtitles-font",
-                    accessibilityId: "settings-tile-subtitles-font",
-                    label: "Font & size",
-                    value: "\(viewModel.subtitleFontName) · \(Int(viewModel.subtitleFontSize)) pt",
-                    isInteractive: true
-                ) {
-                    pushRoute(.customFonts)
-                },
-                SettingsSummaryTileItem(
-                    id: "subtitles-style",
-                    accessibilityId: "settings-tile-subtitles-style",
-                    label: "Style & preview",
-                    value: "\(viewModel.subtitleTextColor) · \(Int((viewModel.subtitleTextOpacity * 100).rounded()))%",
-                    isInteractive: true
+            AuraSettingsGroupSection(header: nil) {
+                AuraSettingsNavigationRow(
+                    iconText: "Aa",
+                    title: "Style & Preview",
+                    subtitle: "\(viewModel.subtitleFontName) · \(viewModel.subtitleFontWeight) · \(viewModel.subtitleTextColor)",
+                    accessibilityId: "settings-tile-subtitles-style"
                 ) {
                     pushRoute(.subtitleStyle)
                 }
-            ]
+                .focused($focusTarget, equals: .detailRow("subtitles-style"))
+
+                AuraSettingsNavigationRow(
+                    iconText: "AA",
+                    title: "Size & Position",
+                    subtitle: "\(Int(viewModel.subtitleFontSize)) pt · \(Int(viewModel.subtitleBottomOffset)) px",
+                    accessibilityId: "settings-tile-subtitles-size"
+                ) {
+                    pushRoute(.subtitleSize)
+                }
+                .focused($focusTarget, equals: .detailRow("subtitles-size"))
+
+                AuraSettingsNavigationRow(
+                    icon: "character.textbox",
+                    title: "Custom Fonts",
+                    subtitle: viewModel.subtitleFontName,
+                    accessibilityId: "settings-tile-subtitles-font"
+                ) {
+                    pushRoute(.customFonts)
+                }
+                .focused($focusTarget, equals: .detailRow("subtitles-font"))
+            }
+
+            AuraSettingsGroupSection(
+                header: "Selection",
+                footer: "The first language that is available is turned on automatically. Choosing Off keeps subtitles off until turned on manually."
+            ) {
+                AuraSettingsPickerRow(
+                    title: "Turn on subtitles",
+                    value: viewModel.subtitleAutoMode,
+                    accessibilityId: "settings-tile-subtitles-mode"
+                ) {
+                    viewModel.subtitleAutoMode = viewModel.nextValue(after: viewModel.subtitleAutoMode, in: SettingsViewModel.subtitleAutoOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("subtitles-mode"))
+
+                AuraSettingsPickerRow(
+                    title: "First language",
+                    value: viewModel.displayLanguageName(for: viewModel.subtitleLanguage),
+                    accessibilityId: "settings-tile-subtitles-lang"
+                ) {
+                    pushRoute(.firstLanguage)
+                }
+                .focused($focusTarget, equals: .detailRow("subtitles-lang"))
+
+                AuraSettingsPickerRow(
+                    title: "Second language",
+                    value: viewModel.displayLanguageName(for: viewModel.secondarySubtitleLanguage),
+                    accessibilityId: "settings-tile-subtitles-lang2"
+                ) {
+                    pushRoute(.secondLanguage)
+                }
+                .focused($focusTarget, equals: .detailRow("subtitles-lang2"))
+            }
+
+            AuraSettingsGroupSection(
+                header: "Arabic Engine & Live Translation",
+                footer: "Applies right-to-left directional embedding and punctuation anchoring on Arabic SRT/VTT lines."
+            ) {
+                AuraSettingsToggleRow(
+                    icon: "text.alignright",
+                    title: "Fix Arabic RTL Alignment",
+                    isOn: persistedBinding(\.fixArabicRTL),
+                    accessibilityId: "settings-tile-subtitles-rtl"
+                )
+                .focused($focusTarget, equals: .detailRow("subtitles-rtl"))
+
+                AuraSettingsToggleRow(
+                    icon: "quote.opening",
+                    title: "Fix Reversed Punctuation",
+                    isOn: persistedBinding(\.fixReversedPunctuation),
+                    accessibilityId: "settings-tile-subtitles-punct"
+                )
+                .focused($focusTarget, equals: .detailRow("subtitles-punct"))
+
+                AuraSettingsToggleRow(
+                    icon: "translate",
+                    title: "AI Live Subtitle Translation",
+                    isOn: persistedBinding(\.aiTranslationEnabled),
+                    accessibilityId: "settings-tile-subtitles-ai"
+                )
+                .focused($focusTarget, equals: .detailRow("subtitles-ai"))
+
+                AuraSettingsNavigationRow(
+                    icon: "key",
+                    title: "Translation Provider & API Key",
+                    subtitle: "\(viewModel.aiTranslationProvider) · \(viewModel.displayLanguageName(for: viewModel.aiTranslationTargetLanguage))",
+                    accessibilityId: "settings-tile-subtitles-ai-config"
+                ) {
+                    pushRoute(.aiTranslation)
+                }
+                .focused($focusTarget, equals: .detailRow("subtitles-ai-config"))
+            }
 
         case .skipIntroCredits:
-            return [
-                SettingsSummaryTileItem(
-                    id: "skip-intro",
-                    accessibilityId: "settings-tile-skip-intro",
-                    label: "Skip intro",
+            AuraSettingsGroupSection(
+                header: nil,
+                footer: "Uses chapter and playback markers available in the stream. Titles without markers show no skip prompt."
+            ) {
+                AuraSettingsPickerRow(
+                    icon: "forward.fill",
+                    title: "Skip Intro",
                     value: viewModel.skipIntroMode,
-                    isInteractive: true
+                    accessibilityId: "settings-tile-skip-intro"
                 ) {
-                    viewModel.skipIntroMode = viewModel.nextValue(
-                        after: viewModel.skipIntroMode,
-                        in: SettingsViewModel.skipModeOptions
-                    )
-                    viewModel.saveSettings(context: modelContext)
-                },
-                SettingsSummaryTileItem(
-                    id: "skip-recap",
-                    accessibilityId: "settings-tile-skip-recap",
-                    label: "Skip recap",
-                    value: viewModel.skipRecapMode,
-                    isInteractive: true
-                ) {
-                    viewModel.skipRecapMode = viewModel.nextValue(
-                        after: viewModel.skipRecapMode,
-                        in: SettingsViewModel.skipModeOptions
-                    )
-                    viewModel.saveSettings(context: modelContext)
-                },
-                SettingsSummaryTileItem(
-                    id: "skip-credits",
-                    accessibilityId: "settings-tile-skip-credits",
-                    label: "End credits",
-                    value: viewModel.skipCreditsMode,
-                    isInteractive: true
-                ) {
-                    viewModel.skipCreditsMode = viewModel.nextValue(
-                        after: viewModel.skipCreditsMode,
-                        in: SettingsViewModel.skipModeOptions
-                    )
-                    viewModel.saveSettings(context: modelContext)
-                },
-                SettingsSummaryTileItem(
-                    id: "skip-delay",
-                    accessibilityId: "settings-tile-skip-delay",
-                    label: "Automatic skip delay",
-                    value: "\(viewModel.skipDelaySeconds) s",
-                    isInteractive: true
-                ) {
-                    viewModel.skipDelaySeconds = viewModel.nextValue(
-                        after: viewModel.skipDelaySeconds,
-                        in: SettingsViewModel.skipDelayOptions
-                    )
+                    viewModel.skipIntroMode = viewModel.nextValue(after: viewModel.skipIntroMode, in: SettingsViewModel.skipModeOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-            ]
+                .focused($focusTarget, equals: .detailRow("skip-intro"))
+
+                AuraSettingsPickerRow(
+                    icon: "arrow.uturn.forward",
+                    title: "Skip Recap",
+                    value: viewModel.skipRecapMode,
+                    accessibilityId: "settings-tile-skip-recap"
+                ) {
+                    viewModel.skipRecapMode = viewModel.nextValue(after: viewModel.skipRecapMode, in: SettingsViewModel.skipModeOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("skip-recap"))
+
+                AuraSettingsPickerRow(
+                    icon: "forward.end.fill",
+                    title: "Skip Credits",
+                    value: viewModel.skipCreditsMode,
+                    accessibilityId: "settings-tile-skip-credits"
+                ) {
+                    viewModel.skipCreditsMode = viewModel.nextValue(after: viewModel.skipCreditsMode, in: SettingsViewModel.skipModeOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("skip-credits"))
+            }
+
+            AuraSettingsGroupSection(
+                header: "Automatic Skip",
+                footer: "With Skip After Delay a countdown appears with a cancel option."
+            ) {
+                AuraSettingsPickerRow(
+                    title: "Delay before automatic skip",
+                    value: "\(viewModel.skipDelaySeconds) s",
+                    accessibilityId: "settings-tile-skip-delay"
+                ) {
+                    viewModel.skipDelaySeconds = viewModel.nextValue(after: viewModel.skipDelaySeconds, in: SettingsViewModel.skipDelayOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("skip-delay"))
+            }
 
         case .appearance:
-            return [
-                SettingsSummaryTileItem(
-                    id: "appearance-hero",
-                    accessibilityId: "settings-tile-appearance-hero",
-                    label: "Home hero",
+            AuraSettingsGroupSection(
+                header: "Home Screen",
+                footer: "Manage row visibility, order, and titles in Home Layout. Muted trailers play on focused Home cards after 2 seconds."
+            ) {
+                AuraSettingsPickerRow(
+                    icon: "rectangle.topthird.inset.filled",
+                    title: "Home Hero",
                     value: viewModel.homeHeroStyle,
-                    isInteractive: true
+                    accessibilityId: "settings-tile-appearance-hero"
                 ) {
-                    viewModel.homeHeroStyle = viewModel.nextValue(
-                        after: viewModel.homeHeroStyle,
-                        in: SettingsViewModel.homeLayoutOptions
-                    )
-                    viewModel.saveSettings(context: modelContext)
-                },
-                SettingsSummaryTileItem(
-                    id: "appearance-bg",
-                    accessibilityId: "settings-tile-appearance-bg",
-                    label: "Background style",
-                    value: viewModel.backgroundStyle,
-                    isInteractive: true
-                ) {
-                    viewModel.backgroundStyle = viewModel.nextValue(
-                        after: viewModel.backgroundStyle,
-                        in: SettingsViewModel.backgroundStyleOptions
-                    )
-                    viewModel.saveSettings(context: modelContext)
-                },
-                SettingsSummaryTileItem(
-                    id: "appearance-layout",
-                    accessibilityId: "settings-tile-appearance-layout",
-                    label: "Home layout",
-                    value: "\(layoutStore.rows.filter(\.isVisible).count) of \(layoutStore.rows.count) rows",
-                    isInteractive: true
-                ) {
-                    pushRoute(.homeLayout)
-                },
-                SettingsSummaryTileItem(
-                    id: "appearance-spoilers",
-                    accessibilityId: "settings-tile-appearance-spoilers",
-                    label: "Blur unwatched episodes",
-                    value: viewModel.blurUnwatchedEpisodeThumbnails ? "On" : "Off",
-                    isInteractive: true
-                ) {
-                    viewModel.blurUnwatchedEpisodeThumbnails.toggle()
+                    viewModel.homeHeroStyle = viewModel.nextValue(after: viewModel.homeHeroStyle, in: SettingsViewModel.homeLayoutOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-            ]
+                .focused($focusTarget, equals: .detailRow("appearance-hero"))
+
+                AuraSettingsPickerRow(
+                    icon: "circle.lefthalf.filled",
+                    title: "Background Style",
+                    value: viewModel.backgroundStyle,
+                    accessibilityId: "settings-tile-appearance-bg"
+                ) {
+                    viewModel.backgroundStyle = viewModel.nextValue(after: viewModel.backgroundStyle, in: SettingsViewModel.backgroundStyleOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("appearance-bg"))
+
+                AuraSettingsNavigationRow(
+                    icon: "rectangle.3.group",
+                    title: "Home Layout & Row Order",
+                    subtitle: "\(layoutStore.rows.filter(\.isVisible).count) of \(layoutStore.rows.count) rows visible",
+                    accessibilityId: "settings-tile-appearance-layout"
+                ) {
+                    pushRoute(.homeLayout)
+                }
+                .focused($focusTarget, equals: .detailRow("appearance-layout"))
+
+                AuraSettingsToggleRow(
+                    icon: "tv",
+                    title: "Show TV Shows Row",
+                    isOn: persistedBinding(\.showHomeTVShowsRow),
+                    accessibilityId: "settings-tile-appearance-tvrow"
+                )
+                .focused($focusTarget, equals: .detailRow("appearance-tvrow"))
+
+                AuraSettingsToggleRow(
+                    icon: "film",
+                    title: "Show Movies Row",
+                    isOn: persistedBinding(\.showHomeMoviesRow),
+                    accessibilityId: "settings-tile-appearance-movierow"
+                )
+                .focused($focusTarget, equals: .detailRow("appearance-movierow"))
+
+                AuraSettingsToggleRow(
+                    icon: "play.square.stack",
+                    title: "Auto-Play Muted Trailers",
+                    isOn: persistedBinding(\.autoPlayMutedTrailers),
+                    accessibilityId: "settings-tile-appearance-trailers"
+                )
+                .focused($focusTarget, equals: .detailRow("appearance-trailers"))
+            }
+
+            AuraSettingsGroupSection(header: "Catalogs & Language") {
+                AuraSettingsPickerRow(
+                    icon: "square.grid.2x2",
+                    title: "Movies Grid Layout",
+                    value: viewModel.moviesLayoutStyle,
+                    accessibilityId: "settings-tile-appearance-movieslayout"
+                ) {
+                    viewModel.moviesLayoutStyle = viewModel.nextValue(after: viewModel.moviesLayoutStyle, in: SettingsViewModel.moviesLayoutOptions)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("appearance-movieslayout"))
+
+                AuraSettingsPickerRow(
+                    icon: "film.stack",
+                    title: "Movies Category",
+                    value: catalogPrefs.moviesCategory.rawValue,
+                    accessibilityId: "settings-tile-appearance-moviescat"
+                ) {
+                    catalogPrefs.moviesCategory = viewModel.nextValue(after: catalogPrefs.moviesCategory, in: MovieCategory.allCases)
+                }
+                .focused($focusTarget, equals: .detailRow("appearance-moviescat"))
+
+                AuraSettingsPickerRow(
+                    icon: "tv.and.mediabox",
+                    title: "Series Category",
+                    value: catalogPrefs.seriesCategory.rawValue,
+                    accessibilityId: "settings-tile-appearance-seriescat"
+                ) {
+                    catalogPrefs.seriesCategory = viewModel.nextValue(after: catalogPrefs.seriesCategory, in: SeriesCategory.allCases)
+                }
+                .focused($focusTarget, equals: .detailRow("appearance-seriescat"))
+
+                AuraSettingsPickerRow(
+                    icon: "arrow.up.arrow.down",
+                    title: "Collections Sort Order",
+                    value: catalogPrefs.collectionsSortOrder.rawValue,
+                    accessibilityId: "settings-tile-appearance-sort"
+                ) {
+                    catalogPrefs.collectionsSortOrder = viewModel.nextValue(after: catalogPrefs.collectionsSortOrder, in: CollectionsSortOrder.allCases)
+                }
+                .focused($focusTarget, equals: .detailRow("appearance-sort"))
+
+                AuraSettingsPickerRow(
+                    icon: "globe",
+                    title: "Interface Language",
+                    value: viewModel.displayLanguageName(for: viewModel.preferredLanguage),
+                    accessibilityId: "settings-tile-appearance-lang"
+                ) {
+                    let codes = SettingsViewModel.languageOptions.map(\.code)
+                    viewModel.preferredLanguage = viewModel.nextValue(after: viewModel.preferredLanguage, in: codes)
+                    viewModel.saveSettings(context: modelContext)
+                }
+                .focused($focusTarget, equals: .detailRow("appearance-lang"))
+            }
+
+            AuraSettingsGroupSection(
+                header: "Spoilers & Watched Status",
+                footer: "Protects unwatched Series episode thumbnails and synopses until watched, focused, or revealed."
+            ) {
+                AuraSettingsToggleRow(
+                    icon: "checkmark.circle",
+                    title: "Show Watched Indicator",
+                    isOn: persistedBinding(\.showWatchedIndicators),
+                    accessibilityId: "settings-tile-appearance-watched"
+                )
+                .focused($focusTarget, equals: .detailRow("appearance-watched"))
+
+                AuraSettingsToggleRow(
+                    icon: "eye.slash",
+                    title: "Blur Unwatched Episode Thumbnails",
+                    isOn: persistedBinding(\.blurUnwatchedEpisodeThumbnails),
+                    accessibilityId: "settings-tile-appearance-spoilers"
+                )
+                .focused($focusTarget, equals: .detailRow("appearance-spoilers"))
+
+                AuraSettingsToggleRow(
+                    icon: "text.badge.minus",
+                    title: "Hide Unwatched Episode Descriptions",
+                    isOn: persistedBinding(\.hideUnwatchedEpisodeDescriptions),
+                    accessibilityId: "settings-tile-appearance-spoilers-text"
+                )
+                .focused($focusTarget, equals: .detailRow("appearance-spoilers-text"))
+            }
 
         case .library:
-            return [
-                SettingsSummaryTileItem(
-                    id: "library-refresh",
-                    accessibilityId: "settings-refresh-library",
-                    label: "Catalogs & Home",
-                    value: refreshCoordinator.isRefreshing ? "Refreshing…" : "Refresh Library",
-                    isInteractive: true
+            AuraSettingsGroupSection(
+                header: "Catalogs & Home",
+                footer: "Reloads Home shelves, Continue Watching, Movies, and Series catalogs."
+            ) {
+                AuraSettingsActionStatusRow(
+                    icon: "arrow.clockwise",
+                    title: refreshCoordinator.isRefreshing ? "Refreshing Library…" : "Refresh Library & Catalogs",
+                    subtitle: refreshCoordinator.statusMessage,
+                    trailingValue: refreshCoordinator.isRefreshing ? "Working" : nil,
+                    accessibilityId: "settings-refresh-library"
                 ) {
                     refreshCoordinator.requestRefresh()
-                },
-                SettingsSummaryTileItem(
-                    id: "library-addons",
-                    accessibilityId: "settings-tile-library-addons",
-                    label: "JSON addons",
-                    value: "\(viewModel.installedAddons.filter(\.isEnabled).count) enabled",
-                    isInteractive: true
+                }
+                .focused($focusTarget, equals: .detailRow("library-refresh"))
+
+                AuraSettingsNavigationRow(
+                    icon: "puzzlepiece.extension",
+                    title: "Installed JSON Addons",
+                    subtitle: "\(viewModel.installedAddons.filter(\.isEnabled).count) of \(viewModel.installedAddons.count) enabled",
+                    accessibilityId: "settings-tile-library-addons"
                 ) {
-                    pushRoute(.fullCategory(.library))
-                },
-                SettingsSummaryTileItem(
-                    id: "library-backup",
-                    accessibilityId: "settings-tile-library-backup",
-                    label: "Backup & restore",
-                    value: "QR Server / JSON URL",
-                    isInteractive: true
+                    pushRoute(.addonsAndKeys)
+                }
+                .focused($focusTarget, equals: .detailRow("library-addons"))
+
+                AuraSettingsNavigationRow(
+                    icon: "arrow.up.arrow.down.circle",
+                    title: "Backup & Restore",
+                    subtitle: "QR Server · JSON URL",
+                    accessibilityId: "settings-tile-library-backup"
                 ) {
                     pushRoute(.backupRestore)
-                },
-                SettingsSummaryTileItem(
-                    id: "library-cache",
-                    accessibilityId: "settings-tile-library-cache",
-                    label: "Cache storage",
-                    value: cacheService.isClearing ? "Clearing…" : cacheService.formattedSize,
-                    isInteractive: true
+                }
+                .focused($focusTarget, equals: .detailRow("library-backup"))
+            }
+
+            AuraSettingsGroupSection(header: "Storage & Maintenance") {
+                AuraSettingsActionStatusRow(
+                    icon: "trash",
+                    title: "Clear Cache",
+                    subtitle: cacheService.statusMessage,
+                    trailingValue: cacheService.isClearing ? "Clearing…" : cacheService.formattedSize,
+                    isDestructive: true,
+                    accessibilityId: "settings-tile-library-cache"
                 ) {
                     cacheService.clearStatusMessage()
                     showClearCacheConfirmation = true
                 }
-            ]
+                .focused($focusTarget, equals: .detailRow("library-cache"))
+
+                AuraSettingsActionStatusRow(
+                    icon: "clock.arrow.circlepath",
+                    title: "Clear Watch History",
+                    isDestructive: true,
+                    accessibilityId: "settings-tile-library-history"
+                ) {
+                    showClearHistoryConfirmation = true
+                }
+                .focused($focusTarget, equals: .detailRow("library-history"))
+
+                AuraSettingsActionStatusRow(
+                    icon: "bookmark.slash",
+                    title: "Clear Watchlist",
+                    isDestructive: true,
+                    accessibilityId: "settings-tile-library-watchlist"
+                ) {
+                    showClearWatchlistConfirmation = true
+                }
+                .focused($focusTarget, equals: .detailRow("library-watchlist"))
+            }
 
         case .serversAccounts:
-            return [
-                SettingsSummaryTileItem(
-                    id: "servers-qr",
-                    accessibilityId: "settings-tile-servers-qr",
-                    label: "Phone onboarding",
-                    value: "Setup via QR Code",
-                    isInteractive: true
+            AuraSettingsGroupSection(
+                header: "Onboarding & Addons",
+                footer: "Configure JSON stream/catalog addons and metadata API keys using your phone or directly on Apple TV."
+            ) {
+                AuraSettingsNavigationRow(
+                    icon: "qrcode",
+                    title: "Setup via Phone (QR Code)",
+                    subtitle: "Local network web onboarding",
+                    accessibilityId: "settings-tile-servers-qr"
                 ) {
                     showPhoneQRSetup = true
-                },
-                SettingsSummaryTileItem(
-                    id: "servers-addons",
-                    accessibilityId: "settings-tile-servers-addons",
-                    label: "Installed manifests",
-                    value: "\(viewModel.installedAddons.count) configured",
-                    isInteractive: true
+                }
+                .focused($focusTarget, equals: .detailRow("servers-qr"))
+
+                AuraSettingsNavigationRow(
+                    icon: "list.bullet.rectangle",
+                    title: "Addons & Metadata API Keys",
+                    subtitle: "\(viewModel.installedAddons.count) manifests · \(viewModel.tmdbApiKey.isEmpty ? "TMDB not set" : "TMDB active")",
+                    accessibilityId: "settings-tile-servers-addons"
                 ) {
-                    pushRoute(.fullCategory(.serversAccounts))
-                },
-                SettingsSummaryTileItem(
-                    id: "servers-validate",
-                    accessibilityId: "settings-tile-servers-validate",
-                    label: "Addon connection",
-                    value: viewModel.isTestingConnection ? "Validating…" : "Validate Addons",
-                    isInteractive: true
+                    pushRoute(.addonsAndKeys)
+                }
+                .focused($focusTarget, equals: .detailRow("servers-addons"))
+
+                AuraSettingsActionStatusRow(
+                    icon: "checkmark.shield",
+                    title: viewModel.isTestingConnection ? "Validating Addons…" : "Validate Enabled JSON Addons",
+                    subtitle: viewModel.connectionTestStatus,
+                    accessibilityId: "settings-tile-servers-validate"
                 ) {
                     viewModel.saveSettings(context: modelContext)
                     Task {
                         await viewModel.testAIOStreamsConnection()
                     }
-                },
-                SettingsSummaryTileItem(
-                    id: "servers-keys",
-                    accessibilityId: "settings-tile-servers-keys",
-                    label: "Metadata API keys",
-                    value: viewModel.tmdbApiKey.isEmpty ? "Not Configured" : "TMDB Active",
-                    isInteractive: true
-                ) {
-                    pushRoute(.fullCategory(.serversAccounts))
                 }
-            ]
+                .focused($focusTarget, equals: .detailRow("servers-validate"))
+            }
 
         case .trakt:
-            return [
-                SettingsSummaryTileItem(
-                    id: "trakt-username",
-                    accessibilityId: "settings-tile-trakt-account",
-                    label: "Trakt profile",
-                    value: viewModel.traktUsername.isEmpty ? "Not Set" : "@\(viewModel.traktUsername)",
-                    isInteractive: true
-                ) {
-                    pushRoute(.fullCategory(.trakt))
-                },
-                SettingsSummaryTileItem(
-                    id: "trakt-scrobble",
-                    accessibilityId: "settings-tile-trakt-scrobble",
-                    label: "Scrobble preference",
-                    value: viewModel.traktScrobbleEnabled ? "Enabled" : "Disabled",
-                    isInteractive: true
-                ) {
-                    viewModel.traktScrobbleEnabled.toggle()
-                    viewModel.saveSettings(context: modelContext)
-                },
-                SettingsSummaryTileItem(
-                    id: "trakt-backup",
-                    accessibilityId: "settings-tile-trakt-backup",
-                    label: "Backup compatibility",
-                    value: "Included in JSON Backup",
-                    isInteractive: true
-                ) {
-                    pushRoute(.backupRestore)
-                },
-                SettingsSummaryTileItem(
-                    id: "trakt-history",
-                    accessibilityId: "settings-tile-trakt-history",
-                    label: "Watch progress",
-                    value: "On-Device SwiftData",
-                    isInteractive: true
-                ) {
-                    pushRoute(.fullCategory(.trakt))
-                }
-            ]
+            EmptyView()
 
         case .artworkMetadata:
-            return [
-                SettingsSummaryTileItem(
-                    id: "artwork-logos",
-                    accessibilityId: "settings-tile-artwork-logos",
-                    label: "Home ClearLogos",
-                    value: viewModel.includeLogosInHome ? "Enabled" : "Off",
-                    isInteractive: true
-                ) {
-                    viewModel.includeLogosInHome.toggle()
-                    viewModel.saveSettings(context: modelContext)
-                },
-                SettingsSummaryTileItem(
-                    id: "artwork-lang",
-                    accessibilityId: "settings-tile-artwork-lang",
-                    label: "Preferred logo language",
+            AuraSettingsGroupSection(
+                header: "Artwork & Subtitles",
+                footer: "Loads transparent TMDB ClearLogos on Home and auto-aligns external SRT/VTT subtitles on playback start."
+            ) {
+                AuraSettingsToggleRow(
+                    icon: "sparkles.rectangle.stack",
+                    title: "Official TMDB Logos on Home",
+                    isOn: persistedBinding(\.includeLogosInHome),
+                    accessibilityId: "settings-tile-artwork-logos"
+                )
+                .focused($focusTarget, equals: .detailRow("artwork-logos"))
+
+                AuraSettingsPickerRow(
+                    icon: "globe",
+                    title: "Preferred Logo Language",
                     value: viewModel.preferredArtworkLanguage,
-                    isInteractive: true
+                    accessibilityId: "settings-tile-artwork-lang"
                 ) {
-                    viewModel.preferredArtworkLanguage = viewModel.nextValue(
-                        after: viewModel.preferredArtworkLanguage,
-                        in: SettingsViewModel.artworkLanguageOptions
-                    )
+                    viewModel.preferredArtworkLanguage = viewModel.nextValue(after: viewModel.preferredArtworkLanguage, in: SettingsViewModel.artworkLanguageOptions)
                     viewModel.saveSettings(context: modelContext)
-                },
-                SettingsSummaryTileItem(
-                    id: "artwork-autosync",
-                    accessibilityId: "settings-tile-artwork-autosync",
-                    label: "Subtitle auto-sync",
-                    value: viewModel.autoSyncSubtitles ? "On" : "Off",
-                    isInteractive: true
-                ) {
-                    viewModel.autoSyncSubtitles.toggle()
-                    viewModel.saveSettings(context: modelContext)
-                },
-                SettingsSummaryTileItem(
-                    id: "artwork-restore",
-                    accessibilityId: "settings-tile-artwork-restore",
-                    label: "Custom artwork",
-                    value: "\(artworkOverrides.count) title\(artworkOverrides.count == 1 ? "" : "s")",
-                    isInteractive: true
+                }
+                .focused($focusTarget, equals: .detailRow("artwork-lang"))
+
+                AuraSettingsToggleRow(
+                    icon: "waveform.and.magnifyingglass",
+                    title: "Auto-Sync External Subtitles",
+                    isOn: persistedBinding(\.autoSyncSubtitles),
+                    accessibilityId: "settings-tile-artwork-autosync"
+                )
+                .focused($focusTarget, equals: .detailRow("artwork-autosync"))
+
+                AuraSettingsActionStatusRow(
+                    icon: "arrow.counterclockwise",
+                    title: "Restore All Default Artwork",
+                    trailingValue: "\(artworkOverrides.count) title\(artworkOverrides.count == 1 ? "" : "s")",
+                    isDestructive: true,
+                    accessibilityId: "settings-tile-artwork-restore"
                 ) {
                     showRestoreArtworkConfirmation = true
                 }
-            ]
+                .focused($focusTarget, equals: .detailRow("artwork-restore"))
+            }
 
         case .about:
-            return [
-                SettingsSummaryTileItem(
-                    id: "about-app",
-                    accessibilityId: "settings-tile-about-app",
-                    label: "Application",
-                    value: "AuraTV 1.0.0",
-                    isInteractive: true
-                ) {
-                    pushRoute(.fullCategory(.about))
-                },
-                SettingsSummaryTileItem(
-                    id: "about-platform",
-                    accessibilityId: "settings-tile-about-platform",
-                    label: "Target platform",
-                    value: "Apple TV 4K · tvOS 27.2",
-                    isInteractive: true
-                ) {
-                    pushRoute(.fullCategory(.about))
-                },
-                SettingsSummaryTileItem(
-                    id: "about-engine",
-                    accessibilityId: "settings-tile-about-engine",
-                    label: "Video engine",
-                    value: "AetherEngine",
-                    isInteractive: true
-                ) {
-                    pushRoute(.fullCategory(.about))
-                },
-                SettingsSummaryTileItem(
-                    id: "about-providers",
-                    accessibilityId: "settings-tile-about-providers",
-                    label: "Metadata & streams",
-                    value: "TMDB · AIOStreams",
-                    isInteractive: true
-                ) {
-                    pushRoute(.fullCategory(.about))
-                }
-            ]
+            AuraSettingsGroupSection(header: "Application") {
+                AuraSettingsActionStatusRow(
+                    icon: "app.badge",
+                    title: "Version",
+                    trailingValue: appVersionDisplay,
+                    accessibilityId: "settings-tile-about-app"
+                ) {}
+                .focused($focusTarget, equals: .detailRow("about-app"))
+
+                AuraSettingsActionStatusRow(
+                    icon: "appletv",
+                    title: "Target Platform",
+                    trailingValue: "Apple TV 4K · tvOS 27.2",
+                    accessibilityId: "settings-tile-about-platform"
+                ) {}
+                .focused($focusTarget, equals: .detailRow("about-platform"))
+
+                AuraSettingsActionStatusRow(
+                    icon: "play.circle",
+                    title: "Video Engine",
+                    trailingValue: "AetherEngine",
+                    accessibilityId: "settings-tile-about-engine"
+                ) {}
+                .focused($focusTarget, equals: .detailRow("about-engine"))
+
+                AuraSettingsActionStatusRow(
+                    icon: "server.rack",
+                    title: "Metadata & Streams",
+                    trailingValue: "TMDB · AIOStreams",
+                    accessibilityId: "settings-tile-about-providers"
+                ) {}
+                .focused($focusTarget, equals: .detailRow("about-providers"))
+            }
         }
     }
 
-    // MARK: - Nested Native Destinations
+    // MARK: - Focus & Navigation Helpers
 
-    @ViewBuilder
-    private func destinationView(for route: SettingsRoute) -> some View {
-        switch route {
-        case .fullCategory(let category):
-            Form {
-                categorySections(for: category)
-            }
-            .formStyle(.grouped)
-            .auraSettingsScrollMargins()
-            .auraSettingsNavigationHeader(category.rawValue)
-            .background { settingsBackground }
-            .onAppear {
-                if category == .library {
-                    cacheService.clearStatusMessage()
-                    Task {
-                        await cacheService.refreshCacheSize()
-                    }
-                }
-            }
+    private func firstDetailRowId(for category: SettingsCategory) -> String {
+        switch category {
+        case .playback: return "playback-resume"
+        case .subtitles: return "subtitles-style"
+        case .skipIntroCredits: return "skip-intro"
+        case .appearance: return "appearance-hero"
+        case .library: return "library-refresh"
+        case .serversAccounts: return "servers-qr"
+        case .trakt: return "playback-resume"
+        case .artworkMetadata: return "artwork-logos"
+        case .about: return "about-app"
+        }
+    }
 
-        case .subtitleStyle:
-            SettingsSubtitleStylePreviewView(viewModel: viewModel)
+    private func enterDetailPane(for category: SettingsCategory) {
+        selectedCategory = category
+        previewCategory = category
+        isInDetailPane = true
+        let targetRow = lastFocusedDetailRowIdByCategory[category] ?? firstDetailRowId(for: category)
+        Task { @MainActor in
+            await Task.yield()
+            focusTarget = .detailRow(targetRow)
+        }
+    }
 
-        case .subtitleSize:
-            SettingsSubtitleSizePositionView(viewModel: viewModel)
+    private func exitDetailPaneToSidebar() {
+        isInDetailPane = false
+        let targetCategory = selectedCategory
+        Task { @MainActor in
+            await Task.yield()
+            focusTarget = .category(targetCategory)
+        }
+    }
 
-        case .customFonts:
-            SettingsCustomFontsView(viewModel: viewModel, showPhoneQRSetup: $showPhoneQRSetup)
-
-        case .firstLanguage:
-            SettingsLanguagePickerView(
-                title: "First Language",
-                selection: persistedBinding(\.subtitleLanguage),
-                viewModel: viewModel
-            )
-
-        case .secondLanguage:
-            SettingsLanguagePickerView(
-                title: "Second Language",
-                selection: persistedBinding(\.secondarySubtitleLanguage),
-                viewModel: viewModel
-            )
-
-        case .homeLayout:
-            SettingsHomeLayoutView(layoutStore: layoutStore, viewModel: viewModel)
-
-        case .backupRestore:
-            SettingsBackupRestoreView(viewModel: viewModel, showPhoneQRSetup: $showPhoneQRSetup)
+    private func handleMenuExit() {
+        if !navigationPath.isEmpty {
+            navigationPath.removeLast()
+        } else if activeDetailPaneMode {
+            exitDetailPaneToSidebar()
+        } else {
+            onOpenSidebar?()
         }
     }
 
     private func pushRoute(_ route: SettingsRoute) {
-        if let current = focusTarget {
-            lastFocusedRootTarget = current
-        }
         navigationPath.append(route)
     }
 
@@ -1043,11 +1461,14 @@ struct SettingsView: View {
         didInitializeState = true
 
         var initialCategory = SettingsCategory(rawValue: storedCategoryRaw) ?? .playback
+        if !initialCategory.isImplemented {
+            initialCategory = .playback
+        }
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         if let idx = args.firstIndex(of: "-settingsCategory"), args.indices.contains(idx + 1) {
             let requested = args[idx + 1].lowercased()
-            if let matched = SettingsCategory.allCases.first(where: {
+            if let matched = SettingsCategory.visibleCategories.first(where: {
                 $0.rawValue.lowercased() == requested || $0.accessibilitySlug == requested
             }) {
                 initialCategory = matched
@@ -1055,7 +1476,7 @@ struct SettingsView: View {
         }
         #endif
         selectedCategory = initialCategory
-        lastFocusedRootTarget = .category(initialCategory)
+        previewCategory = initialCategory
 
         if focusTarget == nil {
             Task { @MainActor in
@@ -1067,8 +1488,6 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Persisted Auto-Saving Binding Helper
-
     private func persistedBinding<T>(_ keyPath: ReferenceWritableKeyPath<SettingsViewModel, T>) -> Binding<T> {
         Binding(
             get: { viewModel[keyPath: keyPath] },
@@ -1079,594 +1498,62 @@ struct SettingsView: View {
         )
     }
 
-    private var settingsBackground: some View {
-        AuraColorSystem.charcoalCanvas
-            .ignoresSafeArea()
-    }
-
-    // MARK: - Complete Native Grouped Category Forms (All Existing Settings Preserved)
+    // MARK: - Pushed Sub-Pages (Unified Charcoal Surface)
 
     @ViewBuilder
-    private func categorySections(for category: SettingsCategory) -> some View {
-        switch category {
-        case .playback:
-            Section {
-                Picker("Resume Playback", selection: persistedBinding(\.resumePlaybackBehavior)) {
-                    ForEach(SettingsViewModel.resumeOptions, id: \.self) { option in
-                        Text(option).tag(option)
-                    }
-                }
-
-                Picker("Rewind on Resume", selection: persistedBinding(\.rewindOnResumeSeconds)) {
-                    ForEach(SettingsViewModel.rewindOnResumeOptions, id: \.self) { seconds in
-                        Text(viewModel.displayRewindOnResume(seconds)).tag(seconds)
-                    }
-                }
-
-                Picker("Next Episode", selection: persistedBinding(\.nextEpisodeBehavior)) {
-                    ForEach(SettingsViewModel.nextEpisodeOptions, id: \.self) { option in
-                        Text(option).tag(option)
-                    }
-                }
-
-                Toggle("Smart Auto-Play Best Stream", isOn: persistedBinding(\.autoPlayBestStream))
-
-                Toggle("Play at Once", isOn: persistedBinding(\.playAtOnce))
-            } header: {
-                Text("Playback & Resume")
-            } footer: {
-                Text("Smart Auto-Play picks the best HDR10+ / Remux stream on Play tap (long-press Play opens manual streams). Play at Once starts the first AIOStreams result immediately.")
-            }
-
-            Section {
-                Picker("Player Engine", selection: persistedBinding(\.playerEngineName)) {
-                    ForEach(SettingsViewModel.playerEngineOptions, id: \.self) { engine in
-                        Text(engine).tag(engine)
-                    }
-                }
-
-                Picker("External Player", selection: persistedBinding(\.externalPlayer)) {
-                    ForEach(SettingsViewModel.externalPlayerOptions, id: \.self) { player in
-                        Text(player).tag(player)
-                    }
-                }
-
-                Picker("Audio Output", selection: persistedBinding(\.audioOutputMode)) {
-                    ForEach(SettingsViewModel.audioModeOptions, id: \.self) { mode in
-                        Text(mode).tag(mode)
-                    }
-                }
-
-                Picker("Preferred Stream Quality", selection: persistedBinding(\.preferredQuality)) {
-                    ForEach(SettingsViewModel.qualityOptions, id: \.self) { quality in
-                        Text(quality).tag(quality)
-                    }
-                }
-
-                Toggle("Dialogue Boost", isOn: persistedBinding(\.dialogueBoostEnabled))
-
-                Toggle("Lossless Multichannel Audio", isOn: persistedBinding(\.losslessMultichannelAudio))
-
-                Toggle("TrueHD Atmos & DTS:X", isOn: persistedBinding(\.objectAudioEnabled))
-            } header: {
-                Text("Player & Audio")
-            } footer: {
-                Text("Dialogue Boost clarifies speech (1–4 kHz) and tames loud bass. Lossless Multichannel and Spatial Audio pass through 7.1 LPCM and object tracks when supported.")
-            }
-
-            Section("Audio Sync Offset") {
-                LabeledContent("Current Audio Delay") {
-                    Text(viewModel.formatAudioSyncOffset(viewModel.audioSyncOffsetMs))
-                        .monospacedDigit()
-                }
-
-                Button("Shift Earlier (-25 ms)") {
-                    viewModel.adjustAudioSyncOffset(by: -25)
-                    viewModel.saveSettings(context: modelContext)
-                }
-
-                Button("Reset Delay to 0 ms") {
-                    viewModel.audioSyncOffsetMs = 0
-                    viewModel.saveSettings(context: modelContext)
-                }
-
-                Button("Shift Later (+25 ms)") {
-                    viewModel.adjustAudioSyncOffset(by: 25)
-                    viewModel.saveSettings(context: modelContext)
-                }
-            }
-
-            Section {
-                Toggle("Dolby Vision Enabled", isOn: persistedBinding(\.dolbyVisionEnabled))
-
-                Toggle("DV Profile 7 to HDR10 Fallback", isOn: persistedBinding(\.dolbyVisionP7ToHDR10Fallback))
-
-                Toggle("HDR Enabled", isOn: persistedBinding(\.hdrEnabled))
-
-                Toggle("Match Content Frame Rate", isOn: persistedBinding(\.matchContentFrameRate))
-
-                Toggle("Seek Cache", isOn: persistedBinding(\.seekCacheEnabled))
-
-                Picker("Buffer Ahead", selection: persistedBinding(\.bufferAheadMode)) {
-                    ForEach(SettingsViewModel.bufferAheadOptions, id: \.self) { option in
-                        Text(option).tag(option)
-                    }
-                }
-
-                Picker("Session Cache Limit", selection: persistedBinding(\.sessionCacheLimitGB)) {
-                    ForEach(SettingsViewModel.sessionCacheLimitOptions, id: \.self) { gb in
-                        Text(viewModel.displaySessionCacheLimit(gb)).tag(gb)
-                    }
-                }
-            } header: {
-                Text("Dynamic Range & Caching")
-            } footer: {
-                Text("Match Content Frame Rate aligns TV refresh rate and dynamic range. Seek Cache spools 2–4 GB to disk to protect Apple TV memory.")
-            }
-
-        case .subtitles:
-            Section("Style, Fonts & Languages") {
-                NavigationLink(value: SettingsRoute.subtitleStyle) {
-                    LabeledContent("Style & Preview") {
-                        Text("\(viewModel.subtitleTextColor) · \(Int((viewModel.subtitleTextOpacity * 100).rounded()))%")
-                    }
-                }
-
-                NavigationLink(value: SettingsRoute.subtitleSize) {
-                    LabeledContent("Size & Position") {
-                        Text("\(Int(viewModel.subtitleFontSize)) pt · \(viewModel.subtitleFontWeight)")
-                    }
-                }
-
-                NavigationLink(value: SettingsRoute.customFonts) {
-                    LabeledContent("Custom Fonts", value: viewModel.subtitleFontName)
-                }
-
-                NavigationLink(value: SettingsRoute.firstLanguage) {
-                    LabeledContent("First Language", value: viewModel.displayLanguageName(for: viewModel.subtitleLanguage))
-                }
-
-                NavigationLink(value: SettingsRoute.secondLanguage) {
-                    LabeledContent("Second Language", value: viewModel.displayLanguageName(for: viewModel.secondarySubtitleLanguage))
-                }
-            }
-
-            Section {
-                Picker("Turn On Subtitles", selection: persistedBinding(\.subtitleAutoMode)) {
-                    ForEach(SettingsViewModel.subtitleAutoOptions, id: \.self) { mode in
-                        Text(mode).tag(mode)
-                    }
-                }
-
-                Toggle("Fix Arabic RTL Alignment", isOn: persistedBinding(\.fixArabicRTL))
-
-                Toggle("Fix Reversed Punctuation", isOn: persistedBinding(\.fixReversedPunctuation))
-            } header: {
-                Text("Behavior & Arabic Engine")
-            } footer: {
-                Text("Applies right-to-left directional embedding and anchors punctuation on Arabic subtitle lines.")
-            }
-
-            Section {
-                Toggle("AI Live Subtitle Translation", isOn: persistedBinding(\.aiTranslationEnabled))
-
-                Picker("Translation Provider", selection: persistedBinding(\.aiTranslationProvider)) {
-                    ForEach(SettingsViewModel.aiTranslationProviderOptions, id: \.self) { provider in
-                        Text(provider).tag(provider)
-                    }
-                }
-
-                Picker("Target Language", selection: persistedBinding(\.aiTranslationTargetLanguage)) {
-                    ForEach(SettingsViewModel.languageOptions, id: \.code) { lang in
-                        Text(lang.name).tag(lang.code)
-                    }
-                }
-
-                SecureField("Translation API Key", text: $viewModel.aiTranslationApiKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit {
-                        viewModel.saveSettings(context: modelContext)
-                    }
-
-                if viewModel.aiTranslationProvider == "Custom (Ollama / OpenAI)" {
-                    TextField("Custom Endpoint URL (http://localhost:11434/v1/chat/completions)", text: $viewModel.aiTranslationCustomEndpoint)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onSubmit {
-                            viewModel.saveSettings(context: modelContext)
-                        }
-                }
-
-                TextField("Translation Model (\(viewModel.defaultAIModelPlaceholder(for: viewModel.aiTranslationProvider)))", text: $viewModel.aiTranslationModel)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit {
-                        viewModel.saveSettings(context: modelContext)
-                    }
-
-                Button("Save Subtitle Keys") {
-                    viewModel.saveSettings(context: modelContext)
-                    showSavedAlert = true
-                }
-            } header: {
-                Text("AI Live Subtitle Translation")
-            } footer: {
-                Text("Translates upcoming SRT/VTT lines in batches ahead of playback while leaving ASS and PGS graphics untouched.")
-            }
-
-        case .skipIntroCredits:
-            Section {
-                Picker("Skip Intro", selection: persistedBinding(\.skipIntroMode)) {
-                    ForEach(SettingsViewModel.skipModeOptions, id: \.self) { mode in
-                        Text(mode).tag(mode)
-                    }
-                }
-
-                Picker("Skip Recap", selection: persistedBinding(\.skipRecapMode)) {
-                    ForEach(SettingsViewModel.skipModeOptions, id: \.self) { mode in
-                        Text(mode).tag(mode)
-                    }
-                }
-
-                Picker("End Credits Overlay", selection: persistedBinding(\.skipCreditsMode)) {
-                    ForEach(SettingsViewModel.skipModeOptions, id: \.self) { mode in
-                        Text(mode).tag(mode)
-                    }
-                }
-
-                Picker("Delay Before Automatic Skip", selection: persistedBinding(\.skipDelaySeconds)) {
-                    ForEach(SettingsViewModel.skipDelayOptions, id: \.self) { seconds in
-                        Text("\(seconds) s").tag(seconds)
-                    }
-                }
-
-                Toggle("Use IntroDB Timestamps", isOn: persistedBinding(\.useIntroDB))
-            } header: {
-                Text("Intro, Recap & End Credits")
-            } footer: {
-                Text("Configures skip prompts, automatic delay timing, and chapter/IntroDB detection during playback.")
-            }
-
-        case .appearance:
-            Section {
-                NavigationLink(value: SettingsRoute.homeLayout) {
-                    LabeledContent("Home Layout & Row Order") {
-                        Text("\(layoutStore.rows.filter(\.isVisible).count) of \(layoutStore.rows.count) rows")
-                    }
-                }
-
-                Toggle("Show TV Shows Row", isOn: persistedBinding(\.showHomeTVShowsRow))
-
-                Toggle("Show Movies Row", isOn: persistedBinding(\.showHomeMoviesRow))
-
-                Picker("Home Hero Layout", selection: persistedBinding(\.homeHeroStyle)) {
-                    ForEach(SettingsViewModel.homeLayoutOptions, id: \.self) { style in
-                        Text(style).tag(style)
-                    }
-                }
-
-                Toggle("Auto-Play Muted Trailers on Focus", isOn: persistedBinding(\.autoPlayMutedTrailers))
-            } header: {
-                Text("Home Screen")
-            } footer: {
-                Text("Manage row visibility, order, and titles in Home Layout & Row Order. Muted trailers play on focused Home cards after 2 seconds.")
-            }
-
-            Section("Theme & Browsing") {
-                Picker("Background Style", selection: persistedBinding(\.backgroundStyle)) {
-                    ForEach(SettingsViewModel.backgroundStyleOptions, id: \.self) { style in
-                        Text(style).tag(style)
-                    }
-                }
-
-                Picker("Movies Grid Layout", selection: persistedBinding(\.moviesLayoutStyle)) {
-                    ForEach(SettingsViewModel.moviesLayoutOptions, id: \.self) { style in
-                        Text(style).tag(style)
-                    }
-                }
-
-                Picker("Movies Category", selection: $catalogPrefs.moviesCategory) {
-                    ForEach(MovieCategory.allCases) { category in
-                        Text(category.rawValue).tag(category)
-                    }
-                }
-
-                Picker("Series Category", selection: $catalogPrefs.seriesCategory) {
-                    ForEach(SeriesCategory.allCases) { category in
-                        Text(category.rawValue).tag(category)
-                    }
-                }
-
-                Picker("Collections Sort Order", selection: $catalogPrefs.collectionsSortOrder) {
-                    ForEach(CollectionsSortOrder.allCases) { sort in
-                        Text(sort.rawValue).tag(sort)
-                    }
-                }
-
-                Picker("Interface Language", selection: persistedBinding(\.preferredLanguage)) {
-                    ForEach(SettingsViewModel.languageOptions, id: \.code) { lang in
-                        Text(lang.name).tag(lang.code)
-                    }
-                }
-            }
-
-            Section {
-                Toggle("Show Watched Indicator", isOn: persistedBinding(\.showWatchedIndicators))
-
-                Toggle("Blur Unwatched Episode Thumbnails", isOn: persistedBinding(\.blurUnwatchedEpisodeThumbnails))
-
-                Toggle("Hide Unwatched Episode Descriptions", isOn: persistedBinding(\.hideUnwatchedEpisodeDescriptions))
-            } header: {
-                Text("Spoilers & Watched Status")
-            } footer: {
-                Text("Protects unwatched Series episode thumbnails and synopses until watched, focused, or revealed.")
-            }
-
-        case .library:
-            Section {
-                Button {
-                    refreshCoordinator.requestRefresh()
-                } label: {
-                    HStack {
-                        Label(
-                            refreshCoordinator.isRefreshing ? "Refreshing Library…" : "Refresh Library & Catalogs",
-                            systemImage: "arrow.clockwise"
-                        )
-                        Spacer()
-                        if refreshCoordinator.isRefreshing {
-                            ProgressView()
-                                .tint(.white)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("settings-form-refresh-library")
-                .disabled(refreshCoordinator.isRefreshing)
-
-                if let refreshStatus = refreshCoordinator.statusMessage, !refreshStatus.isEmpty {
-                    Text(refreshStatus)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Catalogs & Home")
-            } footer: {
-                Text("Reloads Home shelves, Continue Watching, Movies, and Series catalogs.")
-            }
-
-            jsonAddonFormSections
-
-            Section("Backup & Data") {
-                NavigationLink(value: SettingsRoute.backupRestore) {
-                    LabeledContent("Backup & Restore", value: "QR Server / JSON URL")
-                }
-
-                if let status = viewModel.statusMessage, !status.isEmpty {
-                    Text(status)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Section("Storage & Maintenance") {
-                Button(role: .destructive) {
-                    cacheService.clearStatusMessage()
-                    showClearCacheConfirmation = true
-                } label: {
-                    LabeledContent("Clear Cache") {
-                        Text(cacheService.isClearing ? "Clearing..." : (cacheService.isCalculating ? "Calculating..." : cacheService.formattedSize))
-                    }
-                }
-
-                if let cacheStatus = cacheService.statusMessage {
-                    Text(cacheStatus)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-
-                Button("Clear Watch History", role: .destructive) {
-                    showClearHistoryConfirmation = true
-                }
-
-                Button("Clear Watchlist", role: .destructive) {
-                    showClearWatchlistConfirmation = true
-                }
-            }
-
-        case .serversAccounts:
-            Section("Quick Onboarding") {
-                Button {
-                    showPhoneQRSetup = true
-                } label: {
-                    Label("Setup via Phone (QR Code)", systemImage: "qrcode")
-                }
-            }
-
-            jsonAddonFormSections
-
-            Section("Validation") {
-                Button(viewModel.isTestingConnection ? "Validating Addons..." : "Validate Enabled JSON Addons") {
-                    viewModel.saveSettings(context: modelContext)
-                    Task {
-                        await viewModel.testAIOStreamsConnection()
-                    }
-                }
-
-                if let connectionStatus = viewModel.connectionTestStatus {
-                    Text(connectionStatus)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Section("API Keys & Metadata") {
-                SecureField("TMDB API Key (v3)", text: $viewModel.tmdbApiKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                SecureField("MDBList API Key (Optional)", text: $viewModel.mdblistApiKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                SecureField("OMDb API Key (Optional — Episode IMDb)", text: $viewModel.omdbApiKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                SecureField("SubDL API Key (Optional)", text: $viewModel.subdlApiKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                SecureField("OpenSubtitles API Key (Optional)", text: $viewModel.openSubtitlesApiKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                Button("Save API Keys") {
-                    viewModel.saveSettings(context: modelContext)
-                    showSavedAlert = true
-                }
-            }
-
-        case .trakt:
-            Section {
-                TextField("Trakt Username (Optional)", text: $viewModel.traktUsername)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit {
-                        viewModel.saveSettings(context: modelContext)
-                    }
-
-                Toggle("Enable Trakt Scrobbling Preference", isOn: persistedBinding(\.traktScrobbleEnabled))
-
-                Button("Save Trakt Preferences") {
-                    viewModel.saveSettings(context: modelContext)
-                    showSavedAlert = true
-                }
-            } header: {
-                Text("Trakt Profile & Scrobbling")
-            } footer: {
-                Text("Stores your Trakt username and scrobble preference locally in SwiftData and includes them in AuraTV JSON backups. Local watch history remains stored on this Apple TV.")
-            }
-
-        case .artworkMetadata:
-            Section {
-                Toggle("Official TMDB Logos on Home", isOn: persistedBinding(\.includeLogosInHome))
-
-                Picker("Preferred Logo Language", selection: persistedBinding(\.preferredArtworkLanguage)) {
-                    ForEach(SettingsViewModel.artworkLanguageOptions, id: \.self) { lang in
-                        Text(lang).tag(lang)
-                    }
-                }
-
-                Toggle("Auto-Sync External Subtitles", isOn: persistedBinding(\.autoSyncSubtitles))
-
-                Button("Restore All Default Artwork (\(artworkOverrides.count))", role: .destructive) {
-                    showRestoreArtworkConfirmation = true
-                }
-            } header: {
-                Text("Artwork & Subtitles")
-            } footer: {
-                Text("Loads transparent TMDB ClearLogos on Home and auto-aligns external SRT/VTT subtitles on playback start.")
-            }
-
-        case .about:
-            Section("Application") {
-                LabeledContent("Application", value: "AuraTV 1.0.0")
-                LabeledContent("Target Platform", value: "Apple TV 4K (tvOS 27.2)")
-                LabeledContent("Media Playback", value: "AetherEngine (4K HDR10+ / Dolby Vision / TrueHD)")
-                LabeledContent("Metadata & Streams", value: "TMDB v3 · AIOStreams · Wyzie / SubDL")
-            }
-        }
-    }
-
-    // MARK: - Shared JSON Addon Sections
-
-    @ViewBuilder
-    private var jsonAddonFormSections: some View {
-        Section {
-            TextField("https://.../manifest.json", text: $viewModel.libraryAddonURLInput)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .onSubmit {
-                    Task {
-                        await viewModel.addStrictJSONAddon(viewModel.libraryAddonURLInput, context: modelContext)
-                    }
-                }
-
-            Button(viewModel.isAddingJSONAddon ? "Installing Addon..." : "Install Addon from URL") {
-                Task {
-                    await viewModel.addStrictJSONAddon(viewModel.libraryAddonURLInput, context: modelContext)
-                }
-            }
-            .disabled(viewModel.isAddingJSONAddon)
-
-            if viewModel.isAddingJSONAddon {
-                HStack(spacing: 12) {
-                    ProgressView().tint(.white)
-                    Text("Validating and fetching JSON...")
-                        .foregroundStyle(.secondary)
-                }
-            } else if let errorMsg = viewModel.jsonAddonErrorMessage, !errorMsg.isEmpty {
-                Label(errorMsg, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(AppPalette.errorInk)
-            } else if let okMsg = viewModel.jsonAddonStatusMessage, !okMsg.isEmpty {
-                Label(okMsg, systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.white)
-            }
-        } header: {
-            Text("Install JSON Addon")
-        } footer: {
-            Text("Enter any valid http:// or https:// .json addon URL (Catalog, Subtitles, Stream, or Meta).")
-        }
-
-        if viewModel.installedAddons.isEmpty {
-            Section("Installed JSON Addons") {
-                Text("No JSON addons installed yet.")
-                    .foregroundStyle(.secondary)
-            }
-        } else {
-            ForEach(viewModel.installedAddons) { addon in
-                let capsText = addon.capabilities.isEmpty ? "JSON" : addon.capabilities.map(\.rawValue).joined(separator: " · ")
-                Section {
-                    LabeledContent("Capabilities", value: capsText)
-
-                    Toggle(
-                        "Enabled",
-                        isOn: Binding(
-                            get: { addon.isEnabled },
-                            set: { _ in
-                                viewModel.toggleJSONAddon(addon, context: modelContext)
-                            }
-                        )
-                    )
-
-                    Button("Remove Addon", role: .destructive) {
-                        pendingAddonRemoval = addon
-                    }
-                } header: {
-                    Text(addon.name)
-                } footer: {
-                    Text(addon.url)
-                }
-            }
+    private func destinationView(for route: SettingsRoute) -> some View {
+        switch route {
+        case .subtitleStyle:
+            SettingsSubtitleStylePreviewView(viewModel: viewModel)
+        case .subtitleSize:
+            SettingsSubtitleSizePositionView(viewModel: viewModel)
+        case .customFonts:
+            SettingsCustomFontsView(viewModel: viewModel, showPhoneQRSetup: $showPhoneQRSetup)
+        case .firstLanguage:
+            SettingsLanguagePickerView(
+                title: "First Language",
+                selection: persistedBinding(\.subtitleLanguage),
+                viewModel: viewModel
+            )
+        case .secondLanguage:
+            SettingsLanguagePickerView(
+                title: "Second Language",
+                selection: persistedBinding(\.secondarySubtitleLanguage),
+                viewModel: viewModel
+            )
+        case .aiTranslation:
+            SettingsAITranslationView(viewModel: viewModel, showSavedAlert: $showSavedAlert)
+        case .homeLayout:
+            SettingsHomeLayoutView(layoutStore: layoutStore, viewModel: viewModel)
+        case .backupRestore:
+            SettingsBackupRestoreView(viewModel: viewModel, showPhoneQRSetup: $showPhoneQRSetup)
+        case .addonsAndKeys:
+            SettingsAddonsAndKeysView(
+                viewModel: viewModel,
+                showSavedAlert: $showSavedAlert,
+                pendingAddonRemoval: $pendingAddonRemoval
+            )
         }
     }
 }
 
-// MARK: - Left-Column Category Row (Native tvOS 27.2 Capsule Control)
+// MARK: - Left Sidebar Leaf Category Row (3 Exact Visual States + matchedGeometryEffect Capsule)
 
-private struct SettingsCategoryRowButton: View, Equatable {
+private struct SettingsSidebarCategoryRow: View, Equatable {
     let category: SettingsCategory
     let visualState: AuraSettingsRowVisualState
     let isSelected: Bool
-    let reduceTransparency: Bool
+    let isSidebarDimmed: Bool
+    let pillNamespace: Namespace.ID
     let action: () -> Void
 
-    static func == (lhs: SettingsCategoryRowButton, rhs: SettingsCategoryRowButton) -> Bool {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func == (lhs: SettingsSidebarCategoryRow, rhs: SettingsSidebarCategoryRow) -> Bool {
         lhs.category == rhs.category &&
         lhs.visualState == rhs.visualState &&
         lhs.isSelected == rhs.isSelected &&
-        lhs.reduceTransparency == rhs.reduceTransparency
+        lhs.isSidebarDimmed == rhs.isSidebarDimmed
     }
 
     private var accessibilityStateValue: String {
@@ -1680,54 +1567,370 @@ private struct SettingsCategoryRowButton: View, Equatable {
         }
     }
 
+    private var foregroundColor: Color {
+        switch visualState {
+        case .focused:
+            return AuraColorSystem.focusedDarkInk
+        case .selectedInactive:
+            return .white
+        case .idle:
+            return Color.white.opacity(isSidebarDimmed ? 0.50 : 0.70)
+        }
+    }
+
     var body: some View {
-        let rowContent = HStack(spacing: 18) {
-            Image(systemName: category.iconName)
-                .font(.caption.weight(visualState == .idle ? .medium : .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 34)
+        let capsuleShape = Capsule(style: .continuous)
 
-            Text(category.rawValue)
-                .font(.caption.weight(visualState == .idle ? .medium : .semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+        Button(action: action) {
+            HStack(spacing: 18) {
+                Image(systemName: category.iconName)
+                    .font(.system(size: 22, weight: visualState == .idle ? .regular : .semibold))
+                    .foregroundStyle(foregroundColor)
+                    .frame(width: 32)
 
-            Spacer(minLength: 8)
+                Text(category.rawValue)
+                    .font(.system(size: 24, weight: visualState == .idle ? .medium : .semibold))
+                    .foregroundStyle(foregroundColor)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
 
-            if visualState == .selectedInactive {
-                Circle()
-                    .fill(Color.primary.opacity(0.76))
-                    .frame(width: 8, height: 8)
+                Spacer(minLength: 8)
             }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 2)
-        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-
-        Group {
-            if isSelected {
-                Button(action: action) {
-                    rowContent
+            .padding(.horizontal, 22)
+            .frame(maxWidth: .infinity, minHeight: 62, maxHeight: 62, alignment: .leading)
+            .background {
+                if visualState == .focused {
+                    capsuleShape
+                        .fill(Color.white)
+                        .matchedGeometryEffect(id: "settingsSidebarPill", in: pillNamespace)
+                        .shadow(color: Color.black.opacity(0.45), radius: 14, x: 0, y: 6)
+                } else if visualState == .selectedInactive {
+                    capsuleShape
+                        .fill(AuraColorSystem.charcoalControlPill)
                 }
-                .buttonStyle(.glass)
-            } else {
-                Button(action: action) {
-                    rowContent
-                }
-                .buttonStyle(.plain)
             }
+            .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: visualState)
         }
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
+        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
+        .focusEffectDisabled()
         .accessibilityIdentifier("settings-cat-\(category.accessibilitySlug)")
         .accessibilityLabel(category.rawValue)
         .accessibilityValue(accessibilityStateValue)
-        .accessibilityHint("Selects \(category.rawValue) settings")
+        .accessibilityHint("Opens \(category.rawValue) settings")
     }
 }
 
-// MARK: - Native Pushed Settings Sub-Views
+// MARK: - Standardized Reusable Grouped Section & 4 Leaf Settings Row Styles
+
+private struct AuraSettingsGroupSection<Content: View>: View {
+    let header: String?
+    var footer: String? = nil
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let header, !header.isEmpty {
+                Text(header)
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.46))
+                    .padding(.leading, 8)
+            }
+
+            VStack(spacing: 2) {
+                content()
+            }
+
+            if let footer, !footer.isEmpty {
+                Text(footer)
+                    .font(.system(size: 18, weight: .regular))
+                    .foregroundStyle(Color.white.opacity(0.40))
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 8)
+                    .padding(.top, 4)
+            }
+        }
+    }
+}
+
+/// Shared dark/white rounded row container used by all 4 standardized Settings row styles.
+private struct AuraSettingsRowShell<Content: View>: View {
+    let isFocused: Bool
+    let reduceMotion: Bool
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+
+        content()
+            .padding(.horizontal, 22)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
+            .background(
+                shape.fill(isFocused ? Color.white : AuraColorSystem.charcoalCardSurface)
+            )
+            .overlay(
+                shape.strokeBorder(isFocused ? Color.clear : Color.white.opacity(0.05), lineWidth: 1)
+            )
+            .scaleEffect(isFocused && !reduceMotion ? 1.02 : 1.0)
+            .shadow(
+                color: isFocused ? Color.black.opacity(0.55) : .clear,
+                radius: isFocused ? 18 : 0,
+                x: 0,
+                y: isFocused ? 8 : 0
+            )
+            .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
+    }
+}
+
+private struct AuraSettingsRowIconBadge: View {
+    var systemImage: String? = nil
+    var textGlyph: String? = nil
+    let isFocused: Bool
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(isFocused ? Color.black.opacity(0.08) : Color.white.opacity(0.08))
+                .frame(width: 44, height: 44)
+
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk : Color.white.opacity(0.88))
+            } else if let textGlyph {
+                Text(textGlyph)
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk : Color.white.opacity(0.88))
+            }
+        }
+    }
+}
+
+/// 1. Navigation Row (`>`): Icon + title + muted preview subtitle + chevron.
+private struct AuraSettingsNavigationRow: View {
+    var icon: String? = nil
+    var iconText: String? = nil
+    let title: String
+    var subtitle: String? = nil
+    let accessibilityId: String
+    let action: () -> Void
+
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            AuraSettingsRowShell(isFocused: isFocused, reduceMotion: reduceMotion) {
+                HStack(spacing: 18) {
+                    if icon != nil || iconText != nil {
+                        AuraSettingsRowIconBadge(systemImage: icon, textGlyph: iconText, isFocused: isFocused)
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title)
+                            .font(.system(size: 23, weight: .semibold))
+                            .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk : .white)
+                            .lineLimit(1)
+
+                        if let subtitle, !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.system(size: 18, weight: .regular).monospacedDigit())
+                                .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.62) : Color.white.opacity(0.48))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                    }
+
+                    Spacer(minLength: 16)
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.66) : Color.white.opacity(0.44))
+                }
+            }
+        }
+        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
+        .focusEffectDisabled()
+        .accessibilityIdentifier(accessibilityId)
+        .accessibilityLabel(subtitle.map { "\(title), \($0)" } ?? title)
+    }
+}
+
+/// 2. Picker / Cycle Row (`⌄`): Optional icon + title + current value + up/down chevrons.
+private struct AuraSettingsPickerRow: View {
+    var icon: String? = nil
+    let title: String
+    let value: String
+    let accessibilityId: String
+    let action: () -> Void
+
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            AuraSettingsRowShell(isFocused: isFocused, reduceMotion: reduceMotion) {
+                HStack(spacing: 18) {
+                    if let icon {
+                        AuraSettingsRowIconBadge(systemImage: icon, isFocused: isFocused)
+                    }
+
+                    Text(title)
+                        .font(.system(size: 23, weight: .semibold))
+                        .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk : .white)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 16)
+
+                    HStack(spacing: 8) {
+                        Text(value)
+                            .font(.system(size: 21, weight: .medium).monospacedDigit())
+                            .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.76) : Color.white.opacity(0.62))
+                            .lineLimit(1)
+
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.58) : Color.white.opacity(0.46))
+                    }
+                }
+            }
+        }
+        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
+        .focusEffectDisabled()
+        .accessibilityIdentifier(accessibilityId)
+        .accessibilityLabel("\(title), \(value)")
+    }
+}
+
+/// 3. Toggle Row: Icon + title + clean monochrome dark/white pill toggle switch (zero loud accent colors).
+private struct AuraSettingsToggleRow: View {
+    var icon: String? = nil
+    let title: String
+    @Binding var isOn: Bool
+    let accessibilityId: String
+
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            isOn.toggle()
+        } label: {
+            AuraSettingsRowShell(isFocused: isFocused, reduceMotion: reduceMotion) {
+                HStack(spacing: 18) {
+                    if let icon {
+                        AuraSettingsRowIconBadge(systemImage: icon, isFocused: isFocused)
+                    }
+
+                    Text(title)
+                        .font(.system(size: 23, weight: .semibold))
+                        .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk : .white)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 16)
+
+                    monochromeToggleSwitch
+                }
+            }
+        }
+        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
+        .focusEffectDisabled()
+        .accessibilityIdentifier(accessibilityId)
+        .accessibilityLabel("\(title), \(isOn ? "On" : "Off")")
+        .accessibilityValue(isOn ? "On" : "Off")
+    }
+
+    private var monochromeToggleSwitch: some View {
+        let trackFill: Color = {
+            if isFocused {
+                return isOn ? AuraColorSystem.focusedDarkInk : Color.black.opacity(0.20)
+            } else {
+                return isOn ? Color.white : Color.white.opacity(0.18)
+            }
+        }()
+        let thumbFill: Color = {
+            if isFocused {
+                return .white
+            } else {
+                return isOn ? AuraColorSystem.focusedDarkInk : Color.white.opacity(0.72)
+            }
+        }()
+
+        return ZStack(alignment: isOn ? .trailing : .leading) {
+            Capsule(style: .continuous)
+                .fill(trackFill)
+                .frame(width: 58, height: 34)
+
+            Circle()
+                .fill(thumbFill)
+                .frame(width: 26, height: 26)
+                .padding(4)
+        }
+        .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isOn)
+    }
+}
+
+/// 4. Action / Status Row: Icon + title + right-aligned value or muted status/stats subtitle with `.monospacedDigit()`.
+private struct AuraSettingsActionStatusRow: View {
+    var icon: String? = nil
+    let title: String
+    var subtitle: String? = nil
+    var trailingValue: String? = nil
+    var isDestructive: Bool = false
+    let accessibilityId: String
+    let action: () -> Void
+
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let titleInk: Color = {
+            if isFocused { return isDestructive ? Color(red: 0.76, green: 0.14, blue: 0.14) : AuraColorSystem.focusedDarkInk }
+            return isDestructive ? AppPalette.errorInk : .white
+        }()
+
+        Button(action: action) {
+            AuraSettingsRowShell(isFocused: isFocused, reduceMotion: reduceMotion) {
+                HStack(spacing: 18) {
+                    if let icon {
+                        AuraSettingsRowIconBadge(systemImage: icon, isFocused: isFocused)
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title)
+                            .font(.system(size: 23, weight: .semibold))
+                            .foregroundStyle(titleInk)
+                            .lineLimit(1)
+
+                        if let subtitle, !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.system(size: 18, weight: .regular).monospacedDigit())
+                                .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.62) : Color.white.opacity(0.48))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                    }
+
+                    Spacer(minLength: 16)
+
+                    if let trailingValue, !trailingValue.isEmpty {
+                        Text(trailingValue)
+                            .font(.system(size: 21, weight: .medium).monospacedDigit())
+                            .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.76) : Color.white.opacity(0.60))
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
+        .focusEffectDisabled()
+        .accessibilityIdentifier(accessibilityId)
+        .accessibilityLabel(trailingValue.map { "\(title), \($0)" } ?? title)
+    }
+}
+
+// MARK: - Pushed Settings Sub-Views (Unified Charcoal Surface)
 
 private struct SettingsSubtitleStylePreviewView: View {
     @Environment(\.modelContext) private var modelContext
@@ -1911,6 +2114,8 @@ private struct SettingsCustomFontsView: View {
     @Binding var showPhoneQRSetup: Bool
 
     var body: some View {
+        let allFonts = SettingsViewModel.fontNameOptions
+
         ZStack {
             AuraColorSystem.charcoalCanvas.ignoresSafeArea()
 
@@ -1921,10 +2126,12 @@ private struct SettingsCustomFontsView: View {
                     } label: {
                         Label("Import Font from Phone (QR)", systemImage: "qrcode")
                     }
+                } footer: {
+                    Text("Upload custom Arabic or Latin font files directly from your phone over local Wi-Fi.")
                 }
 
-                Section("Available Fonts") {
-                    ForEach(SettingsViewModel.fontNameOptions, id: \.self) { fontName in
+                Section("Available Fonts (\(allFonts.count))") {
+                    ForEach(allFonts, id: \.self) { fontName in
                         let isSelected = viewModel.subtitleFontName == fontName
                         let sampleStyle = SubtitleStyle(
                             fontSize: 22,
@@ -1941,14 +2148,11 @@ private struct SettingsCustomFontsView: View {
                             HStack {
                                 Text(fontName)
                                     .lineLimit(1)
-
                                 Spacer()
-
                                 Text("Aa · خط الترجمة")
                                     .font(sampleStyle.font)
                                     .foregroundStyle(sampleStyle.colorValue)
                                     .lineLimit(1)
-
                                 if isSelected {
                                     Image(systemName: "checkmark")
                                         .fontWeight(.bold)
@@ -2002,6 +2206,176 @@ private struct SettingsLanguagePickerView: View {
             .auraSettingsScrollMargins()
         }
         .auraSettingsNavigationHeader(title)
+    }
+}
+
+private struct SettingsAITranslationView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Bindable var viewModel: SettingsViewModel
+    @Binding var showSavedAlert: Bool
+
+    var body: some View {
+        ZStack {
+            AuraColorSystem.charcoalCanvas.ignoresSafeArea()
+
+            Form {
+                Section {
+                    Toggle("AI Live Subtitle Translation", isOn: $viewModel.aiTranslationEnabled)
+
+                    Picker("Translation Provider", selection: $viewModel.aiTranslationProvider) {
+                        ForEach(SettingsViewModel.aiTranslationProviderOptions, id: \.self) { provider in
+                            Text(provider).tag(provider)
+                        }
+                    }
+
+                    Picker("Target Language", selection: $viewModel.aiTranslationTargetLanguage) {
+                        ForEach(SettingsViewModel.languageOptions, id: \.code) { lang in
+                            Text(lang.name).tag(lang.code)
+                        }
+                    }
+
+                    SecureField("Translation API Key", text: $viewModel.aiTranslationApiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    if viewModel.aiTranslationProvider == "Custom (Ollama / OpenAI)" {
+                        TextField("Custom Endpoint URL", text: $viewModel.aiTranslationCustomEndpoint)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+
+                    TextField("Translation Model (\(viewModel.defaultAIModelPlaceholder(for: viewModel.aiTranslationProvider)))", text: $viewModel.aiTranslationModel)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    Button("Save Translation Settings") {
+                        viewModel.saveSettings(context: modelContext)
+                        showSavedAlert = true
+                    }
+                } header: {
+                    Text("AI Live Subtitle Translation")
+                } footer: {
+                    Text("Translates upcoming SRT/VTT lines in batches ahead of playback while leaving ASS and PGS graphics untouched.")
+                }
+            }
+            .formStyle(.grouped)
+            .auraSettingsScrollMargins()
+        }
+        .auraSettingsNavigationHeader("AI Live Translation")
+    }
+}
+
+private struct SettingsAddonsAndKeysView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Bindable var viewModel: SettingsViewModel
+    @Binding var showSavedAlert: Bool
+    @Binding var pendingAddonRemoval: InstalledJSONAddon?
+
+    var body: some View {
+        ZStack {
+            AuraColorSystem.charcoalCanvas.ignoresSafeArea()
+
+            Form {
+                Section {
+                    TextField("https://.../manifest.json", text: $viewModel.libraryAddonURLInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit {
+                            Task {
+                                await viewModel.addStrictJSONAddon(viewModel.libraryAddonURLInput, context: modelContext)
+                            }
+                        }
+
+                    Button(viewModel.isAddingJSONAddon ? "Installing Addon..." : "Install Addon from URL") {
+                        Task {
+                            await viewModel.addStrictJSONAddon(viewModel.libraryAddonURLInput, context: modelContext)
+                        }
+                    }
+                    .disabled(viewModel.isAddingJSONAddon)
+
+                    if viewModel.isAddingJSONAddon {
+                        HStack(spacing: 12) {
+                            ProgressView().tint(.white)
+                            Text("Validating and fetching JSON...")
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if let errorMsg = viewModel.jsonAddonErrorMessage, !errorMsg.isEmpty {
+                        Label(errorMsg, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(AppPalette.errorInk)
+                    } else if let okMsg = viewModel.jsonAddonStatusMessage, !okMsg.isEmpty {
+                        Label(okMsg, systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.white)
+                    }
+                } header: {
+                    Text("Install JSON Addon")
+                } footer: {
+                    Text("Enter any valid http:// or https:// .json addon URL (Catalog, Subtitles, Stream, or Meta).")
+                }
+
+                if viewModel.installedAddons.isEmpty {
+                    Section("Installed JSON Addons") {
+                        Text("No JSON addons installed yet.")
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    ForEach(viewModel.installedAddons) { addon in
+                        let capsText = addon.capabilities.isEmpty ? "JSON" : addon.capabilities.map(\.rawValue).joined(separator: " · ")
+                        Section {
+                            LabeledContent("Capabilities", value: capsText)
+
+                            Toggle(
+                                "Enabled",
+                                isOn: Binding(
+                                    get: { addon.isEnabled },
+                                    set: { _ in
+                                        viewModel.toggleJSONAddon(addon, context: modelContext)
+                                    }
+                                )
+                            )
+
+                            Button("Remove Addon", role: .destructive) {
+                                pendingAddonRemoval = addon
+                            }
+                        } header: {
+                            Text(addon.name)
+                        } footer: {
+                            Text(addon.url)
+                        }
+                    }
+                }
+
+                Section("Metadata & Subtitle API Keys") {
+                    SecureField("TMDB API Key (v3)", text: $viewModel.tmdbApiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    SecureField("MDBList API Key (Optional)", text: $viewModel.mdblistApiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    SecureField("OMDb API Key (Optional — Episode IMDb)", text: $viewModel.omdbApiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    SecureField("SubDL API Key (Optional)", text: $viewModel.subdlApiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    SecureField("OpenSubtitles API Key (Optional)", text: $viewModel.openSubtitlesApiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    Button("Save API Keys") {
+                        viewModel.saveSettings(context: modelContext)
+                        showSavedAlert = true
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .auraSettingsScrollMargins()
+        }
+        .auraSettingsNavigationHeader("Addons & API Keys")
     }
 }
 

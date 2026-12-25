@@ -137,13 +137,8 @@ struct SeriesDetailView: View {
     private var resolvedMetadataItems: [String] {
         guard let detail = viewModel.seriesDetail else { return [] }
         let year = detail.firstAirDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
-        let seasonsText = detail.numberOfSeasons.flatMap { n in
-            n > 0 ? "\(n) Season\(n == 1 ? "" : "s")" : nil
-        }
         let rawGenres = detail.genres?.map(\.name) ?? viewModel.addonMeta?.genres ?? []
-        let joinedGenres = rawGenres.prefix(2).joined(separator: ", ")
-        let genres = joinedGenres.isEmpty ? nil : joinedGenres
-        return [year, seasonsText, genres].compactMap { $0 }
+        return AuraHeroMetadataFormatter.heroMetadataItems(year: year, rawGenres: rawGenres)
     }
 
     private var resolvedOverview: String? {

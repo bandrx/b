@@ -48,6 +48,8 @@ enum AppPalette {
 // MARK: - Native tvOS Motion & Focus Physics (120/60fps Crisp Fluidity)
 
 enum AuraMotion {
+    static let snappyFocusSpring: Animation = .spring(response: 0.24, dampingFraction: 0.86)
+    static let panelSpring: Animation = .spring(response: 0.30, dampingFraction: 0.88)
     static let fluidSpring: Animation = .spring(response: 0.38, dampingFraction: 0.86)
     static let quickSpring: Animation = .spring(response: 0.28, dampingFraction: 0.88)
     static let gentleCrossfade: Animation = .easeInOut(duration: 0.28)

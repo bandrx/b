@@ -161,6 +161,16 @@ struct HomeView: View {
         return AuraArtworkURLBuilder.primaryURL(path: path, role: .catalogBackdrop)
     }
 
+    private var customContinuePosters: [String: String] {
+        guard !artworkOverrides.isEmpty else { return [:] }
+        return Dictionary(
+            artworkOverrides.compactMap { item in
+                item.customPosterPath.map { (item.key, $0) }
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
     private var customMovieBackdrops: [Int: String] {
         guard !artworkOverrides.isEmpty else { return [:] }
         return Dictionary(
@@ -297,9 +307,10 @@ struct HomeView: View {
                                     .id("home_top_anchor")
                             }
 
-                            // Continue Watching Row (16:9 336x189 landscape cards with inset progress bar)
+                            // Continue Watching Row (Native 2:3 portrait poster cards, zero progress bar)
                             ContinueWatchingRow(
                                 items: viewModel.continueWatching,
+                                posterOverrides: customContinuePosters,
                                 backdropOverrides: customContinueBackdrops,
                                 logoOverrides: viewModel.rowLogos,
                                 includeLogos: includeLogos,

@@ -699,12 +699,6 @@ private struct StreamShelfStatusSurfaceModifier: ViewModifier {
 
 // MARK: - Minimalist Borderless Dark Stream Card (Stays Dark on Focus with Deep Shadow & Richer Poster Tint)
 
-private struct AuraPlatterFreeStreamCardButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-    }
-}
-
 private struct StreamPickerCardView: View, Equatable {
     let index: Int
     let stream: StremioStream
@@ -772,11 +766,11 @@ private struct StreamPickerCardView: View, Equatable {
                 y: isFocused ? 5 : 0
             )
             .animation(
-                reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82),
+                reduceMotion ? nil : AuraMotion.snappyFocusSpring,
                 value: isFocused
             )
         }
-        .buttonStyle(AuraPlatterFreeStreamCardButtonStyle())
+        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
         .focusEffectDisabled()
         .accessibilityIdentifier("stream-card-\(index)")
         .accessibilityLabel(cardAccessibilityLabel)

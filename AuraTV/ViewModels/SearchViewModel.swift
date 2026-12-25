@@ -179,7 +179,7 @@ final class SearchViewModel {
     private let imageCache: AuraImageCache
 
     init(
-        debounceInterval: Duration = .milliseconds(300),
+        debounceInterval: Duration = .milliseconds(220),
         searchExecutor: SearchExecutor? = nil,
         imageCache: AuraImageCache? = nil
     ) {
@@ -300,13 +300,18 @@ final class SearchViewModel {
             if let topCollection = collectionsResponse?.results.first,
                let detail = try? await backend.fetchCollection(topCollection.id),
                let parts = detail.parts, !parts.isEmpty {
+                let collectionTitle = franchiseAlias?.displayName ?? detail.name
                 let sortedParts = parts.sorted { ($0.releaseDate ?? "9999") < ($1.releaseDate ?? "9999") }
-                let franchiseResults = sortedParts.map { TMDBSearchResult(movie: $0) }
+                let franchiseResults = sortedParts.map { TMDBSearchResult(movie: $0, collectionName: collectionTitle) }
                 mergedResults = franchiseResults + mergedResults
-                contextBanner = "\(franchiseAlias?.displayName ?? detail.name) · Franchise"
+                contextBanner = "\(collectionTitle) · Franchise"
             } else if let franchiseAlias {
                 if let expanded = try? await backend.searchMulti(franchiseAlias.fallbackSearchQuery) {
-                    let expandedTitles = expanded.results.filter { $0.mediaType == "movie" || $0.mediaType == "tv" }
+                    let expandedTitles = expanded.results.filter { $0.mediaType == "movie" || $0.mediaType == "tv" }.map { item -> TMDBSearchResult in
+                        var copy = item
+                        copy.collectionName = franchiseAlias.displayName
+                        return copy
+                    }
                     if !expandedTitles.isEmpty {
                         mergedResults = expandedTitles + mergedResults
                         contextBanner = "\(franchiseAlias.displayName) · Franchise"
@@ -639,12 +644,13 @@ extension SearchViewModel {
         query = term
         searchTask?.cancel()
         let normalized = AuraSearchQueryResolver.normalizedQuery(term)
+        let matchedFranchise = AuraSearchQueryResolver.matchFranchiseAlias(for: term)?.displayName
         searchResults = [
-            TMDBSearchResult(id: 37724, mediaType: "movie", title: "Skyfall", name: nil, overview: "James Bond investigates an attack on MI6.", posterPath: "/d0IVecFQvsGdSbnMAHqiYsNYaJT.jpg", backdropPath: "/wkA622CCN2X0uwpgqYEOnUYEDf5.jpg", releaseDate: "2012-10-25", firstAirDate: nil, voteAverage: 7.3, genreIds: [28, 12]),
-            TMDBSearchResult(id: 335984, mediaType: "movie", title: "Blade Runner 2049", name: nil, overview: "A young blade runner discovers a long-buried secret.", posterPath: "/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg", backdropPath: "/gNdLJU9TxrpGx4dkZidjys3fyy0.jpg", releaseDate: "2017-10-04", firstAirDate: nil, voteAverage: 7.6, genreIds: [878, 18]),
-            TMDBSearchResult(id: 157336, mediaType: "movie", title: "Interstellar", name: nil, overview: "Explorers travel through a wormhole in space.", posterPath: "/yQvGrMoipbRoddT0ZR8tPoR7NfX.jpg", backdropPath: "/8sNiAPPYU14PUepFNeSNGUTiHW.jpg", releaseDate: "2014-11-05", firstAirDate: nil, voteAverage: 8.4, genreIds: [12, 18, 878]),
-            TMDBSearchResult(id: 361743, mediaType: "movie", title: "Top Gun: Maverick", name: nil, overview: "Maverick confronts ghosts of his past while training graduates.", posterPath: "/n0YuM4f5lvGAP6MAW2kBIzugXnc.jpg", backdropPath: "/AaV1YIdWKnjAIAOe8UUKBFm327v.jpg", releaseDate: "2022-05-24", firstAirDate: nil, voteAverage: 8.2, genreIds: [28, 18]),
-            TMDBSearchResult(id: 1396, mediaType: "tv", title: nil, name: "Breaking Bad", overview: "A chemistry teacher turns to manufacturing.", posterPath: "/ggFHVNu6YYI5L9pCfOacjizRGt.jpg", backdropPath: "/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg", releaseDate: nil, firstAirDate: "2008-01-20", voteAverage: 8.9, genreIds: [18, 80])
+            TMDBSearchResult(id: 37724, mediaType: "movie", title: "Skyfall", name: nil, overview: "James Bond investigates an attack on MI6.", posterPath: "/d0IVecFQvsGdSbnMAHqiYsNYaJT.jpg", backdropPath: "/wkA622CCN2X0uwpgqYEOnUYEDf5.jpg", releaseDate: "2012-10-25", firstAirDate: nil, voteAverage: 7.3, genreIds: [28, 12], collectionName: matchedFranchise),
+            TMDBSearchResult(id: 335984, mediaType: "movie", title: "Blade Runner 2049", name: nil, overview: "A young blade runner discovers a long-buried secret.", posterPath: "/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg", backdropPath: "/gNdLJU9TxrpGx4dkZidjys3fyy0.jpg", releaseDate: "2017-10-04", firstAirDate: nil, voteAverage: 7.6, genreIds: [878, 18], collectionName: matchedFranchise),
+            TMDBSearchResult(id: 157336, mediaType: "movie", title: "Interstellar", name: nil, overview: "Explorers travel through a wormhole in space.", posterPath: "/yQvGrMoipbRoddT0ZR8tPoR7NfX.jpg", backdropPath: "/8sNiAPPYU14PUepFNeSNGUTiHW.jpg", releaseDate: "2014-11-05", firstAirDate: nil, voteAverage: 8.4, genreIds: [12, 18, 878], collectionName: matchedFranchise),
+            TMDBSearchResult(id: 361743, mediaType: "movie", title: "Top Gun: Maverick", name: nil, overview: "Maverick confronts ghosts of his past while training graduates.", posterPath: "/n0YuM4f5lvGAP6MAW2kBIzugXnc.jpg", backdropPath: "/AaV1YIdWKnjAIAOe8UUKBFm327v.jpg", releaseDate: "2022-05-24", firstAirDate: nil, voteAverage: 8.2, genreIds: [28, 18], collectionName: matchedFranchise),
+            TMDBSearchResult(id: 1396, mediaType: "tv", title: nil, name: "Breaking Bad", overview: "A chemistry teacher turns to manufacturing.", posterPath: "/ggFHVNu6YYI5L9pCfOacjizRGt.jpg", backdropPath: "/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg", releaseDate: nil, firstAirDate: "2008-01-20", voteAverage: 8.9, genreIds: [18, 80], collectionName: matchedFranchise)
         ]
         addonSearchResults = []
         matchedContextBanner = AuraSearchQueryResolver.matchFranchiseAlias(for: term).map { "\($0.displayName) · Franchise" }

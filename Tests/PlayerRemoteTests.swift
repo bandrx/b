@@ -314,9 +314,9 @@ final class PlayerRemoteTests: XCTestCase {
         let initialCardFrame = firstCWCard.frame
         XCTAssertTrue(secondCWCard.waitForExistence(timeout: 6), "Expected second Continue Watching card to exist for resting geometry comparison")
         let unfocusedCWWidth = secondCWCard.frame.width
-        XCTAssertEqual(unfocusedCWWidth, 336, accuracy: 16, "Unfocused Continue Watching cards must fit ~5 across 1920pt Home shelf")
-        XCTAssertEqual(initialCardFrame.width, 336, accuracy: 28, "Focused Continue Watching card must use sleek .borderless highlight focus without bloated +40pt .card bezel")
-        XCTAssertLessThanOrEqual(initialCardFrame.width, 364, "Focused Continue Watching card must not bloat into a 376pt .card chrome tile")
+        XCTAssertEqual(unfocusedCWWidth, 260, accuracy: 18, "Unfocused Continue Watching cards must use native 2:3 portrait poster width")
+        XCTAssertEqual(initialCardFrame.width, 260, accuracy: 32, "Focused Continue Watching portrait poster card must keep sleek parallax lift")
+        XCTAssertGreaterThan(secondCWCard.frame.height, secondCWCard.frame.width, "Continue Watching cards must use portrait 2:3 poster aspect ratio")
 
         let heroElement = app.buttons["home-ambient-hero"]
         if heroElement.exists {
@@ -1559,31 +1559,31 @@ final class PlayerRemoteTests: XCTestCase {
         let app = XCUIApplication()
         let remote = XCUIRemote.shared
 
-        // 1. Search Initial State with Native Horizontal Keyboard + Approved Guidance
+        // 1. Search Initial State with Single-Row Horizontal Keyboard + Charcoal Guidance
         app.launchArguments = ["-screenshotTab", "Search", "-searchClearRecent"]
         app.launch()
         ensureSidebarCollapsed(via: remote, in: app)
         let guidance = app.descendants(matching: .any).matching(identifier: "search-guidance-empty").firstMatch
-        XCTAssertTrue(guidance.waitForExistence(timeout: 12), "Expected approved initial Search guidance beneath native keyboard")
-        let searchField = app.searchFields.firstMatch
-        let textField = app.textFields.firstMatch
-        XCTAssertTrue(searchField.waitForExistence(timeout: 8) || textField.waitForExistence(timeout: 8), "Expected native tvOS search field above horizontal keyboard")
+        XCTAssertTrue(guidance.waitForExistence(timeout: 12), "Expected initial Search guidance beneath single-row keyboard")
+        let keyA = app.buttons["search-key-a"]
+        let queryDisplay = app.descendants(matching: .any).matching(identifier: "search-query-display").firstMatch
+        XCTAssertTrue(keyA.waitForExistence(timeout: 8) && queryDisplay.waitForExistence(timeout: 8), "Expected floating query header and single-row horizontal keyboard")
         settleArtwork(seconds: 1.5)
         attachScreenshot(named: "Phase10_01_Search_Initial", in: app)
         app.terminate()
 
-        // 2. Search Entered Query (Network Match Banner Visible While Keyboard Top-Focused)
+        // 2. Search Entered Query (Context Label Visible While Keyboard Focused)
         app.launchArguments = ["-screenshotTab", "Search", "-previewCatalogSeed", "-searchQuery", "HBO", "-searchKeepKeyboardFocus"]
         app.launch()
         ensureSidebarCollapsed(via: remote, in: app)
         XCTAssertTrue(app.buttons["card-search-movie-37724"].waitForExistence(timeout: 12), "Expected Search results for entered query")
         let contextBanner = app.staticTexts["search-context-banner"]
-        XCTAssertTrue(contextBanner.waitForExistence(timeout: 8), "Expected network context banner for HBO query")
+        XCTAssertTrue(contextBanner.waitForExistence(timeout: 8), "Expected context label for HBO query")
         settleArtwork(seconds: 1.8)
         attachScreenshot(named: "Phase10_02_Search_EnteredQuery", in: app)
         app.terminate()
 
-        // 3. Search Results Grid (4-Column 16:9 Geometry), Result Card Focus & Detail Round-Trip Restoration
+        // 3. Search Results Grid (6-Column 2:3 Portrait Poster Geometry), Result Card Focus & Detail Round-Trip Restoration
         app.launchArguments = ["-screenshotTab", "Search", "-previewCatalogSeed", "-searchQuery", "Skyfall"]
         app.launch()
         ensureSidebarCollapsed(via: remote, in: app)
@@ -1593,9 +1593,9 @@ final class PlayerRemoteTests: XCTestCase {
         XCTAssertTrue(searchCard3.waitForExistence(timeout: 8), "Expected 4th Search result card on row 1")
         let searchCard0Frame = searchCard0.frame
         let searchCard3Frame = searchCard3.frame
-        XCTAssertEqual(searchCard0Frame.width, 416, accuracy: 20, "Search result card must match 4-column 416pt catalog width")
-        XCTAssertEqual(searchCard0Frame.width / max(searchCard0Frame.height, 1), 16.0 / 9.0, accuracy: 0.12, "Search artwork card must preserve 16:9 aspect ratio")
-        XCTAssertEqual(searchCard0Frame.minY, searchCard3Frame.minY, accuracy: 8, "4 Search cards must sit horizontally on row 1")
+        XCTAssertEqual(searchCard0Frame.width, 260, accuracy: 24, "Search result card must match 6-column 260pt portrait poster width")
+        XCTAssertGreaterThan(searchCard0Frame.height, searchCard0Frame.width, "Search artwork card must preserve portrait poster orientation")
+        XCTAssertEqual(searchCard0Frame.minY, searchCard3Frame.minY, accuracy: 12, "Search cards must sit horizontally on row 1")
         settleArtwork(seconds: 2.0)
         attachScreenshot(named: "Phase10_03_Search_Results", in: app)
 
@@ -1649,7 +1649,7 @@ final class PlayerRemoteTests: XCTestCase {
         attachScreenshot(named: "Phase10_06_Search_Failure", in: app)
         app.terminate()
 
-        // 6. Settings Two-Column Layout, 9 Categories, Single-Focus-Highlight Fix, Persistence & Nested Focus Restoration
+        // 6. Settings Two-Pane Split View (Real Implemented Categories, Preview -> Detail Mode, Single White Focus, Menu Focus Memory)
         app.launchArguments = ["-screenshotTab", "Settings", "-previewCatalogSeed", "-settingsCategory", "playback"]
         app.launch()
         ensureSidebarCollapsed(via: remote, in: app)
@@ -1661,13 +1661,13 @@ final class PlayerRemoteTests: XCTestCase {
             "settings-cat-appearance",
             "settings-cat-library",
             "settings-cat-servers-accounts",
-            "settings-cat-trakt",
             "settings-cat-artwork-metadata",
             "settings-cat-about"
         ]
         for catId in categoryIds {
             XCTAssertTrue(app.buttons[catId].waitForExistence(timeout: 10), "Expected Settings category row \(catId)")
         }
+        XCTAssertFalse(app.buttons["settings-cat-trakt"].exists, "Unimplemented Trakt tab must not appear until real Trakt sync exists")
 
         let playbackRow = app.buttons["settings-cat-playback"]
         let subtitlesRow = app.buttons["settings-cat-subtitles"]
@@ -1690,32 +1690,23 @@ final class PlayerRemoteTests: XCTestCase {
         }
 
         XCTAssertEqual(countFocusedCategoryRows(), 1, "Settings must render strictly ONE focused white category highlight")
-        XCTAssertLessThanOrEqual(playbackRow.frame.height, 84, "Focused Settings native capsule must fit tightly without oversized vertical padding")
-        settleArtwork(seconds: 1.8)
+        XCTAssertLessThanOrEqual(playbackRow.frame.height, 84, "Focused Settings capsule must fit cleanly")
+        settleArtwork(seconds: 1.5)
         attachScreenshot(named: "Phase10_07_Settings_Initial", in: app)
         attachScreenshot(named: "Phase10_08_Settings_Playback", in: app)
 
-        // Move focus down to Subtitles WITHOUT activating -> proves NO dual white highlight & NO unintended category switch
+        // Move focus down to Subtitles in Preview Mode -> strictly ONE white highlight
         remote.press(.down)
-        if !waitForFocusResult(subtitlesRow, in: app, context: "Phase10_1->FocusSubtitlesWithoutActivating") {
+        if !waitForFocusResult(subtitlesRow, in: app, context: "Phase10_1->FocusSubtitlesPreview") {
             XCTFail("Expected D-Pad down to focus Subtitles category row")
         }
-        XCTAssertEqual(countFocusedCategoryRows(), 1, "Moving focus to Subtitles must keep strictly ONE prominent white highlight (never two simultaneous white pills)")
-        XCTAssertEqual(playbackRow.value as? String, "Selected", "Selected-but-unfocused Playback row must stay visually distinct without white focus")
-        XCTAssertEqual(subtitlesRow.value as? String, "Focused", "Focused-not-activated Subtitles row must hold the single white focus highlight")
-        XCTAssertEqual(detailTitle.label, "Playback", "Moving focus alone must NOT unintentionally activate Subtitles")
+        XCTAssertEqual(countFocusedCategoryRows(), 1, "Moving focus to Subtitles must keep strictly ONE prominent white highlight")
+        let subtitlesPreviewExp = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in detailTitle.label == "Subtitles" }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [subtitlesPreviewExp], timeout: 6), .completed, "Focusing Subtitles must update Preview Pane")
         settleArtwork(seconds: 0.6)
         attachScreenshot(named: "Phase10_11_Settings_CategoryFocused", in: app)
 
-        // Explicitly activate Subtitles
-        remote.press(.select)
-        let subtitlesTitleExp = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in detailTitle.label == "Subtitles" }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [subtitlesTitleExp], timeout: 6), .completed, "Activating Subtitles must update right column to Subtitles")
-        XCTAssertEqual(countFocusedCategoryRows(), 1)
-        settleArtwork(seconds: 0.8)
-        attachScreenshot(named: "Phase10_09_Settings_Subtitles", in: app)
-
-        // Move down to Appearance (Skip Intro & Credits -> Appearance) and activate
+        // Move down to Appearance (Skip Intro & Credits -> Appearance) and enter Detail Mode via Select
         remote.press(.down)
         RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         remote.press(.down)
@@ -1723,60 +1714,57 @@ final class PlayerRemoteTests: XCTestCase {
             XCTFail("Expected D-Pad down twice from Subtitles to focus Appearance")
         }
         remote.press(.select)
-        let appearanceTitleExp = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in detailTitle.label == "Appearance" }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [appearanceTitleExp], timeout: 6), .completed, "Activating Appearance must update right column to Appearance")
-        settleArtwork(seconds: 0.8)
-        attachScreenshot(named: "Phase10_10_Settings_Appearance", in: app)
 
-        // Move right into right content area -> preserves active category & removes white focus from left column
         let heroTile = app.buttons["settings-tile-appearance-hero"]
-        XCTAssertTrue(heroTile.waitForExistence(timeout: 8))
-        let heroTileFocusTarget = app.cells.containing(.button, identifier: "settings-tile-appearance-hero").firstMatch
+        XCTAssertTrue(heroTile.waitForExistence(timeout: 8), "Selecting Appearance must enter Detail Mode with Appearance controls")
+        XCTAssertTrue(app.buttons["settings-back-pill"].waitForExistence(timeout: 6), "Entering Settings Detail Mode must show '< Settings' back pill")
         let initialHeroTileLabel = heroTile.label
-        remote.press(.right)
-        let heroFocusTarget = heroTileFocusTarget.exists ? heroTileFocusTarget : heroTile
-        if !waitForFocusResult(heroFocusTarget, in: app, context: "Phase10_1->FocusAppearanceContentTile") {
-            XCTFail("Expected D-Pad right from Appearance category to focus first right-column content control")
+        if !waitForFocusResult(heroTile, in: app, context: "Phase10_1->FocusAppearanceContentTile") {
+            XCTFail("Expected selecting Appearance to focus first right-pane detail row")
         }
-        XCTAssertEqual(detailTitle.label, "Appearance", "Moving into right content area must preserve active Appearance category")
-        XCTAssertEqual(countFocusedCategoryRows(), 0, "Zero left-column categories may have white focus while right content control is focused")
+        XCTAssertEqual(detailTitle.label, "Appearance", "Detail Mode must display Appearance title")
+        XCTAssertEqual(countFocusedCategoryRows(), 0, "Zero left-column categories may have white focus while right detail row is focused")
         XCTAssertEqual(appearanceRow.value as? String, "Selected", "Active Appearance category must remain marked Selected while unfocused")
         settleArtwork(seconds: 0.6)
+        attachScreenshot(named: "Phase10_10_Settings_Appearance", in: app)
         attachScreenshot(named: "Phase10_12_Settings_ContentControlFocused", in: app)
 
-        // Toggle preference inline via native tile and verify immediate persisted update
+        // Toggle preference inline via picker row and verify immediate persisted update
         remote.press(.select)
         let heroChangedExp = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in heroTile.label != initialHeroTileLabel }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [heroChangedExp], timeout: 6), .completed, "Activating Home hero summary tile must persist updated preference")
+        XCTAssertEqual(XCTWaiter.wait(for: [heroChangedExp], timeout: 6), .completed, "Activating Home Hero picker row must persist updated preference")
         let toggledHeroTileLabel = heroTile.label
 
-        // Push nested full Appearance Settings Form and verify focus restoration on Menu pop
-        let openAllAppearance = app.buttons["settings-open-all-appearance"]
-        XCTAssertTrue(openAllAppearance.waitForExistence(timeout: 8))
-        let openAllAppearanceCell = app.cells.containing(.button, identifier: "settings-open-all-appearance").firstMatch
-        let openAllFocusTarget = openAllAppearanceCell.exists ? openAllAppearanceCell : openAllAppearance
-        for _ in 0..<5 {
-            if elementOrDescendantHasFocus(openAllFocusTarget) { break }
+        // Navigate down to Home Layout navigation row and open nested screen
+        let layoutRow = app.buttons["settings-tile-appearance-layout"]
+        XCTAssertTrue(layoutRow.waitForExistence(timeout: 8))
+        for _ in 0..<4 {
+            if elementOrDescendantHasFocus(layoutRow) { break }
             remote.press(.down)
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         }
-        if !waitForFocusResult(openAllFocusTarget, in: app, context: "Phase10_1->FocusOpenAllAppearance") {
-            XCTFail("Expected downward navigation inside right panel to focus All Appearance Settings button")
+        if !waitForFocusResult(layoutRow, in: app, context: "Phase10_1->FocusHomeLayoutRow") {
+            XCTFail("Expected downward navigation inside right detail pane to focus Home Layout row")
         }
         remote.press(.select)
-        let nestedFormLoaded = app.staticTexts["Home Screen"].waitForExistence(timeout: 8)
-            || app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Home Layout'")).firstMatch.waitForExistence(timeout: 8)
-        XCTAssertTrue(nestedFormLoaded, "Expected nested grouped Appearance Settings Form")
+        let nestedFormLoaded = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Reset Home Layout'")).firstMatch.waitForExistence(timeout: 8)
+            || app.staticTexts["Home Layout"].waitForExistence(timeout: 8)
+        XCTAssertTrue(nestedFormLoaded, "Expected nested Home Layout settings screen")
 
-        // Pop nested screen via Menu and verify focus + preference preservation
+        // Pop nested screen via Menu -> restores focus to Home Layout row; Menu again -> restores Appearance sidebar row
         remote.press(.menu)
-        if !waitForFocusResult(openAllFocusTarget, in: app, context: "Phase10_1->NestedPopRestoresFocus") {
-            XCTFail("Expected Menu dismissal from nested Settings Form to restore focus to originating control")
+        if !waitForFocusResult(layoutRow, in: app, context: "Phase10_1->NestedPopRestoresFocus") {
+            XCTFail("Expected Menu dismissal from nested Settings screen to restore focus to originating detail row")
         }
         XCTAssertEqual(detailTitle.label, "Appearance")
-        XCTAssertEqual(heroTile.label, toggledHeroTileLabel, "Persisted Home hero preference must remain intact after nested navigation")
-        settleArtwork(seconds: 0.8)
+        XCTAssertEqual(heroTile.label, toggledHeroTileLabel, "Persisted Home Hero preference must remain intact after nested navigation")
+        settleArtwork(seconds: 0.6)
         attachScreenshot(named: "Phase10_13_Settings_NestedFocusRestored", in: app)
+
+        remote.press(.menu)
+        if !waitForFocusResult(appearanceRow, in: app, context: "Phase10_1->MenuExitsDetailPaneToSidebar") {
+            XCTFail("Expected Menu from Settings Detail Pane to return focus to active Appearance sidebar category")
+        }
 
         let summary = "Phase10_1 Checks — SearchCard0=\(searchCard0Frame), HeroToggled=\(initialHeroTileLabel)->\(toggledHeroTileLabel)"
         print(summary)

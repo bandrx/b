@@ -13,8 +13,29 @@ enum AuraColorSystem {
     /// Primary 10-foot cinema canvas (`#000000`).
     static let canvas = Color.black
 
-    /// Refined Dark Charcoal canvas (`#0E1016`) for Search and Settings screens.
-    static let charcoalCanvas = Color(red: 14.0 / 255.0, green: 16.0 / 255.0, blue: 22.0 / 255.0)
+    /// Unified Deep Charcoal-Navy canvas (`#0D1017`) across Search, Series, Movies, Collections, and Settings.
+    static let charcoalCanvas = Color(red: 13.0 / 255.0, green: 16.0 / 255.0, blue: 23.0 / 255.0)
+
+    /// Elevated charcoal-navy panel container surface (`#11141C`) for Settings right pane & modal containers.
+    static let charcoalCanvasElevated = Color(red: 17.0 / 255.0, green: 20.0 / 255.0, blue: 28.0 / 255.0)
+
+    /// Unfocused grouped row, summary card, and placeholder surface (`#181C26`).
+    static let charcoalCardSurface = Color(red: 24.0 / 255.0, green: 28.0 / 255.0, blue: 38.0 / 255.0)
+
+    /// Selected-unfocused pill and subtle dark badge surface (`#242832`).
+    static let charcoalControlPill = Color(red: 36.0 / 255.0, green: 40.0 / 255.0, blue: 50.0 / 255.0)
+
+    /// Compact light-gray keyboard action pill (`123`, `SPACE`) with dark ink.
+    static let charcoalKeyPill = Color(red: 156.0 / 255.0, green: 160.0 / 255.0, blue: 168.0 / 255.0)
+
+    /// Thin hairline separator on charcoal surfaces (`white @ 8%`).
+    static let charcoalDivider = Color.white.opacity(0.08)
+
+    /// Deep charcoal sidebar panel base (`#0B0D12`).
+    static let sidebarBase = Color(red: 11.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0)
+
+    /// Dark ink used on pure-white focused pills, keys, and settings rows (`#0D1017`).
+    static let focusedDarkInk = Color(red: 13.0 / 255.0, green: 16.0 / 255.0, blue: 23.0 / 255.0)
 
     /// Elevated neutral charcoal container surface (`#141416`, zero chromatic tint).
     static let elevatedSurface = Color(red: 20.0 / 255.0, green: 20.0 / 255.0, blue: 22.0 / 255.0)
@@ -185,8 +206,8 @@ enum AuraDesignMetrics {
     static let detailSeasonTextSpacing: CGFloat = 62
     static let detailCastAvatarSize: CGFloat = 240
 
-    /// Featured 16:9 Continue Watching card geometry aligned with Home shelves.
-    static let continueWatchingCardSize = CGSize(width: 336, height: 189)
+    /// Continue Watching uses native 2:3 portrait poster geometry matching catalog posters (`260x390`).
+    static let continueWatchingCardSize = CGSize(width: 260, height: 390)
 
     /// Shared 4-column 16:9 grid layout constants (Search).
     static let catalogGridColumns: Int = 4
@@ -375,18 +396,87 @@ struct AuraNativeCapsuleButton: View {
     }
 }
 
-/// Minimal platter-free `ButtonStyle` that prevents tvOS from drawing default milky/white focus plates.
-private struct AuraOpaqueDarkHeroButtonStyle: ButtonStyle {
+/// Reusable platter-free `ButtonStyle` that eliminates tvOS default milky focus plates and adds immediate tactile press feedback.
+struct AuraTactilePlatterFreeButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1.0)
+            .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: configuration.isPressed)
     }
 }
 
-/// Resolves a guaranteed deep, opaque dark base fill and richer dark focused fill from a bottom-poster sampled color.
+/// Top-left dark navigation back pill (`< [icon] Title`, matching `< Q Search` and `< ⚙ Settings`), synced with tvOS `Menu`.
+struct AuraNavigationBackPill: View {
+    let title: String
+    let systemImage: String
+    var accessibilityId: String? = nil
+    let action: () -> Void
+
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.76) : Color.white.opacity(0.72))
+
+                ZStack {
+                    Circle()
+                        .fill(isFocused ? Color.black.opacity(0.10) : Color.white.opacity(0.12))
+                        .frame(width: 34, height: 34)
+                    Image(systemName: systemImage)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk : .white)
+                }
+
+                Text(title)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk : .white)
+                    .lineLimit(1)
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 18)
+            .frame(height: 48)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(isFocused ? Color.white : AuraColorSystem.charcoalCardSurface.opacity(0.92))
+            )
+            .scaleEffect(isFocused && !reduceMotion ? 1.04 : 1.0)
+            .shadow(
+                color: isFocused ? Color.black.opacity(0.50) : .clear,
+                radius: isFocused ? 14 : 0,
+                x: 0,
+                y: isFocused ? 6 : 0
+            )
+            .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
+        }
+        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
+        .focusEffectDisabled()
+        .accessibilityLabel("Back to \(title)")
+        .accessibilityIdentifier(accessibilityId ?? "nav-back-pill-\(title.lowercased())")
+    }
+}
+
+/// Minimal platter-free `ButtonStyle` that prevents tvOS from drawing default milky/white focus plates and provides tactile press scale.
+private struct AuraOpaqueDarkHeroButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1.0)
+            .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: configuration.isPressed)
+    }
+}
+
+/// Resolves a guaranteed deep, rich, opaque dark charcoal fill and subtly elevated dark focused fill from a bottom-poster sampled color.
 enum AuraOpaqueDarkHeroTone {
     static func resolve(from source: Color?) -> (unfocused: Color, focused: Color) {
-        let fallbackUnfocused = Color(red: 20.0 / 255.0, green: 23.0 / 255.0, blue: 30.0 / 255.0)
-        let fallbackFocused = Color(red: 32.0 / 255.0, green: 37.0 / 255.0, blue: 48.0 / 255.0)
+        let fallbackUnfocused = Color(red: 17.0 / 255.0, green: 20.0 / 255.0, blue: 28.0 / 255.0)
+        let fallbackFocused = Color(red: 28.0 / 255.0, green: 33.0 / 255.0, blue: 46.0 / 255.0)
 
         guard let source, source != .clear else {
             return (fallbackUnfocused, fallbackFocused)
@@ -401,11 +491,12 @@ enum AuraOpaqueDarkHeroTone {
         }
 
         let isNearNeutral = s < 0.08
-        let resolvedHue = isNearNeutral ? 0.60 : Double(h)
-        let unfocusedSat = isNearNeutral ? 0.12 : min(max(Double(s) * 0.72, 0.16), 0.36)
-        let focusedSat = isNearNeutral ? 0.14 : min(max(Double(s) * 0.85, 0.22), 0.44)
-        let unfocusedBri = min(max(Double(b) * 0.85, 0.12), 0.16)
-        let focusedBri = min(max(unfocusedBri + 0.06, 0.18), 0.23)
+        let resolvedHue = isNearNeutral ? 0.61 : Double(h)
+        // Tight dark charcoal clamping so vibrant/purple/bright posters NEVER produce washed-out or pastel/lavender fills.
+        let unfocusedSat = isNearNeutral ? 0.12 : min(max(Double(s) * 0.45, 0.12), 0.24)
+        let focusedSat = isNearNeutral ? 0.15 : min(max(unfocusedSat + 0.06, 0.18), 0.30)
+        let unfocusedBri = min(max(Double(b) * 0.42, 0.09), 0.12)
+        let focusedBri = min(max(unfocusedBri + 0.055, 0.145), 0.185)
 
         return (
             Color(hue: resolvedHue, saturation: unfocusedSat, brightness: unfocusedBri),
@@ -414,7 +505,7 @@ enum AuraOpaqueDarkHeroTone {
     }
 }
 
-/// Opaque dark bottom-poster tinted hero button surface: stays dark on focus with subtle scale, lift shadow, and cleaner border.
+/// Opaque dark bottom-poster tinted hero button surface: ZERO borders/strokes in both states; stays dark on focus with smooth scale, deep black shadow, and subtle rich dark elevation.
 private struct AuraOpaqueDarkHeroSurface<S: InsettableShape, Content: View>: View {
     let shape: S
     let sourceColor: Color
@@ -429,21 +520,21 @@ private struct AuraOpaqueDarkHeroSurface<S: InsettableShape, Content: View>: Vie
             .background(
                 shape.fill(isFocused ? tone.focused : tone.unfocused)
             )
-            .overlay(
-                shape.strokeBorder(
-                    Color.white.opacity(isFocused ? 0.42 : 0.10),
-                    lineWidth: isFocused ? 1.5 : 1.0
-                )
-            )
-            .scaleEffect(isFocused && !reduceMotion ? 1.06 : 1.0)
+            .scaleEffect(isFocused && !reduceMotion ? 1.07 : 1.0)
             .shadow(
-                color: Color.black.opacity(isFocused ? 0.58 : 0.22),
-                radius: isFocused ? 18 : 6,
+                color: isFocused ? Color.black.opacity(0.74) : .clear,
+                radius: isFocused ? 24 : 0,
                 x: 0,
-                y: isFocused ? 8 : 2
+                y: isFocused ? 12 : 0
+            )
+            .shadow(
+                color: isFocused ? Color.black.opacity(0.45) : .clear,
+                radius: isFocused ? 8 : 0,
+                x: 0,
+                y: isFocused ? 4 : 0
             )
             .animation(
-                reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82),
+                reduceMotion ? nil : AuraMotion.snappyFocusSpring,
                 value: isFocused
             )
     }
@@ -945,6 +1036,66 @@ extension View {
 /// Renders compact single-line metadata with a neutral gray SF Symbol star (`star.fill`),
 /// matching both the Home lower-left hero metadata (`Year · Genres · ★ Rating`)
 /// and catalog below-card metadata (`Year · ★ Rating · Genre`).
+/// Concise single-genre hero metadata formatter (`Year · SinglePrimaryGenre · ★ Rating`).
+enum AuraHeroMetadataFormatter {
+    /// Extracts strictly ONE clean concise primary genre word from TMDB/addon genres.
+    /// Simplifies compound genres (e.g., `"Sci-Fi & Fantasy"` -> `"Fantasy"`, `"Action & Adventure"` -> `"Action"`).
+    static func singlePrimaryGenre(from rawGenres: [String]) -> String? {
+        for raw in rawGenres {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            return simplifyGenre(trimmed)
+        }
+        return nil
+    }
+
+    static func simplifyGenre(_ genre: String) -> String {
+        let normalized = genre.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch normalized.lowercased() {
+        case "sci-fi & fantasy", "science fiction & fantasy":
+            return "Fantasy"
+        case "action & adventure":
+            return "Action"
+        case "war & politics":
+            return "War"
+        case "science fiction":
+            return "Sci-Fi"
+        case "tv movie":
+            return "Movie"
+        default:
+            if let ampRange = normalized.range(of: "&") {
+                let firstPart = normalized[..<ampRange.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !firstPart.isEmpty {
+                    return firstPart
+                }
+            }
+            if let slashRange = normalized.range(of: "/") {
+                let firstPart = normalized[..<slashRange.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !firstPart.isEmpty {
+                    return firstPart
+                }
+            }
+            return normalized
+        }
+    }
+
+    /// Returns ordered non-empty hero metadata tokens strictly as `[Year, SinglePrimaryGenre]`
+    /// (zero season count, zero multi-genre lists, zero orphaned separators).
+    static func heroMetadataItems(year: String?, rawGenres: [String]) -> [String] {
+        var items: [String] = []
+        if let year {
+            let cleanYear = year.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanYear.isEmpty {
+                items.append(cleanYear)
+            }
+        }
+        if let genre = singlePrimaryGenre(from: rawGenres), !genre.isEmpty {
+            items.append(genre)
+        }
+        return items
+    }
+}
+
 struct AuraMediaMetadataLineView: View {
     enum RatingPlacement {
         case trailing

@@ -626,7 +626,7 @@ struct AuraHorizontalSeasonSelector: View {
                     }
                 }
                 .animation(
-                    reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.84),
+                    reduceMotion ? nil : AuraMotion.snappyFocusSpring,
                     value: activeCapsuleSeasonNumber
                 )
                 .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
@@ -680,12 +680,6 @@ struct AuraHorizontalSeasonSelector: View {
 /// Native Apple TV focusable capsule season tab (zero `.focusEffectDisabled()`, zero custom `ButtonStyle`).
 /// Selected season presents elevated `.glass` capsule; unselected seasons present `.plain` `.capsule`
 /// so native tvOS Liquid Glass focus elevation and ink contrast clearly distinguish selected vs focused states.
-private struct AuraPlatterFreeSeasonTabButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-    }
-}
-
 private struct AuraSeasonTabButton: View {
     let title: String
     let seasonNumber: Int
@@ -711,7 +705,7 @@ private struct AuraSeasonTabButton: View {
                     }
                 }
         }
-        .buttonStyle(AuraPlatterFreeSeasonTabButtonStyle())
+        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
         .focusEffectDisabled()
         .focused(focusedSeasonNumber, equals: seasonNumber)
         .accessibilityIdentifier("series-season-pill-\(seasonNumber)")

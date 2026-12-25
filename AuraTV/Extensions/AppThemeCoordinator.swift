@@ -293,7 +293,9 @@ final class AppThemeCoordinator {
 struct AuraDynamicBackgroundView: View {
     let styleSetting: String
     var fallbackBackdropURL: URL? = nil
+    var baseCanvas: Color = .black
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var coordinator = AppThemeCoordinator.shared
 
     private var style: AuraBackgroundStyle {
@@ -308,7 +310,7 @@ struct AuraDynamicBackgroundView: View {
                     .ignoresSafeArea()
 
             case .softGlow:
-                Color.black
+                baseCanvas
                     .ignoresSafeArea()
 
                 if coordinator.focusedGlowColor != .clear {
@@ -323,14 +325,14 @@ struct AuraDynamicBackgroundView: View {
                         endRadius: 680
                     )
                     .ignoresSafeArea()
-                    .animation(AuraMotion.atmosphericTransition, value: coordinator.focusedGlowColor)
+                    .animation(reduceMotion ? nil : AuraMotion.atmosphericTransition, value: coordinator.focusedGlowColor)
                 } else if let url = coordinator.focusedBackdropURL ?? coordinator.focusedPosterURL ?? fallbackBackdropURL {
                     AuraCachedImage(
                         url: url,
                         role: .ambientThemeBackdrop,
                         targetSize: CGSize(width: 240, height: 135),
                         keepPreviousWhileLoading: true,
-                        crossfadeDuration: 0.35
+                        crossfadeDuration: reduceMotion ? 0.0 : 0.35
                     ) { image in
                         image
                             .resizable()
@@ -344,7 +346,7 @@ struct AuraDynamicBackgroundView: View {
                 }
 
             case .posterBehindPage:
-                Color.auraBackground
+                baseCanvas
                     .ignoresSafeArea()
 
                 if let url = coordinator.focusedBackdropURL ?? coordinator.focusedPosterURL ?? fallbackBackdropURL {
@@ -353,16 +355,16 @@ struct AuraDynamicBackgroundView: View {
                         role: .ambientThemeBackdrop,
                         targetSize: CGSize(width: 480, height: 270),
                         keepPreviousWhileLoading: true,
-                        crossfadeDuration: 0.28
+                        crossfadeDuration: reduceMotion ? 0.0 : 0.28
                     ) { image in
                         image
                             .resizable()
                             .aspectRatio(contentMode: .fill)
                             .ignoresSafeArea()
                             .opacity(0.24)
-                            .overlay(Color.auraBackground.opacity(0.72))
+                            .overlay(baseCanvas.opacity(0.72))
                     } placeholder: {
-                        Color.auraBackground.ignoresSafeArea()
+                        baseCanvas.ignoresSafeArea()
                     }
                 }
             }

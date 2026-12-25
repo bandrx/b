@@ -1482,8 +1482,16 @@ final class Phase5Tests: XCTestCase {
         XCTAssertEqual(AuraDesignMetrics.screenHorizontalInset, 80)
         XCTAssertEqual(AuraDesignMetrics.posterCardSize, CGSize(width: 260, height: 390))
         XCTAssertEqual(AuraDesignMetrics.landscapeCardSize, CGSize(width: 400, height: 225))
-        XCTAssertEqual(AuraDesignMetrics.continueWatchingCardSize, CGSize(width: 336, height: 189))
+        XCTAssertEqual(AuraDesignMetrics.continueWatchingCardSize, CGSize(width: 260, height: 390))
         XCTAssertEqual(AuraDesignMetrics.homeShelfCardSize, CGSize(width: 336, height: 189))
+        XCTAssertEqual(AuraHeroMetadataFormatter.singlePrimaryGenre(from: ["Sci-Fi & Fantasy", "Action & Adventure"]), "Fantasy")
+        XCTAssertEqual(AuraHeroMetadataFormatter.singlePrimaryGenre(from: ["Action & Adventure", "Drama"]), "Action")
+        XCTAssertEqual(
+            AuraHeroMetadataFormatter.heroMetadataItems(year: "2026", rawGenres: ["Sci-Fi & Fantasy", "Action & Adventure"]),
+            ["2026", "Fantasy"]
+        )
+        XCTAssertFalse(SettingsCategory.visibleCategories.contains(.trakt))
+        XCTAssertTrue(SettingsCategory.visibleCategories.contains(.about))
         XCTAssertEqual(AuraDesignMetrics.legacyFloatingHeaderTopOffset, 114)
         XCTAssertFalse(AuraSymbols.play.isEmpty)
         XCTAssertFalse(AuraSymbols.rewatch.isEmpty)
@@ -1747,7 +1755,7 @@ final class Phase5Tests: XCTestCase {
         let homeSize = AuraDesignMetrics.homeShelfCardSize
         XCTAssertEqual(homeSize.width / homeSize.height, exact16x9, accuracy: 0.001)
         let cwSize = AuraDesignMetrics.continueWatchingCardSize
-        XCTAssertEqual(cwSize.width / cwSize.height, exact16x9, accuracy: 0.001)
+        XCTAssertEqual(cwSize.width / cwSize.height, 2.0 / 3.0, accuracy: 0.001)
         let landscapeSize = AuraDesignMetrics.landscapeCardSize
         XCTAssertEqual(landscapeSize.width / landscapeSize.height, exact16x9, accuracy: 0.001)
 

@@ -4,6 +4,7 @@ import SwiftUI
 
 struct ContinueWatchingRow: View {
     let items: [WatchHistory]
+    var posterOverrides: [String: String] = [:]
     var backdropOverrides: [String: String] = [:]
     var logoOverrides: [String: String] = [:]
     var includeLogos: Bool = true
@@ -41,37 +42,40 @@ struct ContinueWatchingRow: View {
                 let hasNewEp = snap.mediaType == "series" && newEpisodeSeriesIds.contains(snap.tmdbId)
                 let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
                     paths: [
-                        snap.episodeStillPath,
+                        posterOverrides[key],
+                        snap.posterPath,
                         backdropOverrides[key],
-                        snap.backdropPath,
-                        snap.posterPath
+                        snap.backdropPath
                     ],
-                    role: .shelfCard
+                    role: .catalogCard
                 )
-                let subtitleText: String = {
-                    if snap.mediaType == "series", let s = snap.seasonNumber, let e = snap.episodeNumber {
-                        return "Continue · S\(s), E\(e)"
+                // Series: compact "S1 E2" ONLY (no episode title, no remaining time, no "Next episode").
+                // Movies: title only (nil subtitle).
+                let seriesEpisodeSubtitle: String? = {
+                    guard snap.mediaType == "series",
+                          let s = snap.seasonNumber,
+                          let e = snap.episodeNumber else {
+                        return nil
                     }
-                    if !snap.remainingTimeFormatted.isEmpty {
-                        return "Continue · \(snap.remainingTimeFormatted) left"
-                    }
-                    return "Continue"
+                    return "S\(s) E\(e)"
                 }()
+                let accessibleLabel = seriesEpisodeSubtitle.map { "\(snap.title), \($0)" } ?? snap.title
                 return AuraParallaxCardItem(
                     id: "cw_\(snap.mediaType)_\(snap.tmdbId)",
                     accessibilityId: "card-cw-\(snap.mediaType)-\(snap.tmdbId)",
-                    accessibilityLabel: "\(snap.title), \(subtitleText)",
-                    accessibilityValue: snap.remainingTimeFormatted.isEmpty ? nil : snap.remainingTimeFormatted,
+                    accessibilityLabel: accessibleLabel,
+                    accessibilityValue: nil,
                     accessibilityHint: "Opens details or resumes playback",
                     candidateURLs: candidateURLs,
-                    role: .shelfCard,
+                    role: .catalogCard,
                     cropAlignment: .center,
                     placeholderIcon: snap.mediaType == "series" ? "tv" : "film",
-                    title: nil,
-                    subtitle: nil,
+                    title: snap.title,
+                    subtitle: seriesEpisodeSubtitle,
+                    showCaptionOnlyWhenFocused: false,
                     overlaySpec: AuraParallaxCardOverlaySpec(
-                        insetBottomScrimTitle: snap.title,
-                        progress: snap.progress > 0 ? snap.progress : nil,
+                        insetBottomScrimTitle: nil,
+                        progress: nil,
                         topLeadingBadge: hasNewEp ? "New Episode" : nil,
                         isWatched: false,
                         showPlayIconOnFocus: false,
@@ -90,13 +94,13 @@ struct ContinueWatchingRow: View {
                 let targetCWId = requestedCWFocusId(in: cardItems)
 
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: AuraDesignMetrics.homeShelfCardSpacing) {
+                    LazyHStack(spacing: AuraDesignMetrics.catalogPosterSpacing) {
                         ForEach(cardItems) { cardItem in
                             let isTarget = (targetCWId == cardItem.id)
                             AuraFocusableParallaxCardView(
                                 item: cardItem,
                                 cardSize: cardSize,
-                                cornerRadius: AuraDesignMetrics.cardCornerRadius,
+                                cornerRadius: AuraDesignMetrics.catalogPosterCornerRadius,
                                 allowsFocus: !isIsolatingFocusForRestore || isTarget,
                                 requestFocusTick: effectiveTick,
                                 shouldFocus: isIsolatingFocusForRestore && isTarget,

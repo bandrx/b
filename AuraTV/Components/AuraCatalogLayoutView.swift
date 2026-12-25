@@ -401,13 +401,18 @@ struct AuraCatalogLayoutView<
                 count: columnCount
             )
 
+            let catalogCanvasColor: Color = backgroundStyle == AuraBackgroundStyle.oledBlack.rawValue
+                ? Color.black
+                : AuraColorSystem.charcoalCanvas
+
             ZStack(alignment: .top) {
-                Color.black.ignoresSafeArea()
+                catalogCanvasColor.ignoresSafeArea()
 
                 if backgroundStyle != AuraBackgroundStyle.oledBlack.rawValue {
                     AuraDynamicBackgroundView(
                         styleSetting: backgroundStyle,
-                        fallbackBackdropURL: activeHeroBackdropURL
+                        fallbackBackdropURL: activeHeroBackdropURL,
+                        baseCanvas: catalogCanvasColor
                     )
                 }
 
@@ -549,10 +554,10 @@ struct AuraCatalogLayoutView<
                         .clipped()
                         .padding(.top, topOverscanInset)
                 } placeholder: {
-                    Rectangle().fill(Color.black)
+                    Rectangle().fill(AuraColorSystem.charcoalCanvas)
                 }
             } else {
-                Rectangle().fill(Color.black)
+                Rectangle().fill(AuraColorSystem.charcoalCanvas)
                     .onAppear {
                         resolvedHeroState = AuraArtworkResolvedState(
                             presentationIdentity: plan.presentationIdentity,
@@ -572,13 +577,13 @@ struct AuraCatalogLayoutView<
         .overlay(
             LinearGradient(
                 stops: [
-                    .init(color: Color.black.opacity(0.65), location: 0.0),
+                    .init(color: Color.black.opacity(0.55), location: 0.0),
                     .init(color: .clear, location: 0.09),
-                    .init(color: .clear, location: 0.58),
-                    .init(color: localizedScrimTint.opacity(0.36), location: 0.70),
-                    .init(color: Color.black.opacity(0.82), location: 0.82),
-                    .init(color: Color.black.opacity(0.96), location: 0.92),
-                    .init(color: .black, location: 1.0)
+                    .init(color: .clear, location: 0.56),
+                    .init(color: localizedScrimTint.opacity(0.30), location: 0.68),
+                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.84), location: 0.82),
+                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.96), location: 0.92),
+                    .init(color: AuraColorSystem.charcoalCanvas, location: 1.0)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
