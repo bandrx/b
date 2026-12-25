@@ -213,8 +213,8 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.mode != 'fast-dev'
     name: Build Control Laboratory IPA (tvOS)
     runs-on: xcode-27
-    needs: [unit-tests]
-    timeout-minutes: 30
+    needs: [screenshots]
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -360,7 +360,7 @@ jobs:
     name: Unit Tests (tvOS)
     runs-on: xcode-27
     needs: [build]
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -510,8 +510,8 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.mode != 'fast-dev'
     name: "UI Tests: Core, Catalog & Details (tvOS)"
     runs-on: xcode-27
-    needs: [build]
-    timeout-minutes: 35
+    needs: [unit-tests]
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -721,8 +721,8 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.mode != 'fast-dev'
     name: "UI Tests: Player, Subtitles & Control Lab (tvOS)"
     runs-on: xcode-27
-    needs: [unit-tests]
-    timeout-minutes: 35
+    needs: [ui-tests-core]
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -927,7 +927,7 @@ jobs:
     name: Simulator Screenshots (tvOS)
     runs-on: ubuntu-latest
     needs: [ui-tests-core, ui-tests-player-lab]
-    timeout-minutes: 10
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
