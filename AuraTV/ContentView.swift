@@ -151,10 +151,8 @@ struct ContentView: View {
 
     @State private var selectedTab: AppTab = ContentView.initialTabFromArguments()
     @State private var isSidebarExpanded: Bool = false
-    @State private var sidebarEdgeArmed: Bool = false
     @State private var lastSidebarFocusedTab: AppTab = ContentView.initialTabFromArguments()
     @FocusState private var focusedSidebarTab: AppTab?
-    @FocusState private var isSidebarEdgeFocused: Bool
     @Namespace private var sidebarFocusNamespace
     @State private var libraryRefreshTask: Task<Void, Never>?
     @State private var launchMode: ScreenshotLaunchMode = ContentView.screenshotLaunchModeFromArguments()
@@ -295,14 +293,10 @@ struct ContentView: View {
                 AuraNavigationMemory.shared.prepareTabReturnFocusGuard(tab: newTab.rawValue)
             }
         }
-        .onChange(of: isSidebarEdgeFocused) { _, focused in
-            if focused && !isSidebarExpanded && !navMemory.hasActiveDetail && !navMemory.hasActiveNestedSettings {
+        .onChange(of: navMemory.sidebarOpenRequestCount) { _, _ in
+            if !isSidebarExpanded && !navMemory.hasActiveDetail && !navMemory.hasActiveNestedSettings {
                 openSidebar()
             }
-        }
-        .task {
-            try? await Task.sleep(for: .milliseconds(350))
-            sidebarEdgeArmed = true
         }
         .onChange(of: refreshCoordinator.refreshRequestCount) { _, _ in
             triggerLibraryRefresh()
@@ -408,19 +402,6 @@ struct ContentView: View {
                     openSidebar()
                 }
 
-            // Leading-edge focus catcher: enables seamless D-Pad Left from leftmost card on any root tab to expand SideBar.
-            if sidebarEdgeArmed && !isSidebarExpanded && !navMemory.hasActiveDetail && !navMemory.hasActiveNestedSettings {
-                Button(action: openSidebar) {
-                    Color.clear
-                        .frame(width: 2, height: 1080)
-                }
-                .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-                .focusEffectDisabled()
-                .focused($isSidebarEdgeFocused)
-                .accessibilityHidden(true)
-                .ignoresSafeArea()
-            }
-
             if isSidebarExpanded {
                 // Lightweight dimming veil behind floating sidebar
                 Color.black.opacity(0.46)
@@ -435,17 +416,12 @@ struct ContentView: View {
                     namespace: sidebarFocusNamespace,
                     onSelectTab: { tab in
                         selectSidebarTab(tab)
+                    },
+                    onDismissSidebar: {
+                        closeSidebar(restoreFocus: true)
                     }
                 )
                 .focusSection()
-                .onMoveCommand { direction in
-                    if direction == .right {
-                        closeSidebar(restoreFocus: true)
-                    }
-                }
-                .onExitCommand {
-                    closeSidebar(restoreFocus: true)
-                }
                 .transition(
                     reduceMotion
                         ? .opacity
@@ -505,9 +481,9 @@ struct ContentView: View {
 
     private func openSidebar() {
         guard !isSidebarExpanded else { return }
-        isSidebarEdgeFocused = false
         let targetTab = selectedTab
         lastSidebarFocusedTab = targetTab
+        focusedSidebarTab = targetTab
         if reduceMotion {
             isSidebarExpanded = true
         } else {
@@ -517,7 +493,9 @@ struct ContentView: View {
         }
         Task { @MainActor in
             await Task.yield()
-            focusedSidebarTab = targetTab
+            if isSidebarExpanded {
+                focusedSidebarTab = targetTab
+            }
         }
     }
 
@@ -700,6 +678,7 @@ private struct AuraFloatingSidebarPanel: View {
     let ambientGlowColor: Color
     let namespace: Namespace.ID
     let onSelectTab: (ContentView.AppTab) -> Void
+    let onDismissSidebar: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var pillNamespace
@@ -767,6 +746,15 @@ private struct AuraFloatingSidebarPanel: View {
         .padding(.leading, 32)
         .frame(maxHeight: .infinity, alignment: .center)
         .focusScope(namespace)
+        .defaultFocus(focusedTab, selectedTab)
+        .onMoveCommand { direction in
+            if direction == .right {
+                onDismissSidebar()
+            }
+        }
+        .onExitCommand {
+            onDismissSidebar()
+        }
         .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: focusedTab.wrappedValue)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("aura-sidebar-panel")
@@ -831,8 +819,13 @@ private struct AuraSidebarRowButton: View {
                 } else if isSelected {
                     rowShape
                         .fill(AuraColorSystem.charcoalControlPill)
+                } else {
+                    // Preserves full 312x68 hit & accessibility frame while staying visually transparent on the sidebar.
+                    rowShape
+                        .fill(Color.white.opacity(0.001))
                 }
             }
+            .contentShape(rowShape)
         }
         .buttonStyle(AuraTactilePlatterFreeButtonStyle())
         .focusEffectDisabled()

@@ -1705,6 +1705,7 @@ final class PlayerRemoteTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [subtitlesPreviewExp], timeout: 6), .completed, "Focusing Subtitles must update Preview Pane")
         settleArtwork(seconds: 0.6)
         attachScreenshot(named: "Phase10_11_Settings_CategoryFocused", in: app)
+        attachScreenshot(named: "Phase10_09_Settings_Subtitles", in: app)
 
         // Move down to Appearance (Skip Intro & Credits -> Appearance) and enter Detail Mode via Select
         remote.press(.down)

@@ -1813,6 +1813,23 @@ final class AuraParallaxCardControl: UIButton {
         onSelect?()
     }
 
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let pressedLeft = isFocused && presses.contains(where: { $0.type == .leftArrow })
+        let startGeneration = pressedLeft ? AuraNavigationMemory.shared.focusMoveGeneration : 0
+        super.pressesBegan(presses, with: event)
+        if pressedLeft {
+            DispatchQueue.main.async { [weak self] in
+                guard let self,
+                      self.isFocused,
+                      self.window != nil,
+                      AuraNavigationMemory.shared.focusMoveGeneration == startGeneration else {
+                    return
+                }
+                AuraNavigationMemory.shared.requestOpenSidebar()
+            }
+        }
+    }
+
     private func updateContextMenuInteraction() {
         if onContextMenuActions != nil {
             if contextMenuInteractionRef == nil {

@@ -28,6 +28,9 @@ final class AuraNavigationMemory {
     /// Incremented ONLY when a tab should restore focus/scroll (e.g., closing sidebar or returning from detail).
     var restoreTickByTab: [String: Int] = [:]
 
+    /// Incremented when a leading-edge UIKit focus control receives an unhandled `.leftArrow` press at root level.
+    var sidebarOpenRequestCount: Int = 0
+
     /// Root-level destination pushed from Hold-OK quick action menus anywhere in the app.
     var pendingContextNavigation: AuraContextNavigationTarget?
     var pendingContextTabKey: String?
@@ -146,6 +149,11 @@ final class AuraNavigationMemory {
 
     func requestRestoreFocus(for tabKey: String) {
         restoreTickByTab[tabKey, default: 0] += 1
+    }
+
+    func requestOpenSidebar() {
+        guard !hasActiveDetail && !hasActiveNestedSettings else { return }
+        sidebarOpenRequestCount &+= 1
     }
 
     /// Prevents orphaned focus targets when a focused Watchlist or Continue Watching item is removed.

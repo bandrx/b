@@ -223,14 +223,14 @@ struct SettingsView: View {
                 splitViewRootLayout
             }
             .ignoresSafeArea()
+            .onExitCommand {
+                handleMenuExit()
+            }
             .navigationDestination(for: SettingsRoute.self) { route in
                 destinationView(for: route)
             }
         }
         .preferredColorScheme(.dark)
-        .onExitCommand {
-            handleMenuExit()
-        }
         .onAppear {
             initializeCategoryAndFocusIfNeeded()
         }
@@ -1607,8 +1607,12 @@ private struct SettingsSidebarCategoryRow: View, Equatable {
                 } else if visualState == .selectedInactive {
                     capsuleShape
                         .fill(AuraColorSystem.charcoalControlPill)
+                } else {
+                    capsuleShape
+                        .fill(Color.white.opacity(0.001))
                 }
             }
+            .contentShape(capsuleShape)
             .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: visualState)
         }
         .buttonStyle(AuraTactilePlatterFreeButtonStyle())

@@ -121,6 +121,11 @@ struct SearchView: View {
                     .padding(.horizontal, horizontalInset)
                     .padding(.top, 26)
                     .focusSection()
+                    .onMoveCommand { direction in
+                        if direction == .left {
+                            onOpenSidebar?()
+                        }
+                    }
 
                 Rectangle()
                     .fill(AuraColorSystem.charcoalDivider)
@@ -213,6 +218,7 @@ struct SearchView: View {
         }
         .frame(height: 52, alignment: .leading)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isStaticText)
         .accessibilityIdentifier("search-query-display")
         .accessibilityLabel("Search query")
         .accessibilityValue(viewModel.query)

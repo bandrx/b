@@ -814,6 +814,8 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
                 return
             }
             let pressedDown = presses.contains(where: { $0.type == .downArrow })
+            let pressedLeft = isFocused && presses.contains(where: { $0.type == .leftArrow })
+            let startGeneration = pressedLeft ? AuraNavigationMemory.shared.focusMoveGeneration : 0
             super.pressesBegan(presses, with: event)
             if pressedDown {
                 pendingMoveDownFallback?.cancel()
@@ -824,6 +826,16 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
                 }
                 pendingMoveDownFallback = workItem
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: workItem)
+            } else if pressedLeft {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self,
+                          self.isFocused,
+                          self.window != nil,
+                          AuraNavigationMemory.shared.focusMoveGeneration == startGeneration else {
+                        return
+                    }
+                    AuraNavigationMemory.shared.requestOpenSidebar()
+                }
             }
         }
 

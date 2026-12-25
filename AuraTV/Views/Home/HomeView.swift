@@ -60,6 +60,10 @@ struct HomeView: View {
     @State private var heroFocusFailsafeTask: Task<Void, Never>? = nil
 
     private static var shouldSuppressInitialHeroFocus: Bool {
+        if let remembered = AuraNavigationMemory.shared.lastFocusedId(for: "Home"),
+           remembered != "home_hero" {
+            return true
+        }
         #if DEBUG
         if let arg = debugHomeFocusArgument, (arg == "cw" || arg == "landscape") {
             return true
@@ -69,6 +73,10 @@ struct HomeView: View {
     }
 
     private static var initialRequestedCardIdFromArguments: String? {
+        if let remembered = AuraNavigationMemory.shared.lastFocusedId(for: "Home"),
+           remembered != "home_hero" {
+            return remembered
+        }
         #if DEBUG
         if debugHomeFocusArgument == "cw" {
             return "cw_movie_37724"
@@ -418,6 +426,17 @@ struct HomeView: View {
                     .focusScope(homeFocusNamespace)
                     .defaultFocus($focusedHomeItem, resolvedDefaultFocusTarget)
                     .task(id: viewModel.continueWatching.first?.tmdbId) {
+                        if let remembered = AuraNavigationMemory.shared.lastFocusedId(for: "Home"),
+                           remembered != "home_hero",
+                           !didApplyInitialDebugFocus {
+                            let hasCWMatch = remembered.hasPrefix("cw_") && viewModel.continueWatching.contains(where: { "cw_\($0.mediaType)_\($0.tmdbId)" == remembered })
+                            if hasCWMatch || !remembered.hasPrefix("cw_") {
+                                didApplyInitialDebugFocus = true
+                                let scrollId = AuraNavigationMemory.shared.lastScrollId(for: "Home") ?? rowScrollId(for: remembered)
+                                restoreFocusToShelfCard(targetId: remembered, scrollId: scrollId, scrollProxy: scrollProxy)
+                                return
+                            }
+                        }
                         #if DEBUG
                         guard !didApplyInitialDebugFocus,
                               Self.debugHomeFocusArgument == "cw",
