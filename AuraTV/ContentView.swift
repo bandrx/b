@@ -378,24 +378,13 @@ struct ContentView: View {
             rootTabCanvasColor.ignoresSafeArea()
 
             // Active tab content canvas (isolated in its own focusSection; disabled only while sidebar is expanded).
-            // Leading-edge D-Pad Left sidebar opening is handled deterministically by each root screen
-            // (HeroSlideButton at slideIndex == 0, AuraParallaxCardControl leading edge, Search keyboard, Settings rail)
-            // so internal horizontal carousel steps (e.g. Home Hero slide 1 -> slide 0) are never hijacked.
+            // Leading-edge D-Pad Left and root Menu sidebar triggers live INSIDE each tab's NavigationStack root view
+            // (never on an ancestor wrapping NavigationStack, which would swallow tvOS Menu back-navigation for pushed routes).
             activeTabContentView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .focusSection()
                 .disabled(isSidebarExpanded)
                 .allowsHitTesting(!isSidebarExpanded)
-                .onExitCommand {
-                    guard !isSidebarExpanded,
-                          !navMemory.hasActiveDetail,
-                          !navMemory.hasActiveNestedSettings,
-                          selectedTab != .search,
-                          selectedTab != .settings else {
-                        return
-                    }
-                    openSidebar()
-                }
 
             if isSidebarExpanded {
                 // Lightweight dimming veil behind floating sidebar
@@ -439,6 +428,10 @@ struct ContentView: View {
                 NavigationStack {
                     HomeView(viewModel: homeViewModel, zoomNamespace: mediaZoomNamespace)
                         .auraTabRootNavigationDestinations(tabKey: AppTab.home.rawValue, navMemory: navMemory)
+                        .onExitCommand {
+                            guard !isSidebarExpanded, !navMemory.hasActiveDetail else { return }
+                            openSidebar()
+                        }
                 }
                 .background(Color.black.ignoresSafeArea())
                 .opacity(selectedTab == .home ? 1 : 0)
@@ -463,6 +456,10 @@ struct ContentView: View {
                 NavigationStack {
                     SeriesView(viewModel: seriesViewModel)
                         .auraTabRootNavigationDestinations(tabKey: AppTab.series.rawValue, navMemory: navMemory)
+                        .onExitCommand {
+                            guard !isSidebarExpanded, !navMemory.hasActiveDetail else { return }
+                            openSidebar()
+                        }
                 }
                 .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
 
@@ -470,6 +467,10 @@ struct ContentView: View {
                 NavigationStack {
                     MoviesView(viewModel: moviesViewModel)
                         .auraTabRootNavigationDestinations(tabKey: AppTab.movies.rawValue, navMemory: navMemory)
+                        .onExitCommand {
+                            guard !isSidebarExpanded, !navMemory.hasActiveDetail else { return }
+                            openSidebar()
+                        }
                 }
                 .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
 
@@ -480,6 +481,10 @@ struct ContentView: View {
                         referenceSeries: seriesViewModel.popularSeries + homeViewModel.trendingSeries
                     )
                     .auraTabRootNavigationDestinations(tabKey: AppTab.collections.rawValue, navMemory: navMemory)
+                    .onExitCommand {
+                        guard !isSidebarExpanded, !navMemory.hasActiveDetail else { return }
+                        openSidebar()
+                    }
                 }
                 .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
 
