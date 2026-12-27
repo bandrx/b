@@ -2315,7 +2315,10 @@ struct AuraFocusableParallaxCardView: UIViewRepresentable {
             onFocusChanged: onFocusChanged,
             onContextMenuActions: onContextMenuActions
         )
-        if shouldFocus && requestFocusTick != context.coordinator.lastFocusTick {
+        if shouldFocus,
+           context.environment.isEnabled,
+           allowsFocus,
+           requestFocusTick != context.coordinator.lastFocusTick {
             context.coordinator.lastFocusTick = requestFocusTick
             DispatchQueue.main.async {
                 AuraUIKitFocusScrollHelper.scrollAndFocus(host)
@@ -2669,6 +2672,7 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
         }
 
         if let targetId = preferredFocusItemId,
+           context.environment.isEnabled,
            focusRequestTick != coord.lastFocusTick,
            let idx = uniqueItems.firstIndex(where: { $0.id == targetId }) {
             coord.lastFocusTick = focusRequestTick
@@ -2938,6 +2942,7 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         }
 
         if let targetId = preferredFocusItemId,
+           context.environment.isEnabled,
            focusRequestTick != coord.lastFocusTick,
            let idx = uniqueItems.firstIndex(where: { $0.id == targetId }) {
             coord.lastFocusTick = focusRequestTick

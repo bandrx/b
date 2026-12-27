@@ -89,13 +89,23 @@ final class AuraNavigationMemory {
         requestRestoreFocus(for: tabKey)
     }
 
+    /// Arms the tab-return focus guard synchronously BEFORE re-enabling/showing a tab
+    /// so default-focusable views (like HeroSlideButton) yield on frame 0 without firing restoreTick prematurely.
+    func armTabReturnFocusGuard(tab tabKey: String) {
+        guard let remembered = lastFocusedItemByTab[tabKey],
+              !(tabKey == "Home" && remembered == "home_hero") else {
+            return
+        }
+        pendingInitialTargetByTab[tabKey] = (itemId: remembered, expiresAt: CFAbsoluteTimeGetCurrent() + 1.5)
+    }
+
     /// Guards transient default focus when returning to a tab without `Task.sleep` timers.
     func prepareTabReturnFocusGuard(tab tabKey: String) {
         guard let remembered = lastFocusedItemByTab[tabKey],
               !(tabKey == "Home" && remembered == "home_hero") else {
             return
         }
-        pendingInitialTargetByTab[tabKey] = (itemId: remembered, expiresAt: CFAbsoluteTimeGetCurrent() + 1.2)
+        pendingInitialTargetByTab[tabKey] = (itemId: remembered, expiresAt: CFAbsoluteTimeGetCurrent() + 1.5)
         requestRestoreFocus(for: tabKey)
     }
 

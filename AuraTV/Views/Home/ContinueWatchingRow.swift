@@ -90,7 +90,7 @@ struct ContinueWatchingRow: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
-                let effectiveTick = max(focusRequestTick, navMemory.restoreTick(for: "Home"))
+                let effectiveTick = focusRequestTick &+ navMemory.restoreTick(for: "Home")
                 let targetCWId = requestedCWFocusId(in: cardItems)
 
                 ScrollView(.horizontal, showsIndicators: false) {

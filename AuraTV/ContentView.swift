@@ -290,7 +290,6 @@ struct ContentView: View {
             AuraNavigationMemory.shared.activeTabKey = newTab.rawValue
             if newTab == .home {
                 hasVisitedHome = true
-                AuraNavigationMemory.shared.prepareTabReturnFocusGuard(tab: newTab.rawValue)
             } else {
                 AppThemeCoordinator.shared.clearHomePreview()
             }
@@ -378,21 +377,15 @@ struct ContentView: View {
         ZStack(alignment: .leading) {
             rootTabCanvasColor.ignoresSafeArea()
 
-            // Active tab content canvas (isolated in its own focusSection; disabled only while sidebar is expanded)
+            // Active tab content canvas (isolated in its own focusSection; disabled only while sidebar is expanded).
+            // Leading-edge D-Pad Left sidebar opening is handled deterministically by each root screen
+            // (HeroSlideButton at slideIndex == 0, AuraParallaxCardControl leading edge, Search keyboard, Settings rail)
+            // so internal horizontal carousel steps (e.g. Home Hero slide 1 -> slide 0) are never hijacked.
             activeTabContentView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .focusSection()
                 .disabled(isSidebarExpanded)
                 .allowsHitTesting(!isSidebarExpanded)
-                .onMoveCommand { direction in
-                    guard direction == .left,
-                          !isSidebarExpanded,
-                          !navMemory.hasActiveDetail,
-                          !navMemory.hasActiveNestedSettings else {
-                        return
-                    }
-                    openSidebar()
-                }
                 .onExitCommand {
                     guard !isSidebarExpanded,
                           !navMemory.hasActiveDetail,
@@ -409,7 +402,7 @@ struct ContentView: View {
                 Color.black.opacity(0.46)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
-                    .transition(.opacity)
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
 
                 AuraFloatingSidebarPanel(
                     selectedTab: selectedTab,
@@ -424,14 +417,18 @@ struct ContentView: View {
                     }
                 )
                 .focusSection()
+                .disabled(!isSidebarExpanded)
+                .allowsHitTesting(isSidebarExpanded)
                 .transition(
-                    reduceMotion
-                        ? .opacity
-                        : .move(edge: .leading).combined(with: .opacity)
+                    .asymmetric(
+                        insertion: reduceMotion
+                            ? .opacity
+                            : .move(edge: .leading).combined(with: .opacity),
+                        removal: .identity
+                    )
                 )
             }
         }
-        .animation(reduceMotion ? nil : AuraMotion.panelSpring, value: isSidebarExpanded)
     }
 
     @ViewBuilder
@@ -445,8 +442,9 @@ struct ContentView: View {
                 }
                 .background(Color.black.ignoresSafeArea())
                 .opacity(selectedTab == .home ? 1 : 0)
-                .disabled(selectedTab != .home || isSidebarExpanded)
-                .allowsHitTesting(selectedTab == .home && !isSidebarExpanded)
+                .transaction { $0.animation = nil }
+                .disabled(selectedTab != .home)
+                .allowsHitTesting(selectedTab == .home)
                 .accessibilityHidden(selectedTab != .home)
             }
 
@@ -517,41 +515,45 @@ struct ContentView: View {
         if let focused = focusedSidebarTab {
             lastSidebarFocusedTab = focused
         }
-        // Arm the tab-return focus guard BEFORE re-enabling the content subtree so HeroSlideButton.canBecomeFocused
-        // immediately yields to the remembered shelf/Continue Watching card on the very first focus pass.
-        if restoreFocus {
-            let tabKey = selectedTab.rawValue
-            if selectedTab == .home {
-                AuraNavigationMemory.shared.prepareTabReturnFocusGuard(tab: tabKey)
-            } else {
-                AuraNavigationMemory.shared.requestRestoreFocus(for: tabKey)
-            }
+        let tabKey = selectedTab.rawValue
+        // Synchronously arm the tab-return guard BEFORE removing the sidebar so HeroSlideButton.canBecomeFocused
+        // yields on frame 0; then trigger restoreTick on the next main-actor turn once the content subtree is enabled.
+        if restoreFocus && selectedTab == .home {
+            AuraNavigationMemory.shared.armTabReturnFocusGuard(tab: tabKey)
         }
         focusedSidebarTab = nil
-        if reduceMotion {
+        var dismissTx = Transaction()
+        dismissTx.disablesAnimations = true
+        withTransaction(dismissTx) {
             isSidebarExpanded = false
-        } else {
-            withAnimation(AuraMotion.panelSpring) {
-                isSidebarExpanded = false
+        }
+        if restoreFocus {
+            Task { @MainActor in
+                await Task.yield()
+                guard !isSidebarExpanded, selectedTab.rawValue == tabKey else { return }
+                AuraNavigationMemory.shared.requestRestoreFocus(for: tabKey)
             }
         }
     }
 
     private func selectSidebarTab(_ tab: AppTab) {
-        let didChange = selectedTab != tab
+        let tabKey = tab.rawValue
         if tab == .home {
             hasVisitedHome = true
-            AuraNavigationMemory.shared.prepareTabReturnFocusGuard(tab: AppTab.home.rawValue)
+            AuraNavigationMemory.shared.armTabReturnFocusGuard(tab: tabKey)
         }
         selectedTab = tab
         lastSidebarFocusedTab = tab
-        closeSidebar(restoreFocus: !didChange)
-        if didChange && tab != .home {
-            let tabKey = tab.rawValue
-            Task { @MainActor in
-                await Task.yield()
-                AuraNavigationMemory.shared.requestRestoreFocus(for: tabKey)
-            }
+        focusedSidebarTab = nil
+        var dismissTx = Transaction()
+        dismissTx.disablesAnimations = true
+        withTransaction(dismissTx) {
+            isSidebarExpanded = false
+        }
+        Task { @MainActor in
+            await Task.yield()
+            guard !isSidebarExpanded, selectedTab == tab else { return }
+            AuraNavigationMemory.shared.requestRestoreFocus(for: tabKey)
         }
     }
 

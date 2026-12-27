@@ -1307,7 +1307,7 @@ struct HomeView: View {
                 bottomInset: 24,
                 hasExternalCaption: true,
                 preferredFocusItemId: requestedShelfFocusId(in: cardItems),
-                focusRequestTick: max(homeFocusRequestTick, navMemory.restoreTick(for: "Home")),
+                focusRequestTick: homeFocusRequestTick &+ navMemory.restoreTick(for: "Home"),
                 onSelect: { cardItem in
                     selectedHomeSeries = seriesById[cardItem.id]
                 },
@@ -1438,7 +1438,7 @@ struct HomeView: View {
                 bottomInset: 24,
                 hasExternalCaption: true,
                 preferredFocusItemId: requestedShelfFocusId(in: cardItems),
-                focusRequestTick: max(homeFocusRequestTick, navMemory.restoreTick(for: "Home")),
+                focusRequestTick: homeFocusRequestTick &+ navMemory.restoreTick(for: "Home"),
                 onSelect: { cardItem in
                     selectedHomeMovie = movieById[cardItem.id]
                 },
