@@ -150,6 +150,7 @@ struct ContentView: View {
     @SceneStorage("auratv.seriesCategoryRaw") private var storedSeriesCategoryRaw: String = SeriesCategory.popular.rawValue
 
     @State private var selectedTab: AppTab = ContentView.initialTabFromArguments()
+    @State private var hasVisitedHome: Bool = ContentView.initialTabFromArguments() == .home
     @State private var isSidebarExpanded: Bool = false
     @State private var lastSidebarFocusedTab: AppTab = ContentView.initialTabFromArguments()
     @FocusState private var focusedSidebarTab: AppTab?
@@ -287,10 +288,11 @@ struct ContentView: View {
             storedTabRaw = newTab.rawValue
             lastSidebarFocusedTab = newTab
             AuraNavigationMemory.shared.activeTabKey = newTab.rawValue
-            if newTab != .home {
-                AppThemeCoordinator.shared.clearHomePreview()
-            } else {
+            if newTab == .home {
+                hasVisitedHome = true
                 AuraNavigationMemory.shared.prepareTabReturnFocusGuard(tab: newTab.rawValue)
+            } else {
+                AppThemeCoordinator.shared.clearHomePreview()
             }
         }
         .onChange(of: navMemory.sidebarOpenRequestCount) { _, _ in
@@ -434,48 +436,59 @@ struct ContentView: View {
 
     @ViewBuilder
     private var activeTabContentView: some View {
-        switch selectedTab {
-        case .search:
-            NavigationStack {
-                SearchView(viewModel: searchViewModel, onOpenSidebar: openSidebar)
-                    .auraTabRootNavigationDestinations(tabKey: AppTab.search.rawValue, navMemory: navMemory)
+        ZStack {
+            // Keep HomeView subtree alive once visited so scroll offset, shelf state, and Focus Memory persist across tab switches.
+            if hasVisitedHome || selectedTab == .home {
+                NavigationStack {
+                    HomeView(viewModel: homeViewModel, zoomNamespace: mediaZoomNamespace)
+                        .auraTabRootNavigationDestinations(tabKey: AppTab.home.rawValue, navMemory: navMemory)
+                }
+                .background(Color.black.ignoresSafeArea())
+                .opacity(selectedTab == .home ? 1 : 0)
+                .disabled(selectedTab != .home || isSidebarExpanded)
+                .allowsHitTesting(selectedTab == .home && !isSidebarExpanded)
+                .accessibilityHidden(selectedTab != .home)
             }
-            .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
 
-        case .home:
-            NavigationStack {
-                HomeView(viewModel: homeViewModel, zoomNamespace: mediaZoomNamespace)
-                    .auraTabRootNavigationDestinations(tabKey: AppTab.home.rawValue, navMemory: navMemory)
-            }
-            .background(Color.black.ignoresSafeArea())
+            switch selectedTab {
+            case .home:
+                EmptyView()
 
-        case .series:
-            NavigationStack {
-                SeriesView(viewModel: seriesViewModel)
-                    .auraTabRootNavigationDestinations(tabKey: AppTab.series.rawValue, navMemory: navMemory)
-            }
-            .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
-
-        case .movies:
-            NavigationStack {
-                MoviesView(viewModel: moviesViewModel)
-                    .auraTabRootNavigationDestinations(tabKey: AppTab.movies.rawValue, navMemory: navMemory)
-            }
-            .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
-
-        case .collections:
-            NavigationStack {
-                CollectionsView(
-                    referenceMovies: moviesViewModel.popularMovies + homeViewModel.trendingMovies,
-                    referenceSeries: seriesViewModel.popularSeries + homeViewModel.trendingSeries
-                )
-                .auraTabRootNavigationDestinations(tabKey: AppTab.collections.rawValue, navMemory: navMemory)
-            }
-            .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
-
-        case .settings:
-            SettingsView(onOpenSidebar: openSidebar)
+            case .search:
+                NavigationStack {
+                    SearchView(viewModel: searchViewModel, onOpenSidebar: openSidebar)
+                        .auraTabRootNavigationDestinations(tabKey: AppTab.search.rawValue, navMemory: navMemory)
+                }
                 .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
+
+            case .series:
+                NavigationStack {
+                    SeriesView(viewModel: seriesViewModel)
+                        .auraTabRootNavigationDestinations(tabKey: AppTab.series.rawValue, navMemory: navMemory)
+                }
+                .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
+
+            case .movies:
+                NavigationStack {
+                    MoviesView(viewModel: moviesViewModel)
+                        .auraTabRootNavigationDestinations(tabKey: AppTab.movies.rawValue, navMemory: navMemory)
+                }
+                .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
+
+            case .collections:
+                NavigationStack {
+                    CollectionsView(
+                        referenceMovies: moviesViewModel.popularMovies + homeViewModel.trendingMovies,
+                        referenceSeries: seriesViewModel.popularSeries + homeViewModel.trendingSeries
+                    )
+                    .auraTabRootNavigationDestinations(tabKey: AppTab.collections.rawValue, navMemory: navMemory)
+                }
+                .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
+
+            case .settings:
+                SettingsView(onOpenSidebar: openSidebar)
+                    .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
+            }
         }
     }
 
@@ -504,14 +517,8 @@ struct ContentView: View {
         if let focused = focusedSidebarTab {
             lastSidebarFocusedTab = focused
         }
-        focusedSidebarTab = nil
-        if reduceMotion {
-            isSidebarExpanded = false
-        } else {
-            withAnimation(AuraMotion.panelSpring) {
-                isSidebarExpanded = false
-            }
-        }
+        // Arm the tab-return focus guard BEFORE re-enabling the content subtree so HeroSlideButton.canBecomeFocused
+        // immediately yields to the remembered shelf/Continue Watching card on the very first focus pass.
         if restoreFocus {
             let tabKey = selectedTab.rawValue
             if selectedTab == .home {
@@ -520,14 +527,26 @@ struct ContentView: View {
                 AuraNavigationMemory.shared.requestRestoreFocus(for: tabKey)
             }
         }
+        focusedSidebarTab = nil
+        if reduceMotion {
+            isSidebarExpanded = false
+        } else {
+            withAnimation(AuraMotion.panelSpring) {
+                isSidebarExpanded = false
+            }
+        }
     }
 
     private func selectSidebarTab(_ tab: AppTab) {
         let didChange = selectedTab != tab
+        if tab == .home {
+            hasVisitedHome = true
+            AuraNavigationMemory.shared.prepareTabReturnFocusGuard(tab: AppTab.home.rawValue)
+        }
         selectedTab = tab
         lastSidebarFocusedTab = tab
         closeSidebar(restoreFocus: !didChange)
-        if didChange {
+        if didChange && tab != .home {
             let tabKey = tab.rawValue
             Task { @MainActor in
                 await Task.yield()
@@ -651,10 +670,10 @@ struct ContentView: View {
         if let homeFocusIdx = args.firstIndex(of: "-homeFocus"), args.indices.contains(homeFocusIdx + 1) {
             switch args[homeFocusIdx + 1].lowercased() {
             case "cw":
-                navMemory.requestProgrammaticFocus(tab: AppTab.home.rawValue, itemId: "cw_movie_37724", scrollId: "cw_movie_37724")
+                navMemory.requestProgrammaticFocus(tab: AppTab.home.rawValue, itemId: "cw_movie_37724", scrollId: "home_row_cw")
             case "landscape":
                 let movieId = homeViewModel.trendingMovies.first?.id ?? 37724
-                navMemory.requestProgrammaticFocus(tab: AppTab.home.rawValue, itemId: "home_movie_\(movieId)", scrollId: "home_movie_\(movieId)")
+                navMemory.requestProgrammaticFocus(tab: AppTab.home.rawValue, itemId: "home_movie_\(movieId)", scrollId: "home_row_\(HomeCatalogRowConfig.moviesID)")
             default:
                 break
             }

@@ -770,6 +770,7 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
     @MainActor
     final class HeroSlideButton: UIButton {
         var allowsFocus: Bool = true
+        var slideIndex: Int = 0
         var onSelect: (() -> Void)?
         var onFocusChanged: ((Bool) -> Void)?
         var onPlayPause: (() -> Void)?
@@ -777,7 +778,9 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
         var onContextMenuActions: (() -> [AuraCardMenuAction])?
         private var pendingMoveDownFallback: DispatchWorkItem?
 
-        override var canBecomeFocused: Bool { allowsFocus }
+        override var canBecomeFocused: Bool {
+            allowsFocus && !AuraNavigationMemory.shared.shouldYieldInitialFocus(tab: "Home", currentItemId: "home_hero")
+        }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -814,8 +817,8 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
                 return
             }
             let pressedDown = presses.contains(where: { $0.type == .downArrow })
-            let pressedLeft = isFocused && presses.contains(where: { $0.type == .leftArrow })
-            let startGeneration = pressedLeft ? AuraNavigationMemory.shared.focusMoveGeneration : 0
+            let pressedLeftAtLeadingEdge = isFocused && slideIndex == 0 && presses.contains(where: { $0.type == .leftArrow })
+            let startGeneration = pressedLeftAtLeadingEdge ? AuraNavigationMemory.shared.focusMoveGeneration : 0
             super.pressesBegan(presses, with: event)
             if pressedDown {
                 pendingMoveDownFallback?.cancel()
@@ -826,10 +829,11 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
                 }
                 pendingMoveDownFallback = workItem
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: workItem)
-            } else if pressedLeft {
+            } else if pressedLeftAtLeadingEdge {
                 DispatchQueue.main.async { [weak self] in
                     guard let self,
                           self.isFocused,
+                          self.slideIndex == 0,
                           self.window != nil,
                           AuraNavigationMemory.shared.focusMoveGeneration == startGeneration else {
                         return
@@ -923,6 +927,7 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
             let isActive = (index == activeIndex)
             let btn = cell.slideButton
             btn.allowsFocus = allowsFocus
+            btn.slideIndex = index
             btn.isAccessibilityElement = isActive
             btn.accessibilityIdentifier = isActive ? "home-ambient-hero" : "home-ambient-hero-slide-\(index)"
             btn.accessibilityLabel = title

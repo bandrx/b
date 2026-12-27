@@ -270,7 +270,7 @@ struct HomeView: View {
                                         autoPlayTrailersOnFocus: autoPlayTrailersOnFocus,
                                         scrollProgress: heroScrollProgress,
                                         zoomNamespace: activeZoomNamespace,
-                                        allowsFocus: !suppressHeroFocus,
+                                        allowsFocus: !suppressHeroFocus && !AuraNavigationMemory.shared.shouldYieldInitialFocus(tab: "Home", currentItemId: "home_hero"),
                                         focusedItem: $focusedHomeItem,
                                         onHeroFocusChanged: { focused in
                                             if focused {
@@ -432,7 +432,7 @@ struct HomeView: View {
                             let hasCWMatch = remembered.hasPrefix("cw_") && viewModel.continueWatching.contains(where: { "cw_\($0.mediaType)_\($0.tmdbId)" == remembered })
                             if hasCWMatch || !remembered.hasPrefix("cw_") {
                                 didApplyInitialDebugFocus = true
-                                let scrollId = AuraNavigationMemory.shared.lastScrollId(for: "Home") ?? rowScrollId(for: remembered)
+                                let scrollId = rowScrollId(for: remembered)
                                 restoreFocusToShelfCard(targetId: remembered, scrollId: scrollId, scrollProxy: scrollProxy)
                                 return
                             }
@@ -464,7 +464,7 @@ struct HomeView: View {
                             suppressHeroFocus = false
                             scrollProxy.scrollTo("home_top_anchor", anchor: .top)
                         } else {
-                            let scrollTarget = AuraNavigationMemory.shared.lastScrollId(for: "Home") ?? rowScrollId(for: focusTarget)
+                            let scrollTarget = rowScrollId(for: focusTarget)
                             restoreFocusToShelfCard(targetId: focusTarget, scrollId: scrollTarget, scrollProxy: scrollProxy)
                         }
                     }
@@ -717,7 +717,7 @@ struct HomeView: View {
             return
         }
 
-        let scrollId = newId == "home_hero" ? "home_top_anchor" : newId
+        let scrollId = rowScrollId(for: newId)
         AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: newId, scrollId: scrollId)
 
         if newId == "home_hero" {
@@ -774,6 +774,8 @@ struct HomeView: View {
     }
 
     private func rowScrollId(for cardId: String) -> String {
+        if cardId == "home_hero" { return "home_top_anchor" }
+        if cardId.hasPrefix("home_row_") { return cardId }
         if cardId.hasPrefix("cw_") { return "home_row_cw" }
         if cardId.hasPrefix("home_series_") { return "home_row_\(HomeCatalogRowConfig.tvShowsID)" }
         if cardId.hasPrefix("home_movie_") { return "home_row_\(HomeCatalogRowConfig.moviesID)" }
