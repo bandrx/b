@@ -2185,7 +2185,7 @@ final class AuraParallaxCardControl: UIButton {
             let resolvedState = AuraArtworkResolvedState(
                 presentationIdentity: itemId,
                 resolvedURL: resolved.url,
-                candidateIndex: resolved.candidateIndex,
+                candidateIndex: resolved.index,
                 isProvisional: false,
                 isFinal: true,
                 isExhausted: false
@@ -2284,8 +2284,12 @@ final class AuraParallaxCardControl: UIButton {
                 cropMode: .none,
                 revisionToken: rev
             )
-            let loaded = AuraImageCache.shared.cachedUIImage(for: req, markPresentationAccess: true)
-                ?? await AuraImageCache.shared.loadUIImage(for: req, isPrefetch: false)
+            let loaded: UIImage?
+            if let warm = AuraImageCache.shared.cachedUIImage(for: req, markPresentationAccess: true) {
+                loaded = warm
+            } else {
+                loaded = await AuraImageCache.shared.loadUIImage(for: req, isPrefetch: false)
+            }
             guard !Task.isCancelled,
                   self.currentLogoRequestKey == expectedKey,
                   let loaded else {

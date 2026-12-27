@@ -109,7 +109,7 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
                 parts.append(year)
             }
             if let r = resolvedCatalogRating, r.value > 0 {
-                parts.append("★ \(r.formattedValue)")
+                parts.append(r.accessibleScore)
             } else if let genre = model.genre, !genre.isEmpty {
                 parts.append(AuraHeroMetadataFormatter.singlePrimaryGenre(from: [genre]) ?? genre)
             }

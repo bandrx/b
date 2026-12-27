@@ -64,7 +64,7 @@ struct MoviesView: View {
     }
 
     private var includeLogos: Bool {
-        settingsList.first?.includeLogosOnArtwork ?? true
+        settingsList.first?.includeLogosInHome ?? true
     }
 
     private func cardModels(from movies: [TMDBMovie]) -> [AuraCatalogCardModel] {

@@ -51,7 +51,7 @@ struct SeriesView: View {
     }
 
     private var includeLogos: Bool {
-        settingsList.first?.includeLogosOnArtwork ?? true
+        settingsList.first?.includeLogosInHome ?? true
     }
 
     private func cardModels(from items: [TMDBSeries]) -> [AuraCatalogCardModel] {
