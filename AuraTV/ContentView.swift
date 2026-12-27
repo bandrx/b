@@ -374,7 +374,7 @@ struct ContentView: View {
     }
 
     private var customSidebarRootView: some View {
-        ZStack(alignment: .leading) {
+        ZStack(alignment: .topLeading) {
             rootTabCanvasColor.ignoresSafeArea()
 
             // Active tab content canvas (isolated in its own focusSection; disabled only while sidebar is expanded).
@@ -707,6 +707,7 @@ private struct AuraFloatingSidebarPanel: View {
     let onDismissSidebar: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Namespace private var pillNamespace
 
     private var ambientEdgeTint: Color {
@@ -738,39 +739,41 @@ private struct AuraFloatingSidebarPanel: View {
         .frame(width: 344, alignment: .leading)
         .background {
             ZStack {
-                panelShape.fill(AuraColorSystem.sidebarBase)
+                // Layer 1: Real system dark frosted glass blur so background artwork subtly bleeds through
+                if reduceTransparency {
+                    panelShape.fill(AuraColorSystem.reducedTransparencySurface)
+                } else {
+                    panelShape
+                        .fill(.regularMaterial)
+                        .environment(\.colorScheme, .dark)
+                }
 
-                // Lightweight ambient right-edge light bleed picking up tone from right-hand content (zero per-frame blur)
-                RadialGradient(
-                    stops: [
-                        .init(color: ambientEdgeTint.opacity(0.24), location: 0.0),
-                        .init(color: ambientEdgeTint.opacity(0.08), location: 0.48),
-                        .init(color: .clear, location: 1.0)
-                    ],
-                    center: UnitPoint(x: 1.04, y: 0.70),
-                    startRadius: 12,
-                    endRadius: 260
-                )
-                .clipShape(panelShape)
+                // Layer 2: Deep black tint overlay keeping the sidebar rich charcoal-black (never washed-out gray/blue)
+                panelShape.fill(Color.black.opacity(reduceTransparency ? 0.40 : 0.72))
 
-                // Subtle right-edge directional sheen
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0.65),
-                        .init(color: Color.white.opacity(0.05), location: 1.0)
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-                .clipShape(panelShape)
+                // Subtle ambient right-edge tone bleed from underlying artwork
+                if !reduceTransparency {
+                    RadialGradient(
+                        stops: [
+                            .init(color: ambientEdgeTint.opacity(0.16), location: 0.0),
+                            .init(color: ambientEdgeTint.opacity(0.05), location: 0.48),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        center: UnitPoint(x: 1.02, y: 0.72),
+                        startRadius: 12,
+                        endRadius: 240
+                    )
+                    .clipShape(panelShape)
+                }
             }
         }
         .overlay(
-            panelShape.strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
+            panelShape.strokeBorder(Color.white.opacity(0.09), lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(0.72), radius: 36, x: 14, y: 10)
-        .padding(.leading, 32)
-        .frame(maxHeight: .infinity, alignment: .center)
+        .shadow(color: Color.black.opacity(0.76), radius: 36, x: 14, y: 12)
+        .padding(.leading, 40)
+        .padding(.top, 48)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .focusScope(namespace)
         .defaultFocus(focusedTab, selectedTab)
         .onMoveCommand { direction in
@@ -804,13 +807,13 @@ private struct AuraSidebarRowButton: View {
     private var labelTint: Color {
         if isFocused { return AuraColorSystem.focusedDarkInk }
         if isSelected { return .white }
-        return Color.white.opacity(0.78)
+        return Color.white.opacity(0.80)
     }
 
     private var iconBadgeFill: Color {
-        if isFocused { return Color.black.opacity(0.08) }
-        if isSelected { return Color.white.opacity(0.10) }
-        return Color.white.opacity(0.08)
+        if isFocused { return Color.black.opacity(0.09) }
+        if isSelected { return Color.white.opacity(0.12) }
+        return Color.white.opacity(0.10)
     }
 
     var body: some View {
@@ -840,11 +843,11 @@ private struct AuraSidebarRowButton: View {
             .background {
                 if isFocused {
                     rowShape
-                        .fill(Color(white: 0.92))
+                        .fill(Color.white)
                         .matchedGeometryEffect(id: "sidebarFocusPill", in: pillNamespace)
                 } else if isSelected {
                     rowShape
-                        .fill(AuraColorSystem.charcoalControlPill)
+                        .fill(Color.white.opacity(0.14))
                 } else {
                     // Preserves full 312x68 hit & accessibility frame while staying visually transparent on the sidebar.
                     rowShape

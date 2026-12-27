@@ -1482,7 +1482,7 @@ final class Phase5Tests: XCTestCase {
         XCTAssertEqual(AuraDesignMetrics.screenHorizontalInset, 80)
         XCTAssertEqual(AuraDesignMetrics.posterCardSize, CGSize(width: 260, height: 390))
         XCTAssertEqual(AuraDesignMetrics.landscapeCardSize, CGSize(width: 400, height: 225))
-        XCTAssertEqual(AuraDesignMetrics.continueWatchingCardSize, CGSize(width: 260, height: 390))
+        XCTAssertEqual(AuraDesignMetrics.continueWatchingCardSize, CGSize(width: 336, height: 189))
         XCTAssertEqual(AuraDesignMetrics.homeShelfCardSize, CGSize(width: 336, height: 189))
         XCTAssertEqual(AuraHeroMetadataFormatter.singlePrimaryGenre(from: ["Sci-Fi & Fantasy", "Action & Adventure"]), "Fantasy")
         XCTAssertEqual(AuraHeroMetadataFormatter.singlePrimaryGenre(from: ["Action & Adventure", "Drama"]), "Action")
@@ -1755,16 +1755,16 @@ final class Phase5Tests: XCTestCase {
         let homeSize = AuraDesignMetrics.homeShelfCardSize
         XCTAssertEqual(homeSize.width / homeSize.height, exact16x9, accuracy: 0.001)
         let cwSize = AuraDesignMetrics.continueWatchingCardSize
-        XCTAssertEqual(cwSize.width / cwSize.height, 2.0 / 3.0, accuracy: 0.001)
+        XCTAssertEqual(cwSize.width / cwSize.height, exact16x9, accuracy: 0.001)
         let landscapeSize = AuraDesignMetrics.landscapeCardSize
         XCTAssertEqual(landscapeSize.width / landscapeSize.height, exact16x9, accuracy: 0.001)
 
-        // 2. Shared 4-column Catalog grid geometry at 1920pt standard Apple TV width.
+        // 2. Shared 4-column Catalog grid geometry at 1920pt standard Apple TV width (410x231, 40pt spacing, 80pt margins).
         let availableWidth: CGFloat = 1920 - (AuraDesignMetrics.screenHorizontalInset * 2)
         let gridSize = AuraDesignMetrics.catalogGridCardSize(forAvailableWidth: availableWidth)
         XCTAssertEqual(AuraDesignMetrics.catalogGridColumns, 4)
-        XCTAssertEqual(gridSize, CGSize(width: 416, height: 234))
-        XCTAssertEqual(gridSize.width / gridSize.height, exact16x9, accuracy: 0.001)
+        XCTAssertEqual(gridSize, CGSize(width: 410, height: 231))
+        XCTAssertEqual(gridSize.width / gridSize.height, exact16x9, accuracy: 0.005)
         let occupiedGridWidth = (gridSize.width * 4) + (AuraDesignMetrics.catalogGridSpacing * 3) + (AuraDesignMetrics.screenHorizontalInset * 2)
         XCTAssertEqual(occupiedGridWidth, 1920, accuracy: 1)
 
@@ -1970,7 +1970,7 @@ final class Phase5Tests: XCTestCase {
         XCTAssertEqual(AuraDesignMetrics.detailShelfCardSize, CGSize(width: 336, height: 189))
         XCTAssertEqual(AuraDesignMetrics.detailShelfCardSize.width / AuraDesignMetrics.detailShelfCardSize.height, 16.0 / 9.0, accuracy: 0.001)
         let personGridCard = AuraDesignMetrics.catalogGridCardSize(forAvailableWidth: 1920 - (AuraDesignMetrics.screenHorizontalInset * 2))
-        XCTAssertEqual(personGridCard, CGSize(width: 416, height: 234))
+        XCTAssertEqual(personGridCard, CGSize(width: 410, height: 231))
 
         let mockWorks: [TMDBPersonCredit] = (1...5).map { idx in
             TMDBPersonCredit(

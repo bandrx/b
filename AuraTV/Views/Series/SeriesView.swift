@@ -41,6 +41,19 @@ struct SeriesView: View {
         )
     }
 
+    private var customLogos: [Int: String] {
+        Dictionary(
+            artworkOverrides.filter { $0.mediaType == "series" }.compactMap { item in
+                item.customLogoPath.map { (item.tmdbId, $0) }
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
+    private var includeLogos: Bool {
+        settingsList.first?.includeLogosOnArtwork ?? true
+    }
+
     private func cardModels(from items: [TMDBSeries]) -> [AuraCatalogCardModel] {
         items.map { series in
             AuraCatalogCardModel(
@@ -54,6 +67,8 @@ struct SeriesView: View {
                 fallbackSubtitle: "TV Series",
                 posterPath: series.posterPath,
                 backdropPath: customBackdrops[series.id] ?? series.backdropPath,
+                logoPath: customLogos[series.id],
+                showTitleLogoOverlay: includeLogos,
                 accessibilityId: "card-series-\(series.id)",
                 isWatched: watchedSeriesIds.contains(series.id) && showWatchedIndicators,
                 placeholderIcon: "tv"
@@ -100,6 +115,7 @@ struct SeriesView: View {
                         initialOverview: series?.overview,
                         initialPosterPath: model.posterPath,
                         initialBackdropPath: model.backdropPath,
+                        initialLogoPath: model.logoPath,
                         initialYear: model.year,
                         initialVoteAverage: model.rating
                     )

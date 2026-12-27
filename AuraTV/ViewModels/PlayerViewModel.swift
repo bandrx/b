@@ -1505,6 +1505,7 @@ final class PlayerViewModel {
         self.tmdbId = 37724
         self.mediaType = "movie"
         self.backdropPath = "/wkA622CCN2X0uwpgqYEOnUYEDf5.jpg"
+        self.logoPath = "/3FJMB018u5gvnDl7dv0IMVSWym9.png"
         self.rawCurrentTime = 2348
         self.rawTotalDuration = 8589
         self.rawBufferedTime = 2680

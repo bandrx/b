@@ -20,9 +20,14 @@ struct PlayerHUDView: View {
         #endif
 
         ZStack {
-            // Static top scrim + crisp bold uppercase title ONLY (matching Apple TV Player HUD)
+            // Static top scrim + official title ClearLogo (falling back to styled text only if no logo exists)
             VStack {
-                PlayerHUDTopBar(title: viewModel.title)
+                PlayerHUDTopBar(
+                    title: viewModel.title,
+                    mediaType: viewModel.mediaType,
+                    tmdbId: viewModel.tmdbId,
+                    logoPath: viewModel.logoPath
+                )
                 Spacer()
             }
             .allowsHitTesting(false)
@@ -90,27 +95,46 @@ struct PlayerHUDView: View {
 
 private struct PlayerHUDTopBar: View {
     let title: String
+    let mediaType: String
+    let tmdbId: Int
+    let logoPath: String?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             LinearGradient(
-                gradient: Gradient(colors: [Color.black.opacity(0.58), .clear]),
+                gradient: Gradient(colors: [Color.black.opacity(0.62), .clear]),
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .frame(height: 120)
+            .frame(height: 152)
 
-            Text(title.uppercased())
-                .font(.system(size: 30, weight: .bold))
-                .tracking(3.0)
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("hud-title")
-                .accessibilityLabel(title)
-                .padding(.horizontal, 80)
-                .padding(.top, 44)
+            Group {
+                if tmdbId > 0 || (logoPath?.isEmpty == false) {
+                    TitleLogoView(
+                        title: title,
+                        mediaType: mediaType,
+                        tmdbId: tmdbId,
+                        preloadedLogoPath: logoPath,
+                        maxWidth: 420,
+                        maxHeight: 84,
+                        fallbackFontSize: 30,
+                        alignment: .leading
+                    )
+                } else {
+                    Text(title.uppercased())
+                        .font(.system(size: 30, weight: .bold))
+                        .tracking(3.0)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .shadow(color: Color.black.opacity(0.55), radius: 8, y: 2)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("hud-title")
+            .accessibilityLabel(title)
+            .padding(.horizontal, 80)
+            .padding(.top, 44)
         }
     }
 }
@@ -1141,6 +1165,7 @@ private struct SubtitlePickerPopover: View {
 
 private struct InfoPanelPopover: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let viewModel: PlayerViewModel
 
     private enum FocusTarget: Hashable {
@@ -1169,6 +1194,7 @@ private struct InfoPanelPopover: View {
             activeEngine: viewModel.streamEngineLabel,
             activeAudioTrack: activeAudioTrack
         )
+        let containerShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
 
         VStack(alignment: .trailing) {
             Spacer()
@@ -1177,7 +1203,7 @@ private struct InfoPanelPopover: View {
                 HStack(spacing: 10) {
                     Image(systemName: "info.circle")
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.76))
+                        .foregroundStyle(.white.opacity(0.78))
 
                     Text("Source Information")
                         .font(.system(size: 22, weight: .semibold))
@@ -1188,20 +1214,21 @@ private struct InfoPanelPopover: View {
 
                     if let badge = snapshot.headerBadge {
                         Text(badge)
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.92))
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 4)
-                            .background(Color.white.opacity(0.14), in: Capsule())
+                            .padding(.vertical, 5)
+                            .background(Color.white.opacity(0.18), in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
                     }
 
                     if let engine = snapshot.activeEngine {
                         Text(engine)
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(.black)
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(AuraColorSystem.focusedDarkInk)
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 4)
-                            .background(Color.white.opacity(0.90), in: Capsule())
+                            .padding(.vertical, 5)
+                            .background(Color.white, in: Capsule())
                             .accessibilityIdentifier("source-info-engine")
                     }
                 }
@@ -1209,14 +1236,14 @@ private struct InfoPanelPopover: View {
                 .padding(.top, 2)
 
                 Divider()
-                    .background(Color.white.opacity(0.12))
+                    .background(Color.white.opacity(0.14))
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 12) {
                         if let titleMetaSection = titleMetadataSection {
                             titleMetaSection
                             Divider()
-                                .background(Color.white.opacity(0.10))
+                                .background(Color.white.opacity(0.12))
                                 .padding(.vertical, 2)
                         }
 
@@ -1238,7 +1265,7 @@ private struct InfoPanelPopover: View {
 
                             if !snapshot.runtimeRows.isEmpty && !snapshot.sourceRows.isEmpty {
                                 Divider()
-                                    .background(Color.white.opacity(0.10))
+                                    .background(Color.white.opacity(0.12))
                                     .padding(.vertical, 2)
                             }
 
@@ -1273,84 +1300,63 @@ private struct InfoPanelPopover: View {
                         }
                     }
                 }
-                .frame(maxHeight: 420)
+                .frame(maxHeight: 380)
 
                 Divider()
-                    .background(Color.white.opacity(0.10))
+                    .background(Color.white.opacity(0.14))
 
-                VStack(spacing: 6) {
-                    Button {
+                // A2-3 Flat .borderless rows inside A3-3b .regularMaterial container (zero pill-inside-pill chrome)
+                VStack(spacing: 4) {
+                    infoFlatActionRow(
+                        icon: "chart.bar.xaxis",
+                        title: viewModel.showLiveStatsHUD ? "Hide Live Stats" : "Show Live Stats",
+                        trailingText: viewModel.showLiveStatsHUD ? "On" : "Off",
+                        showChevron: false,
+                        target: .liveStats,
+                        id: "source-info-live-stats",
+                        accessibilityValue: viewModel.showLiveStatsHUD ? "On" : "Off"
+                    ) {
                         viewModel.showLiveStatsHUD.toggle()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "chart.bar.xaxis")
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundStyle(.primary)
-                                .frame(width: 24)
-
-                            Text(viewModel.showLiveStatsHUD ? "Hide Live Stats" : "Show Live Stats")
-                                .font(.system(size: 22, weight: .medium))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-
-                            Spacer(minLength: 12)
-
-                            Text(viewModel.showLiveStatsHUD ? "On" : "Off")
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
                     }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.roundedRectangle)
-                    .controlSize(.small)
-                    .focused($focusedAction, equals: .liveStats)
-                    .accessibilityIdentifier("source-info-live-stats")
-                    .accessibilityValue(viewModel.showLiveStatsHUD ? "On" : "Off")
 
                     if !viewModel.availableStreams.isEmpty || viewModel.tmdbId > 0 {
-                        Button {
+                        infoFlatActionRow(
+                            icon: "rectangle.stack",
+                            title: "Switch Stream",
+                            trailingText: nil,
+                            showChevron: true,
+                            target: .switchStream,
+                            id: "source-info-switch-stream",
+                            accessibilityValue: ""
+                        ) {
                             viewModel.lastOpenedModalControl = .info
                             viewModel.pauseHUDTimer()
                             viewModel.showInfoPanel = false
                             viewModel.showStreamPicker = true
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "rectangle.stack")
-                                    .font(.system(size: 20, weight: .medium))
-                                    .foregroundStyle(.primary)
-                                    .frame(width: 24)
-
-                                Text("Switch Stream")
-                                    .font(.system(size: 22, weight: .medium))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-
-                                Spacer(minLength: 12)
-
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 18, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
                         }
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(.roundedRectangle)
-                        .controlSize(.small)
-                        .focused($focusedAction, equals: .switchStream)
-                        .accessibilityIdentifier("source-info-switch-stream")
                     }
                 }
             }
             .padding(18)
             .frame(width: 600)
-            .auraNativeMaterialContainerSurface(cornerRadius: 24)
+            .background {
+                if reduceTransparency {
+                    containerShape.fill(AuraColorSystem.reducedTransparencySurface)
+                } else {
+                    ZStack {
+                        containerShape
+                            .fill(.regularMaterial)
+                            .environment(\.colorScheme, .dark)
+                        containerShape.fill(Color.black.opacity(0.32))
+                    }
+                }
+            }
+            .overlay(containerShape.strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.55), radius: 28, y: 12)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("source-info-popover")
             .padding(.trailing, 80)
-            .padding(.bottom, 212)
+            .padding(.bottom, 224)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .defaultFocus($focusedAction, .liveStats)
@@ -1368,6 +1374,60 @@ private struct InfoPanelPopover: View {
                 viewModel.dismissHUDPopover(defaultControl: .info)
             }
         }
+    }
+
+    private func infoFlatActionRow(
+        icon: String,
+        title: String,
+        trailingText: String?,
+        showChevron: Bool,
+        target: FocusTarget,
+        id: String,
+        accessibilityValue: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isFocused = focusedAction == target
+        let rowShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let primaryInk: Color = isFocused ? AuraColorSystem.focusedDarkInk : .white
+        let secondaryInk: Color = isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.78) : Color.white.opacity(0.68)
+
+        return Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(primaryInk)
+                    .frame(width: 24)
+
+                Text(title)
+                    .font(.system(size: 21, weight: isFocused ? .semibold : .medium))
+                    .foregroundStyle(primaryInk)
+                    .lineLimit(1)
+
+                Spacer(minLength: 12)
+
+                if let trailingText {
+                    Text(trailingText)
+                        .font(.system(size: 19, weight: .medium).monospacedDigit())
+                        .foregroundStyle(secondaryInk)
+                }
+
+                if showChevron {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(secondaryInk)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+            .background(isFocused ? Color.white : Color.clear, in: rowShape)
+            .contentShape(.hoverEffect, rowShape)
+            .hoverEffect(.highlight)
+        }
+        .buttonStyle(.borderless)
+        .buttonBorderShape(.roundedRectangle(radius: 12))
+        .focused($focusedAction, equals: target)
+        .accessibilityIdentifier(id)
+        .accessibilityValue(accessibilityValue)
     }
 
     private var titleMetadataSection: AnyView? {

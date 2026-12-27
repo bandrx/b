@@ -149,6 +149,8 @@ struct CollectionsView: View {
                 fallbackSubtitle: isSeries ? "TV Series" : "Movie",
                 posterPath: customPosters[key] ?? item.posterPath,
                 backdropPath: customBackdrops[key] ?? item.backdropPath ?? meta?.backdropPath,
+                logoPath: nil,
+                showTitleLogoOverlay: false,
                 accessibilityId: "card-watchlist-\(item.mediaType)-\(item.tmdbId)",
                 isWatched: watchedKeys.contains(key) && showWatchedIndicators,
                 placeholderIcon: isSeries ? "tv" : "film"

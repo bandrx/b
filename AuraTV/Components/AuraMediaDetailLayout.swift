@@ -597,26 +597,19 @@ struct AuraHorizontalSeasonSelector: View {
     let onSelectSeason: (Int) -> Void
     var onToggleSpoilers: (() -> Void)? = nil
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var seasonFocusNamespace
-    @Namespace private var activeSeasonCapsuleNamespace
-
-    private var activeCapsuleSeasonNumber: Int {
-        focusedSeasonNumber.wrappedValue ?? selectedSeasonNumber
-    }
 
     @ViewBuilder
     private var seasonScrollBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             ScrollViewReader { proxy in
-                HStack(spacing: 24) {
+                // ControlLab A5-3 verbatim: Compact Intrinsic .buttonStyle(.plain) + .capsule (spacing: 22, zero minWidth)
+                HStack(spacing: AuraDesignMetrics.detailSeasonSpacing) {
                     ForEach(seasons) { season in
                         AuraSeasonTabButton(
                             title: AuraSeasonDisplayOrdering.label(for: season),
                             seasonNumber: season.seasonNumber,
                             isSelected: season.seasonNumber == selectedSeasonNumber,
-                            showsWhiteCapsule: season.seasonNumber == activeCapsuleSeasonNumber,
-                            capsuleNamespace: activeSeasonCapsuleNamespace,
                             focusedSeasonNumber: focusedSeasonNumber
                         ) {
                             onSelectSeason(season.seasonNumber)
@@ -625,12 +618,8 @@ struct AuraHorizontalSeasonSelector: View {
                         .prefersDefaultFocus(season.seasonNumber == selectedSeasonNumber, in: seasonFocusNamespace)
                     }
                 }
-                .animation(
-                    reduceMotion ? nil : AuraMotion.snappyFocusSpring,
-                    value: activeCapsuleSeasonNumber
-                )
                 .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-                .padding(.vertical, AuraDesignMetrics.detailActionFocusClearancePadding)
+                .padding(.vertical, 10)
                 .onChange(of: focusedSeasonNumber.wrappedValue) { oldValue, newValue in
                     // When entering the compact season bar from above/below (e.g. a wide Resume pill),
                     // route initial focus to the currently selected season rather than an adjacent tab.
@@ -677,55 +666,32 @@ struct AuraHorizontalSeasonSelector: View {
     }
 }
 
-/// Native Apple TV focusable capsule season tab (zero `.focusEffectDisabled()`, zero custom `ButtonStyle`).
-/// Selected season presents elevated `.glass` capsule; unselected seasons present `.plain` `.capsule`
-/// so native tvOS Liquid Glass focus elevation and ink contrast clearly distinguish selected vs focused states.
+/// ControlLab A5-3 verbatim: Compact Intrinsic `.buttonStyle(.plain)` + `.buttonBorderShape(.capsule)`
+/// (`spacing: 22`, zero `minWidth`, exact `116×40 pt` compact capsule proportions).
 private struct AuraSeasonTabButton: View {
     let title: String
     let seasonNumber: Int
     let isSelected: Bool
-    let showsWhiteCapsule: Bool
-    let capsuleNamespace: Namespace.ID
     var focusedSeasonNumber: FocusState<Int?>.Binding
     let action: () -> Void
 
     var body: some View {
-        let capsuleShape = Capsule(style: .continuous)
-
         Button(action: action) {
-            tabLabel
-                .background {
-                    if showsWhiteCapsule {
-                        capsuleShape
-                            .fill(Color.white)
-                            .matchedGeometryEffect(id: "activeSeasonCapsule", in: capsuleNamespace)
-                    } else {
-                        // Invisible identical-bounds spacer so inactive tabs float as plain text while preserving exact row alignment.
-                        capsuleShape.fill(Color.white.opacity(0.001))
-                    }
-                }
+            Text(title)
+                .font(.system(size: 20, weight: isSelected ? .bold : .medium))
+                .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.68))
+                .lineLimit(1)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
         }
-        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-        .focusEffectDisabled()
+        .buttonStyle(.plain)
+        .buttonBorderShape(.capsule)
         .focused(focusedSeasonNumber, equals: seasonNumber)
         .accessibilityIdentifier("series-season-pill-\(seasonNumber)")
         .accessibilityLabel(title)
         .accessibilityValue(isSelected ? "Selected" : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityHint("Selects \(title)")
-    }
-
-    private var tabLabel: some View {
-        Text(title)
-            .font(.caption.weight(showsWhiteCapsule ? .semibold : .medium))
-            .foregroundStyle(
-                showsWhiteCapsule
-                    ? Color.black.opacity(0.90)
-                    : Color.white.opacity(0.76)
-            )
-            .lineLimit(1)
-            .padding(.horizontal, 18)
-            .frame(minHeight: 44)
     }
 }
 
@@ -786,7 +752,7 @@ struct AuraDetailShelfRecommendationCard<Destination: View>: View {
             )
         )
 
-        AuraFocusableParallaxCardView(
+        AuraUnifiedMediaCardView(
             item: cardItem,
             cardSize: cardSize,
             cornerRadius: AuraDesignMetrics.cardCornerRadius,

@@ -40,14 +40,15 @@ struct ContinueWatchingRow: View {
             let cardItems: [AuraParallaxCardItem] = snapshots.map { snap in
                 let key = CustomArtwork.makeKey(tmdbId: snap.tmdbId, mediaType: snap.mediaType)
                 let hasNewEp = snap.mediaType == "series" && newEpisodeSeriesIds.contains(snap.tmdbId)
+                // STRICT Artwork Rule: Main series/movie 16:9 landscape backdrop ONLY — NEVER episode stills.
                 let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
                     paths: [
-                        posterOverrides[key],
-                        snap.posterPath,
                         backdropOverrides[key],
-                        snap.backdropPath
+                        snap.backdropPath,
+                        posterOverrides[key],
+                        snap.posterPath
                     ],
-                    role: .catalogCard
+                    role: .shelfCard
                 )
                 // Series: compact "S1 E2" ONLY (no episode title, no remaining time, no "Next episode").
                 // Movies: title only (nil subtitle).
@@ -67,11 +68,14 @@ struct ContinueWatchingRow: View {
                     accessibilityValue: nil,
                     accessibilityHint: "Opens details or resumes playback",
                     candidateURLs: candidateURLs,
-                    role: .catalogCard,
-                    cropAlignment: .center,
+                    role: .shelfCard,
+                    cropAlignment: .top,
                     placeholderIcon: snap.mediaType == "series" ? "tv" : "film",
                     title: snap.title,
                     subtitle: seriesEpisodeSubtitle,
+                    logoPath: includeLogos ? logoOverrides[key] : nil,
+                    logoMediaType: includeLogos ? snap.mediaType : nil,
+                    logoTmdbId: includeLogos ? snap.tmdbId : nil,
                     showCaptionOnlyWhenFocused: false,
                     overlaySpec: AuraParallaxCardOverlaySpec(
                         insetBottomScrimTitle: nil,
@@ -94,13 +98,13 @@ struct ContinueWatchingRow: View {
                 let targetCWId = requestedCWFocusId(in: cardItems)
 
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: AuraDesignMetrics.catalogPosterSpacing) {
+                    LazyHStack(spacing: AuraDesignMetrics.homeShelfCardSpacing) {
                         ForEach(cardItems) { cardItem in
                             let isTarget = (targetCWId == cardItem.id)
-                            AuraFocusableParallaxCardView(
+                            AuraUnifiedMediaCardView(
                                 item: cardItem,
                                 cardSize: cardSize,
-                                cornerRadius: AuraDesignMetrics.catalogPosterCornerRadius,
+                                cornerRadius: AuraDesignMetrics.cardCornerRadius,
                                 allowsFocus: !isIsolatingFocusForRestore || isTarget,
                                 requestFocusTick: effectiveTick,
                                 shouldFocus: isIsolatingFocusForRestore && isTarget,
@@ -121,7 +125,7 @@ struct ContinueWatchingRow: View {
                                                 title: snap.title,
                                                 overview: nil,
                                                 posterPath: snap.posterPath,
-                                                backdropPath: snap.episodeStillPath ?? backdropOverrides[key] ?? snap.backdropPath,
+                                                backdropPath: backdropOverrides[key] ?? snap.backdropPath,
                                                 releaseYear: nil,
                                                 voteAverage: nil,
                                                 autoPlayTrailers: autoPlayTrailersOnFocus
@@ -179,20 +183,23 @@ struct ContinueWatchingRow: View {
             }
             .navigationDestination(item: $selectedItem) { snap in
                 let key = CustomArtwork.makeKey(tmdbId: snap.tmdbId, mediaType: snap.mediaType)
-                let fallbackBackdrop = backdropOverrides[key] ?? snap.backdropPath ?? snap.episodeStillPath
+                let fallbackBackdrop = backdropOverrides[key] ?? snap.backdropPath
+                let initialLogo = logoOverrides[key]
                 if snap.mediaType == "series" {
                     SeriesDetailView(
                         tmdbId: snap.tmdbId,
                         initialTitle: snap.title,
                         initialPosterPath: snap.posterPath,
-                        initialBackdropPath: fallbackBackdrop
+                        initialBackdropPath: fallbackBackdrop,
+                        initialLogoPath: initialLogo
                     )
                 } else {
                     MovieDetailView(
                         tmdbId: snap.tmdbId,
                         initialTitle: snap.title,
                         initialPosterPath: snap.posterPath,
-                        initialBackdropPath: fallbackBackdrop
+                        initialBackdropPath: fallbackBackdrop,
+                        initialLogoPath: initialLogo
                     )
                 }
             }

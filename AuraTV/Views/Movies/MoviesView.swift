@@ -54,6 +54,19 @@ struct MoviesView: View {
         )
     }
 
+    private var customLogos: [Int: String] {
+        Dictionary(
+            artworkOverrides.filter { $0.mediaType == "movie" }.compactMap { item in
+                item.customLogoPath.map { (item.tmdbId, $0) }
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
+    private var includeLogos: Bool {
+        settingsList.first?.includeLogosOnArtwork ?? true
+    }
+
     private func cardModels(from movies: [TMDBMovie]) -> [AuraCatalogCardModel] {
         movies.map { movie in
             AuraCatalogCardModel(
@@ -67,6 +80,8 @@ struct MoviesView: View {
                 fallbackSubtitle: "Movie",
                 posterPath: customPosters[movie.id] ?? movie.posterPath,
                 backdropPath: customBackdrops[movie.id] ?? movie.backdropPath,
+                logoPath: customLogos[movie.id],
+                showTitleLogoOverlay: includeLogos,
                 accessibilityId: "card-movie-\(movie.id)",
                 isWatched: watchedMovieIds.contains(movie.id) && showWatchedIndicators,
                 placeholderIcon: "film"
@@ -114,6 +129,7 @@ struct MoviesView: View {
                         initialOverview: movie?.overview,
                         initialPosterPath: model.posterPath,
                         initialBackdropPath: model.backdropPath,
+                        initialLogoPath: model.logoPath,
                         initialYear: model.year,
                         initialVoteAverage: model.rating
                     )

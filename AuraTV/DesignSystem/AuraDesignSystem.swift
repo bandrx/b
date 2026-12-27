@@ -206,13 +206,14 @@ enum AuraDesignMetrics {
     static let detailSeasonTextSpacing: CGFloat = 62
     static let detailCastAvatarSize: CGFloat = 240
 
-    /// Continue Watching uses native 2:3 portrait poster geometry matching catalog posters (`260x390`).
-    static let continueWatchingCardSize = CGSize(width: 260, height: 390)
+    /// Continue Watching uses 16:9 landscape geometry matching Home TV Shows & Movies rows (`336x189`).
+    static let continueWatchingCardSize = homeShelfCardSize
 
-    /// Shared 4-column 16:9 grid layout constants (Search).
+    /// Shared 4-column 16:9 catalog grid layout constants (Movies, Series, Collections: 80*2 + 4*410 + 3*40 = 1920pt).
     static let catalogGridColumns: Int = 4
-    static let catalogGridSpacing: CGFloat = 32
-    static let catalogRowVerticalSpacing: CGFloat = 34
+    static let catalogGridSpacing: CGFloat = 40
+    static let catalogRowVerticalSpacing: CGFloat = 52
+    static let catalogGridFixedCardSize = CGSize(width: 410, height: 231)
     /// Shared 5-column 1:1 square catalog grid layout constants (Movies, Series, Collections: 80*2 + 4*40 + 5*320 = 1920pt).
     static let catalogSquareColumns: Int = 5
     static let catalogSquareSpacing: CGFloat = 40
@@ -254,6 +255,7 @@ enum AuraDesignMetrics {
     }
 
     /// Computes exact 16:9 pixel-aligned card size for a fixed column count inside available content width.
+    /// At standard 1920pt tvOS width with 80pt margins and 40pt spacing across 4 columns: exact `410x231 pt`.
     static func catalogGridCardSize(
         forAvailableWidth availableWidth: CGFloat,
         spacing: CGFloat = catalogGridSpacing,
@@ -262,14 +264,17 @@ enum AuraDesignMetrics {
         let safeColumns = max(columns, 1)
         let totalSpacing = spacing * CGFloat(max(safeColumns - 1, 0))
         let rawWidth = max(256, floor((availableWidth - totalSpacing) / CGFloat(safeColumns)))
-        let snappedWidth = max(256, floor(rawWidth / 16.0) * 16.0)
-        let exactHeight = snappedWidth * 9.0 / 16.0
+        if safeColumns == 4 && abs(rawWidth - 410) <= 2 {
+            return catalogGridFixedCardSize
+        }
+        let snappedWidth = max(256, floor(rawWidth / 2.0) * 2.0)
+        let exactHeight = (snappedWidth * 9.0 / 16.0).rounded()
         return CGSize(width: snappedWidth, height: exactHeight)
     }
 
-    /// Corner radii across cards and floating containers.
-    static let cardCornerRadius: CGFloat = 14
-    static let wideCardCornerRadius: CGFloat = 16
+    /// Corner radii across cards and floating containers (`18pt` unified Home/Catalog/Detail card radius).
+    static let cardCornerRadius: CGFloat = 18
+    static let wideCardCornerRadius: CGFloat = 18
     static let sidebarCornerRadius: CGFloat = 28
 
     /// Top padding inside native safe-area-aware catalog headers (`Home` Spotlight, `Movies`, `Series`, `Collections`)
@@ -1456,6 +1461,9 @@ struct AuraParallaxCardItem: Identifiable, Equatable, Sendable {
     var placeholderIcon: String = "film"
     var title: String? = nil
     var subtitle: String? = nil
+    var logoPath: String? = nil
+    var logoMediaType: String? = nil
+    var logoTmdbId: Int? = nil
     var showCaptionOnlyWhenFocused: Bool = false
     var overlaySpec: AuraParallaxCardOverlaySpec = AuraParallaxCardOverlaySpec()
 }
@@ -1549,18 +1557,46 @@ final class AuraParallaxCardControl: UIButton {
     private let spoilerIconView = UIImageView()
     private let spoilerLabel = UILabel()
 
+    private let logoImageView = UIImageView()
+    private var logoMaxWidthConstraint: NSLayoutConstraint?
+    private var logoMaxHeightConstraint: NSLayoutConstraint?
+
     private var contextMenuInteractionRef: UIContextMenuInteraction?
     nonisolated(unsafe) private var imageLoadTask: Task<Void, Never>?
+    nonisolated(unsafe) private var logoLoadTask: Task<Void, Never>?
     private var currentRequestKey: String = ""
+    private var currentLogoRequestKey: String = ""
     private var currentOverlaySpec = AuraParallaxCardOverlaySpec()
     private var currentCornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius
     private var currentCardSize: CGSize = AuraDesignMetrics.homeShelfCardSize
+    private var currentResolvedArtworkState: AuraArtworkResolvedState?
 
     var onSelect: (() -> Void)?
     var onFocusChanged: ((Bool) -> Void)?
+    var onResolvedArtworkState: ((AuraArtworkResolvedState) -> Void)?
     var onContextMenuActions: (() -> [AuraCardMenuAction])? {
         didSet {
             updateContextMenuInteraction()
+        }
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            guard oldValue != isHighlighted else { return }
+            let targetTransform = isHighlighted
+                ? CGAffineTransform(scaleX: 0.97, y: 0.97)
+                : .identity
+            if UIAccessibility.isReduceMotionEnabled {
+                transform = targetTransform
+            } else {
+                UIView.animate(
+                    withDuration: 0.14,
+                    delay: 0,
+                    options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction]
+                ) {
+                    self.transform = targetTransform
+                }
+            }
         }
     }
 
@@ -1576,6 +1612,7 @@ final class AuraParallaxCardControl: UIButton {
 
     deinit {
         imageLoadTask?.cancel()
+        logoLoadTask?.cancel()
     }
 
     private func setupHierarchy() {
@@ -1798,6 +1835,29 @@ final class AuraParallaxCardControl: UIButton {
             focusPlayIconView.centerXAnchor.constraint(equalTo: focusPlayContainer.centerXAnchor, constant: 1),
             focusPlayIconView.centerYAnchor.constraint(equalTo: focusPlayContainer.centerYAnchor)
         ])
+
+        // Crisp bottom-leading official ClearLogo overlay for 16:9 landscape artwork cards
+        logoImageView.translatesAutoresizingMaskIntoConstraints = false
+        logoImageView.contentMode = .scaleAspectFit
+        logoImageView.clipsToBounds = true
+        logoImageView.isHidden = true
+        logoImageView.isUserInteractionEnabled = false
+        logoImageView.layer.shadowColor = UIColor.black.cgColor
+        logoImageView.layer.shadowOpacity = 0.65
+        logoImageView.layer.shadowRadius = 6
+        logoImageView.layer.shadowOffset = CGSize(width: 0, height: 2)
+        overlayClipContainer.addSubview(logoImageView)
+
+        let maxW = logoImageView.widthAnchor.constraint(lessThanOrEqualToConstant: 180)
+        let maxH = logoImageView.heightAnchor.constraint(lessThanOrEqualToConstant: 60)
+        logoMaxWidthConstraint = maxW
+        logoMaxHeightConstraint = maxH
+        NSLayoutConstraint.activate([
+            logoImageView.leadingAnchor.constraint(equalTo: overlayClipContainer.leadingAnchor, constant: 14),
+            logoImageView.bottomAnchor.constraint(equalTo: overlayClipContainer.bottomAnchor, constant: -12),
+            maxW,
+            maxH
+        ])
     }
 
     override func layoutSubviews() {
@@ -1895,9 +1955,17 @@ final class AuraParallaxCardControl: UIButton {
     func prepareForReuse() {
         imageLoadTask?.cancel()
         imageLoadTask = nil
+        logoLoadTask?.cancel()
+        logoLoadTask = nil
         currentRequestKey = ""
+        currentLogoRequestKey = ""
+        currentResolvedArtworkState = nil
+        logoImageView.image = nil
+        logoImageView.isHidden = true
+        transform = .identity
         onSelect = nil
         onFocusChanged = nil
+        onResolvedArtworkState = nil
         onContextMenuActions = nil
     }
 
@@ -1923,12 +1991,14 @@ final class AuraParallaxCardControl: UIButton {
         let spec = item.overlaySpec
         let hasInsetTitle = (spec.insetBottomScrimTitle?.isEmpty == false)
         let hasProgress = (spec.progress ?? 0) > 0 && (spec.progress ?? 0) < 0.90
-        bottomScrimLayer.isHidden = !(hasInsetTitle || hasProgress)
+        let hasLogoOverlay = !hasInsetTitle && !hasProgress && ((item.logoPath?.isEmpty == false) || (item.logoMediaType != nil && (item.logoTmdbId ?? 0) > 0))
+        bottomScrimLayer.isHidden = !(hasInsetTitle || hasProgress || (hasLogoOverlay && logoImageView.image != nil))
         insetStackView.isHidden = !(hasInsetTitle || hasProgress)
         insetTitleLabel.isHidden = !hasInsetTitle
         insetTitleLabel.text = spec.insetBottomScrimTitle
         progressTrackView.isHidden = !hasProgress
         updateProgressFillWidth()
+        configureLogoOverlay(for: item, cardSize: cardSize, displayScale: displayScale, enabled: hasLogoOverlay)
 
         if let badge = spec.topLeadingBadge, !badge.isEmpty {
             topLeadingBadgeLabel.text = badge
@@ -1969,12 +2039,18 @@ final class AuraParallaxCardControl: UIButton {
             return "\(part)|\(Int(cardSize.width.rounded()))x\(Int(cardSize.height.rounded()))|r\(Int(cornerRadius.rounded()))|\(item.cropAlignment.rawValue)|@\(Int(max(displayScale, 1.0).rounded()))"
         }()
 
-        guard newKey != currentRequestKey else { return }
+        guard newKey != currentRequestKey else {
+            if let existing = currentResolvedArtworkState {
+                onResolvedArtworkState?(existing)
+            }
+            return
+        }
         currentRequestKey = newKey
+        currentResolvedArtworkState = nil
         imageLoadTask?.cancel()
         imageLoadTask = nil
 
-        for req in requests {
+        for (candidateIndex, req) in requests.enumerated() {
             let renderKey = AuraParallaxCardImageCache.shared.cacheKey(
                 sourceIdentity: req.memoryCacheKey,
                 size: cardSize,
@@ -1984,6 +2060,16 @@ final class AuraParallaxCardControl: UIButton {
             )
             if let hit = AuraParallaxCardImageCache.shared.cachedImage(for: renderKey) {
                 posterImageView.image = hit
+                let resolvedState = AuraArtworkResolvedState(
+                    presentationIdentity: item.id,
+                    resolvedURL: req.url,
+                    candidateIndex: candidateIndex,
+                    isProvisional: false,
+                    isFinal: true,
+                    isExhausted: false
+                )
+                currentResolvedArtworkState = resolvedState
+                onResolvedArtworkState?(resolvedState)
                 return
             }
         }
@@ -1997,6 +2083,7 @@ final class AuraParallaxCardControl: UIButton {
 
         guard !item.candidateURLs.isEmpty else { return }
         let expectedKey = newKey
+        let itemId = item.id
         let targetSize = cardSize
         let targetRadius = cornerRadius
         let targetAlignment = item.cropAlignment
@@ -2095,6 +2182,16 @@ final class AuraParallaxCardControl: UIButton {
                 }.value
             }
             guard !Task.isCancelled, self.currentRequestKey == expectedKey else { return }
+            let resolvedState = AuraArtworkResolvedState(
+                presentationIdentity: itemId,
+                resolvedURL: resolved.url,
+                candidateIndex: resolved.candidateIndex,
+                isProvisional: false,
+                isFinal: true,
+                isExhausted: false
+            )
+            self.currentResolvedArtworkState = resolvedState
+            self.onResolvedArtworkState?(resolvedState)
             if UIAccessibility.isReduceMotionEnabled {
                 self.posterImageView.image = rounded
             } else {
@@ -2106,6 +2203,97 @@ final class AuraParallaxCardControl: UIButton {
                     self.posterImageView.image = rounded
                 }
             }
+        }
+    }
+
+    private func configureLogoOverlay(
+        for item: AuraParallaxCardItem,
+        cardSize: CGSize,
+        displayScale: CGFloat,
+        enabled: Bool
+    ) {
+        let maxW = min(cardSize.width * 0.56, 220)
+        let maxH = min(cardSize.height * 0.34, 72)
+        if logoMaxWidthConstraint?.constant != maxW {
+            logoMaxWidthConstraint?.constant = maxW
+        }
+        if logoMaxHeightConstraint?.constant != maxH {
+            logoMaxHeightConstraint?.constant = maxH
+        }
+
+        guard enabled else {
+            logoLoadTask?.cancel()
+            logoLoadTask = nil
+            currentLogoRequestKey = ""
+            logoImageView.image = nil
+            logoImageView.isHidden = true
+            return
+        }
+
+        let explicitPath = item.logoPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let logoKey = "\(explicitPath)|\(item.logoMediaType ?? ""):\(item.logoTmdbId ?? 0)|\(Int(maxW))x\(Int(maxH))"
+        guard logoKey != currentLogoRequestKey else { return }
+        currentLogoRequestKey = logoKey
+        logoLoadTask?.cancel()
+        logoLoadTask = nil
+        logoImageView.image = nil
+        logoImageView.isHidden = true
+
+        let targetSize = CGSize(width: maxW, height: maxH)
+        let expectedKey = logoKey
+
+        if !explicitPath.isEmpty,
+           let directURL = AuraArtworkURLBuilder.primaryURL(path: explicitPath, role: .compactTitleLogo) {
+            let rev = AuraArtworkRevisionStore.shared.effectiveRevisionToken(for: directURL.absoluteString, explicit: nil)
+            let req = AuraArtworkRequest.make(
+                url: directURL,
+                role: .compactTitleLogo,
+                logicalSize: targetSize,
+                displayScale: displayScale,
+                cropMode: .none,
+                revisionToken: rev
+            )
+            if let warm = AuraImageCache.shared.cachedUIImage(for: req, markPresentationAccess: true) {
+                logoImageView.image = warm
+                logoImageView.isHidden = false
+                bottomScrimLayer.isHidden = false
+                return
+            }
+        }
+
+        let mediaType = item.logoMediaType
+        let tmdbId = item.logoTmdbId
+        logoLoadTask = Task { @MainActor [weak self] in
+            var resolvedPath = explicitPath.isEmpty ? nil : explicitPath
+            if resolvedPath == nil, let mediaType, let tmdbId, tmdbId > 0 {
+                resolvedPath = await TMDBService.shared.fetchBestLogoPath(mediaType: mediaType, id: tmdbId)
+            }
+            guard !Task.isCancelled,
+                  let self,
+                  self.currentLogoRequestKey == expectedKey,
+                  let path = resolvedPath, !path.isEmpty,
+                  let url = AuraArtworkURLBuilder.primaryURL(path: path, role: .compactTitleLogo) else {
+                return
+            }
+            let rev = AuraArtworkRevisionStore.shared.effectiveRevisionToken(for: url.absoluteString, explicit: nil)
+            let req = AuraArtworkRequest.make(
+                url: url,
+                role: .compactTitleLogo,
+                logicalSize: targetSize,
+                displayScale: displayScale,
+                cropMode: .none,
+                revisionToken: rev
+            )
+            let loaded = AuraImageCache.shared.cachedUIImage(for: req, markPresentationAccess: true)
+                ?? await AuraImageCache.shared.loadUIImage(for: req, isPrefetch: false)
+            guard !Task.isCancelled,
+                  self.currentLogoRequestKey == expectedKey,
+                  let loaded else {
+                return
+            }
+            self.logoImageView.image = loaded
+            self.logoImageView.isHidden = false
+            self.bottomScrimLayer.isHidden = false
         }
     }
 
@@ -2210,7 +2398,8 @@ final class AuraParallaxCaptionHostView: UIView {
         displayScale: CGFloat,
         onSelect: @escaping () -> Void,
         onFocusChanged: ((Bool) -> Void)?,
-        onContextMenuActions: (() -> [AuraCardMenuAction])?
+        onContextMenuActions: (() -> [AuraCardMenuAction])?,
+        onResolvedArtworkState: ((AuraArtworkResolvedState) -> Void)? = nil
     ) {
         if cardWidthConstraint?.constant != cardSize.width {
             cardWidthConstraint?.constant = cardSize.width
@@ -2222,6 +2411,7 @@ final class AuraParallaxCaptionHostView: UIView {
         self.showCaptionOnlyWhenFocused = item.showCaptionOnlyWhenFocused
         self.onFocusChanged = onFocusChanged
         cardControl.onSelect = onSelect
+        cardControl.onResolvedArtworkState = onResolvedArtworkState
         cardControl.onContextMenuActions = onContextMenuActions
         cardControl.onFocusChanged = { [weak self] focused in
             guard let self else { return }
@@ -2272,8 +2462,13 @@ final class AuraParallaxCaptionHostView: UIView {
     }
 }
 
+/// Single Source of Truth for media cards across Home rows, Continue Watching, Movies, Series,
+/// Collections, and More Like This (`UIButton` + `UIImageView.adjustsImageWhenAncestorFocused` +
+/// `focusedFrameGuide` captions + deep black focus shadow + zero white outline + `0.97` pressed feedback).
+typealias AuraUnifiedMediaCardView = AuraFocusableParallaxCardView
+
 /// Standalone SwiftUI bridge for a genuinely focusable UIKit 3D parallax card (`UIButton` + `UIImageView.adjustsImageWhenAncestorFocused`
-/// + `focusedFrameGuide` external captions). Use for isolated cards or non-collection surfaces.
+/// + `focusedFrameGuide` external captions). Use via `AuraUnifiedMediaCardView` across all media card surfaces.
 struct AuraFocusableParallaxCardView: UIViewRepresentable {
     let item: AuraParallaxCardItem
     let cardSize: CGSize
@@ -2284,6 +2479,7 @@ struct AuraFocusableParallaxCardView: UIViewRepresentable {
     let onSelect: () -> Void
     var onFocusChanged: ((Bool) -> Void)? = nil
     var onContextMenuActions: (() -> [AuraCardMenuAction])? = nil
+    var onResolvedArtworkState: ((AuraArtworkResolvedState) -> Void)? = nil
 
     @Environment(\.displayScale) private var displayScale
 
@@ -2313,7 +2509,8 @@ struct AuraFocusableParallaxCardView: UIViewRepresentable {
             displayScale: displayScale,
             onSelect: onSelect,
             onFocusChanged: onFocusChanged,
-            onContextMenuActions: onContextMenuActions
+            onContextMenuActions: onContextMenuActions,
+            onResolvedArtworkState: onResolvedArtworkState
         )
         if shouldFocus,
            context.environment.isEnabled,

@@ -315,12 +315,18 @@ struct HomeView: View {
                                     .id("home_top_anchor")
                             }
 
-                            // Continue Watching Row (Native 2:3 portrait poster cards, zero progress bar)
+                            // Continue Watching Row (16:9 landscape matching TV Shows & Movies rows, zero progress bar)
+                            let mergedCWLogos: [String: String] = {
+                                var map = viewModel.rowLogos
+                                for (id, path) in customMovieLogos { map["movie_\(id)"] = path }
+                                for (id, path) in customSeriesLogos { map["series_\(id)"] = path }
+                                return map
+                            }()
                             ContinueWatchingRow(
                                 items: viewModel.continueWatching,
                                 posterOverrides: customContinuePosters,
                                 backdropOverrides: customContinueBackdrops,
-                                logoOverrides: viewModel.rowLogos,
+                                logoOverrides: mergedCWLogos,
                                 includeLogos: includeLogos,
                                 newEpisodeSeriesIds: viewModel.newEpisodeSeriesIds,
                                 autoPlayTrailersOnFocus: autoPlayTrailersOnFocus,
@@ -331,10 +337,11 @@ struct HomeView: View {
                                 isIsolatingFocusForRestore: suppressHeroFocus && (requestedHomeCardId?.hasPrefix("cw_") ?? false),
                                 onCardFocused: { cardId in
                                     let wasAlreadyCW = activeHomeCardId?.hasPrefix("cw_") ?? false
+                                    let wasProgrammaticRestore = suppressHeroFocus
                                     activeHomeCardId = cardId
                                     releaseHeroFocusSuppression()
-                                    if !wasAlreadyCW {
-                                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) {
+                                    if !wasAlreadyCW && !wasProgrammaticRestore {
+                                        withAnimation(reduceMotion ? nil : AuraMotion.verticalScrollCurve) {
                                             scrollProxy.scrollTo("home_row_cw", anchor: UnitPoint(x: 0.5, y: 0.16))
                                         }
                                     }
@@ -352,7 +359,7 @@ struct HomeView: View {
                                             overview: "",
                                             posterPath: historyItem.posterPath,
                                             backdropPath: customContinueBackdrops[artworkKey] ?? historyItem.backdropPath,
-                                            logoPath: includeLogos ? logoOverride : nil,
+                                            logoPath: logoOverride,
                                             seasonNumber: historyItem.seasonNumber,
                                             episodeNumber: historyItem.episodeNumber,
                                             episodeTitle: historyItem.episodeTitle,
@@ -462,7 +469,9 @@ struct HomeView: View {
                         guard let focusTarget = AuraNavigationMemory.shared.lastFocusedId(for: "Home") else { return }
                         if focusTarget == "home_hero" {
                             suppressHeroFocus = false
-                            scrollProxy.scrollTo("home_top_anchor", anchor: .top)
+                            withAnimation(reduceMotion ? nil : AuraMotion.verticalScrollCurve) {
+                                scrollProxy.scrollTo("home_top_anchor", anchor: .top)
+                            }
                         } else {
                             let scrollTarget = rowScrollId(for: focusTarget)
                             restoreFocusToShelfCard(targetId: focusTarget, scrollId: scrollTarget, scrollProxy: scrollProxy)
@@ -1285,6 +1294,9 @@ struct HomeView: View {
                 placeholderIcon: "tv",
                 title: series.name,
                 subtitle: subtitle,
+                logoPath: includeLogos ? (customSeriesLogos[series.id] ?? viewModel.rowLogos["series_\(series.id)"]) : nil,
+                logoMediaType: includeLogos ? "series" : nil,
+                logoTmdbId: includeLogos ? series.id : nil,
                 overlaySpec: AuraParallaxCardOverlaySpec(
                     isWatched: viewModel.watchedSeriesIds.contains(series.id) && showWatchedIndicators
                 )
@@ -1416,6 +1428,9 @@ struct HomeView: View {
                 placeholderIcon: "film",
                 title: movie.title,
                 subtitle: subtitle,
+                logoPath: includeLogos ? (customMovieLogos[movie.id] ?? viewModel.rowLogos["movie_\(movie.id)"] ?? viewModel.spotlightLogos[movie.id]) : nil,
+                logoMediaType: includeLogos ? "movie" : nil,
+                logoTmdbId: includeLogos ? movie.id : nil,
                 overlaySpec: AuraParallaxCardOverlaySpec(
                     isWatched: viewModel.watchedMovieIds.contains(movie.id) && showWatchedIndicators
                 )
@@ -2003,6 +2018,7 @@ struct AddonCustomMetaDetailView: View {
             overview: effectiveOverview,
             backdropPath: effectiveBackdrop,
             posterPath: meta?.poster ?? item.poster,
+            logoPath: meta?.logo,
             tmdbId: abs(item.id.hashValue),
             mediaType: item.normalizedMediaType,
             imdbId: item.id,

@@ -13,6 +13,8 @@ struct AuraCatalogCardModel: Identifiable, Equatable, Sendable {
     let fallbackSubtitle: String
     let posterPath: String?
     let backdropPath: String?
+    var logoPath: String? = nil
+    var showTitleLogoOverlay: Bool = true
     let accessibilityId: String
     let isWatched: Bool
     let placeholderIcon: String
@@ -60,10 +62,19 @@ private struct AuraCatalogFocusReporterKey: EnvironmentKey {
     static let defaultValue: (@MainActor (String) -> Void)? = nil
 }
 
+private struct AuraCatalogArtworkReporterKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (String, AuraArtworkResolvedState) -> Void)? = nil
+}
+
 extension EnvironmentValues {
     var auraCatalogFocusReporter: (@MainActor (String) -> Void)? {
         get { self[AuraCatalogFocusReporterKey.self] }
         set { self[AuraCatalogFocusReporterKey.self] = newValue }
+    }
+
+    var auraCatalogArtworkReporter: (@MainActor (String, AuraArtworkResolvedState) -> Void)? {
+        get { self[AuraCatalogArtworkReporterKey.self] }
+        set { self[AuraCatalogArtworkReporterKey.self] = newValue }
     }
 }
 
@@ -77,6 +88,7 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
 
     @Environment(\.auraZoomNamespace) private var envZoomNamespace
     @Environment(\.auraCatalogFocusReporter) private var catalogFocusReporter
+    @Environment(\.auraCatalogArtworkReporter) private var catalogArtworkReporter
     @State private var navigateToDetail: Bool = false
     @State private var ratingsNotifier = MDBListRatingCacheNotifier.shared
 
@@ -86,17 +98,25 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
             ? MDBListService.shared.cachedMovieRating(tmdbId: model.tmdbId, fallbackVoteAverage: model.rating)
             : model.rating.flatMap { $0 > 0 ? AuraResolvedRating(value: $0, scale: .ten) : nil }
 
-        let subtitle = AuraMediaMetadataLineView.accessibleText(
-            year: model.year,
-            rating: resolvedCatalogRating?.value,
-            ratingScale: resolvedCatalogRating?.scale ?? .ten,
-            genre: model.genre,
-            fallbackText: model.fallbackSubtitle,
-            placement: .afterYear
-        )
-        let isVerticalPortrait = cardSize.height > cardSize.width
+        // Movies & Series: concise "Year · ★ Rating" (or single primary genre if rating unavailable).
+        // Collections: explicit collection subtitle / item count when no year/rating is set.
+        let subtitle: String = {
+            if model.mediaType == "collection" {
+                return model.fallbackSubtitle
+            }
+            var parts: [String] = []
+            if let year = model.year, !year.isEmpty {
+                parts.append(year)
+            }
+            if let r = resolvedCatalogRating, r.value > 0 {
+                parts.append("★ \(r.formattedValue)")
+            } else if let genre = model.genre, !genre.isEmpty {
+                parts.append(AuraHeroMetadataFormatter.singlePrimaryGenre(from: [genre]) ?? genre)
+            }
+            return parts.isEmpty ? model.fallbackSubtitle : parts.joined(separator: " · ")
+        }()
         let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
-            paths: isVerticalPortrait ? model.orderedPosterCandidatePaths : model.orderedBackdropCandidatePaths,
+            paths: model.orderedBackdropCandidatePaths,
             role: .catalogCard
         )
         let cardItem = AuraParallaxCardItem(
@@ -106,20 +126,23 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
             accessibilityHint: "Opens \(model.mediaType == "series" ? "series" : "movie") details",
             candidateURLs: candidateURLs,
             role: .catalogCard,
-            cropAlignment: isVerticalPortrait ? .center : .top,
+            cropAlignment: .top,
             placeholderIcon: model.placeholderIcon,
             title: model.title,
-            subtitle: isVerticalPortrait ? nil : subtitle,
-            showCaptionOnlyWhenFocused: isVerticalPortrait,
+            subtitle: subtitle,
+            logoPath: model.showTitleLogoOverlay ? model.logoPath : nil,
+            logoMediaType: (model.showTitleLogoOverlay && (model.mediaType == "movie" || model.mediaType == "series")) ? model.mediaType : nil,
+            logoTmdbId: (model.showTitleLogoOverlay && (model.mediaType == "movie" || model.mediaType == "series")) ? model.tmdbId : nil,
+            showCaptionOnlyWhenFocused: false,
             overlaySpec: AuraParallaxCardOverlaySpec(
                 isWatched: model.isWatched
             )
         )
 
-        AuraFocusableParallaxCardView(
+        AuraUnifiedMediaCardView(
             item: cardItem,
             cardSize: cardSize,
-            cornerRadius: isVerticalPortrait ? AuraDesignMetrics.catalogPosterCornerRadius : AuraDesignMetrics.cardCornerRadius,
+            cornerRadius: AuraDesignMetrics.cardCornerRadius,
             onSelect: { navigateToDetail = true },
             onFocusChanged: { focused in
                 if focused {
@@ -152,6 +175,9 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
                         )
                     }
                 ]
+            },
+            onResolvedArtworkState: { resolvedState in
+                catalogArtworkReporter?(model.id, resolvedState)
             }
         )
         .auraMatchedZoomSource(
@@ -309,9 +335,9 @@ struct AuraCatalogLayoutView<
     @State private var committedHeroItem: AuraCatalogCardModel?
     @State private var lastValidHeroURL: URL?
     @State private var resolvedHeroState: AuraArtworkResolvedState?
+    @State private var resolvedCardStatesById: [String: AuraArtworkResolvedState] = [:]
     @State private var heroUpdateTask: Task<Void, Never>?
     @State private var didApplyInitialFocus: Bool = false
-    @State private var backdropScrollProgress: CGFloat = 0
 
     private var artworkHarmony: AuraArtworkColorHarmony {
         let extracted = themeCoordinator.focusedGlowColor
@@ -387,11 +413,11 @@ struct AuraCatalogLayoutView<
     var body: some View {
         GeometryReader { geometry in
             let horizontalInset = AuraDesignMetrics.screenHorizontalInset
-            let spacing = AuraDesignMetrics.catalogPosterSpacing
-            let columnCount = dynamicTypeSize.isAccessibilitySize ? 4 : AuraDesignMetrics.catalogPosterColumns
+            let spacing = AuraDesignMetrics.catalogGridSpacing
+            let columnCount = dynamicTypeSize.isAccessibilitySize ? 3 : AuraDesignMetrics.catalogGridColumns
             let totalWidth = geometry.size.width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing
             let availableWidth = max(totalWidth - (horizontalInset * 2), 320)
-            let cardSize = AuraDesignMetrics.catalogPosterGridCardSize(
+            let cardSize = AuraDesignMetrics.catalogGridCardSize(
                 forAvailableWidth: availableWidth,
                 spacing: spacing,
                 columns: columnCount
@@ -405,23 +431,31 @@ struct AuraCatalogLayoutView<
                 ? Color.black
                 : AuraColorSystem.charcoalCanvas
 
-            ZStack(alignment: .top) {
+            ZStack(alignment: .topLeading) {
+                // Solid #0D1017 charcoal-navy canvas (or OLED Black if selected) — ZERO full-screen backdrop behind grid
                 catalogCanvasColor.ignoresSafeArea()
-
-                if backgroundStyle != AuraBackgroundStyle.oledBlack.rawValue {
-                    AuraDynamicBackgroundView(
-                        styleSetting: backgroundStyle,
-                        fallbackBackdropURL: activeHeroBackdropURL,
-                        baseCanvas: catalogCanvasColor
-                    )
-                }
-
-                // Scroll-driven dynamic cinematic top backdrop melting cleanly into the dark grid canvas
-                heroImageOnlyHeader
 
                 ScrollViewReader { scrollProxy in
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 36) {
+                            // Clean top-left header: Bold white screen title + subtle muted inline item count
+                            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                                Text(tabKey)
+                                    .font(.system(size: 54, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+
+                                if !items.isEmpty {
+                                    Text("· \(items.count) \(items.count == 1 ? "Item" : "Items")")
+                                        .font(.caption.weight(.medium).monospacedDigit())
+                                        .foregroundStyle(AuraColorSystem.metadataGray)
+                                }
+                            }
+                            .padding(.horizontal, horizontalInset)
+                            .padding(.top, 52)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("catalog-header-\(tabKey.lowercased())")
+
                             if items.isEmpty {
                                 emptyStateBuilder()
                                     .padding(.top, 120)
@@ -432,7 +466,7 @@ struct AuraCatalogLayoutView<
                             } else {
                                 LazyVGrid(
                                     columns: gridColumns,
-                                    spacing: AuraDesignMetrics.catalogPosterRowVerticalSpacing
+                                    spacing: AuraDesignMetrics.catalogRowVerticalSpacing
                                 ) {
                                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                         cardBuilder(item, index, cardSize, $focusedItemId)
@@ -447,23 +481,25 @@ struct AuraCatalogLayoutView<
                                     reportedFocusedItemId = itemId
                                     if let matched = items.first(where: { $0.id == itemId }) {
                                         AuraNavigationMemory.shared.recordFocus(tab: tabKey, itemId: itemId, scrollId: itemId)
+                                        if let state = resolvedCardStatesById[itemId] {
+                                            resolvedHeroState = state
+                                        }
                                         scheduleDebouncedHeroUpdate(for: matched)
                                     }
                                 }
+                                .environment(\.auraCatalogArtworkReporter) { itemId, state in
+                                    resolvedCardStatesById[itemId] = state
+                                    let activeId = reportedFocusedItemId ?? focusedItemId ?? items.first?.id
+                                    if itemId == activeId {
+                                        resolvedHeroState = state
+                                    }
+                                }
                                 .padding(.horizontal, horizontalInset)
-                                .padding(.bottom, 64)
+                                .padding(.bottom, 72)
                             }
 
                             extraSectionsBuilder()
                         }
-                        .padding(.top, AuraDesignMetrics.catalogGridTopOffset)
-                    }
-                    .onScrollGeometryChange(for: CGFloat.self) { scrollGeo in
-                        let offset = max(0, scrollGeo.contentOffset.y + scrollGeo.contentInsets.top)
-                        let normalized = min(max(offset / 380.0, 0.0), 1.0)
-                        return (normalized * 60.0).rounded() / 60.0
-                    } action: { _, newProgress in
-                        backdropScrollProgress = newProgress
                     }
                     .scrollClipDisabled()
                     .onAppear {
@@ -498,6 +534,9 @@ struct AuraCatalogLayoutView<
         .onChange(of: focusedItemId) { _, newId in
             guard let newId, let matched = items.first(where: { $0.id == newId }) else { return }
             AuraNavigationMemory.shared.recordFocus(tab: tabKey, itemId: newId, scrollId: newId)
+            if let state = resolvedCardStatesById[newId] {
+                resolvedHeroState = state
+            }
             scheduleDebouncedHeroUpdate(for: matched)
         }
         .onDisappear {
@@ -512,105 +551,14 @@ struct AuraCatalogLayoutView<
         }
     }
 
-    // MARK: - Image-Only Cinematic Hero (No Text, ClearLogo, Badges, or Action Buttons)
-
-    private var heroImageOnlyHeader: some View {
-        let heroHeight = AuraDesignMetrics.catalogHeroHeaderHeight
-        let topOverscanInset: CGFloat = 32
-        let artworkHeight = max(heroHeight - topOverscanInset, 400)
-        let plan = activeHeroCandidatePlan
-        let clampedScroll = min(max(backdropScrollProgress, 0), 1)
-        let dynamicBlur: CGFloat = reduceMotion ? 0 : clampedScroll * 20
-
-        return Group {
-            if let heroURL = plan.urls.first {
-                AuraCachedImage(
-                    url: heroURL,
-                    role: .catalogBackdrop,
-                    targetSize: CGSize(width: 1920, height: heroHeight),
-                    keepPreviousWhileLoading: true,
-                    crossfadeDuration: 0.28,
-                    fallbackURLs: Array(plan.urls.dropFirst()),
-                    presentationIdentity: plan.presentationIdentity,
-                    onImageURLResolved: { resolvedURL in
-                        if lastValidHeroURL != resolvedURL {
-                            lastValidHeroURL = resolvedURL
-                        }
-                    },
-                    onPresentationResolved: { state in
-                        if resolvedHeroState != state {
-                            resolvedHeroState = state
-                        }
-                    }
-                ) { image in
-                    // Full-bleed edge-to-edge hero backdrop anchored at top with TV overscan headroom.
-                    Color.clear
-                        .frame(maxWidth: .infinity, minHeight: artworkHeight, maxHeight: artworkHeight)
-                        .overlay(alignment: .top) {
-                            image
-                                .resizable()
-                                .scaledToFill()
-                        }
-                        .clipped()
-                        .padding(.top, topOverscanInset)
-                } placeholder: {
-                    Rectangle().fill(AuraColorSystem.charcoalCanvas)
-                }
-            } else {
-                Rectangle().fill(AuraColorSystem.charcoalCanvas)
-                    .onAppear {
-                        resolvedHeroState = AuraArtworkResolvedState(
-                            presentationIdentity: plan.presentationIdentity,
-                            resolvedURL: nil,
-                            candidateIndex: nil,
-                            isProvisional: false,
-                            isFinal: true,
-                            isExhausted: true
-                        )
-                    }
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: heroHeight, maxHeight: heroHeight, alignment: .top)
-        .blur(radius: dynamicBlur)
-        .clipped()
-        .overlay(Color.black.opacity(clampedScroll * 0.60))
-        .overlay(
-            LinearGradient(
-                stops: [
-                    .init(color: Color.black.opacity(0.55), location: 0.0),
-                    .init(color: .clear, location: 0.09),
-                    .init(color: .clear, location: 0.56),
-                    .init(color: localizedScrimTint.opacity(0.30), location: 0.68),
-                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.84), location: 0.82),
-                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.96), location: 0.92),
-                    .init(color: AuraColorSystem.charcoalCanvas, location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
-        .mask(
-            LinearGradient(
-                stops: [
-                    .init(color: .white, location: 0.0),
-                    .init(color: .white, location: 0.60),
-                    .init(color: .white.opacity(0.68), location: 0.76),
-                    .init(color: .white.opacity(0.16), location: 0.90),
-                    .init(color: .clear, location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
     private func syncInitialBackdropAndFocusIfNeeded() {
         #if DEBUG
         if Self.debugCatalogFocusArgument == "second", items.indices.contains(1) {
             let second = items[1]
             committedHeroItem = second
+            if let state = resolvedCardStatesById[second.id] {
+                resolvedHeroState = state
+            }
             if !didApplyInitialFocus {
                 didApplyInitialFocus = true
                 focusedItemId = second.id
@@ -623,6 +571,9 @@ struct AuraCatalogLayoutView<
 
         if committedHeroItem == nil, let initial = activeFocusedCatalogItem {
             committedHeroItem = initial
+            if let state = resolvedCardStatesById[initial.id] {
+                resolvedHeroState = state
+            }
             AppThemeCoordinator.shared.updateFocusedArtwork(posterPath: initial.posterPath, backdropPath: initial.backdropPath)
         }
 
