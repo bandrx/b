@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Shared Catalog Card Model (Movies, Series & Collections)
 
-struct AuraCatalogCardModel: Identifiable, Equatable, Sendable {
+struct AuraCatalogCardModel: Identifiable, Hashable, Equatable, Sendable {
     let id: String
     let tmdbId: Int
     let mediaType: String
@@ -305,10 +305,9 @@ enum AuraCatalogHeroFallback {
     }
 }
 
-// MARK: - Unified Catalog Layout View (Image-Only Hero + 4-Column 16:9 Landscape Grid)
+// MARK: - Unified Catalog Layout View (True UIKit UICollectionView 4-Column 16:9 Grid — Identical Focus Engine to Home Rows)
 
 struct AuraCatalogLayoutView<
-    CardContent: View,
     ListContent: View,
     ExtraContent: View,
     EmptyContent: View
@@ -318,39 +317,27 @@ struct AuraCatalogLayoutView<
     let items: [AuraCatalogCardModel]
     let backgroundStyle: String
     var useListMode: Bool = false
-    var onAppearPrefetch: ([AuraCatalogCardModel], Int, CGSize) -> Void
-    @ViewBuilder let cardBuilder: (AuraCatalogCardModel, Int, CGSize, FocusState<String?>.Binding) -> CardContent
+    var hasExtraSections: Bool = false
+    var onSelectItem: (AuraCatalogCardModel) -> Void
+    var onLoadMore: (() -> Void)? = nil
+    var onContextMenuActions: ((AuraCatalogCardModel) -> [AuraCardMenuAction])? = nil
     @ViewBuilder let listBuilder: (FocusState<String?>.Binding) -> ListContent
     @ViewBuilder let extraSectionsBuilder: () -> ExtraContent
     @ViewBuilder let emptyStateBuilder: () -> EmptyContent
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var focusedItemId: String?
     @State private var reportedFocusedItemId: String?
     @Namespace private var catalogFocusNamespace
     @State private var navMemory = AuraNavigationMemory.shared
     @State private var themeCoordinator = AppThemeCoordinator.shared
+    @State private var ratingsNotifier = MDBListRatingCacheNotifier.shared
     @State private var committedHeroItem: AuraCatalogCardModel?
-    @State private var lastValidHeroURL: URL?
     @State private var resolvedHeroState: AuraArtworkResolvedState?
     @State private var resolvedCardStatesById: [String: AuraArtworkResolvedState] = [:]
     @State private var heroUpdateTask: Task<Void, Never>?
     @State private var didApplyInitialFocus: Bool = false
-
-    private var artworkHarmony: AuraArtworkColorHarmony {
-        let extracted = themeCoordinator.focusedGlowColor
-        return AuraArtworkColorHarmony.resolve(
-            from: extracted == .clear ? nil : extracted,
-            reduceTransparency: reduceTransparency
-        )
-    }
-
-    private var localizedScrimTint: Color {
-        guard !reduceTransparency else { return .black }
-        return artworkHarmony.ambientWash
-    }
+    @State private var localFocusRequestTick: Int = 0
 
     private static var debugCatalogFocusArgument: String? {
         #if DEBUG
@@ -388,29 +375,59 @@ struct AuraCatalogLayoutView<
         return items.first
     }
 
-    private var activeHeroCandidatePlan: AuraCatalogHeroCandidatePlan {
-        let targetItem: AuraCatalogCardModel?
-        if let committed = committedHeroItem,
-           let currentMatch = items.first(where: { $0.id == committed.id }) {
-            targetItem = currentMatch
-        } else {
-            targetItem = activeFocusedCatalogItem
-        }
-        return AuraCatalogHeroFallback.candidatePlan(
-            activeItem: targetItem,
-            items: items,
-            lastValidHeroURL: lastValidHeroURL,
-            preferredSize: AuraArtworkRole.catalogBackdrop.preferredTMDBSize,
-            fallbackSizes: AuraArtworkRole.catalogBackdrop.fallbackTMDBSizes,
-            imageURLBuilder: { TMDBService.shared.imageURL(path: $0, size: $1) }
-        )
-    }
+    private func buildParallaxItems(from models: [AuraCatalogCardModel]) -> [AuraParallaxCardItem] {
+        let _ = ratingsNotifier.revision
+        return models.map { model in
+            let resolvedCatalogRating: AuraResolvedRating? = (model.mediaType == "movie")
+                ? MDBListService.shared.cachedMovieRating(tmdbId: model.tmdbId, fallbackVoteAverage: model.rating)
+                : model.rating.flatMap { $0 > 0 ? AuraResolvedRating(value: $0, scale: .ten) : nil }
 
-    private var activeHeroBackdropURL: URL? {
-        activeHeroCandidatePlan.urls.first ?? lastValidHeroURL
+            let subtitle: String = {
+                if model.mediaType == "collection" {
+                    return model.fallbackSubtitle
+                }
+                var parts: [String] = []
+                if let year = model.year, !year.isEmpty {
+                    parts.append(year)
+                }
+                if let r = resolvedCatalogRating, r.value > 0 {
+                    parts.append(r.accessibleScore)
+                } else if let genre = model.genre, !genre.isEmpty {
+                    parts.append(AuraHeroMetadataFormatter.singlePrimaryGenre(from: [genre]) ?? genre)
+                }
+                return parts.isEmpty ? model.fallbackSubtitle : parts.joined(separator: " · ")
+            }()
+
+            let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
+                paths: model.orderedBackdropCandidatePaths,
+                role: .catalogCard
+            )
+            return AuraParallaxCardItem(
+                id: model.id,
+                accessibilityId: model.accessibilityId,
+                accessibilityLabel: "\(model.title), \(subtitle)",
+                accessibilityHint: "Opens \(model.mediaType == "series" ? "series" : "movie") details",
+                candidateURLs: candidateURLs,
+                role: .catalogCard,
+                cropAlignment: .top,
+                placeholderIcon: model.placeholderIcon,
+                title: model.title,
+                subtitle: subtitle,
+                logoPath: model.showTitleLogoOverlay ? model.logoPath : nil,
+                logoMediaType: (model.showTitleLogoOverlay && (model.mediaType == "movie" || model.mediaType == "series")) ? model.mediaType : nil,
+                logoTmdbId: (model.showTitleLogoOverlay && (model.mediaType == "movie" || model.mediaType == "series")) ? model.tmdbId : nil,
+                showCaptionOnlyWhenFocused: false,
+                overlaySpec: AuraParallaxCardOverlaySpec(
+                    isWatched: model.isWatched
+                )
+            )
+        }
     }
 
     var body: some View {
+        let modelsById = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let parallaxItems = buildParallaxItems(from: items)
+
         GeometryReader { geometry in
             let horizontalInset = AuraDesignMetrics.screenHorizontalInset
             let spacing = AuraDesignMetrics.catalogGridSpacing
@@ -422,103 +439,122 @@ struct AuraCatalogLayoutView<
                 spacing: spacing,
                 columns: columnCount
             )
-            let gridColumns = Array(
-                repeating: GridItem(.fixed(cardSize.width), spacing: spacing),
-                count: columnCount
-            )
 
             let catalogCanvasColor: Color = backgroundStyle == AuraBackgroundStyle.oledBlack.rawValue
                 ? Color.black
                 : AuraColorSystem.charcoalCanvas
 
+            let gridView = AuraCompositionalGridView(
+                items: parallaxItems,
+                columns: columnCount,
+                cardSize: cardSize,
+                cornerRadius: AuraDesignMetrics.cardCornerRadius,
+                horizontalSpacing: spacing,
+                verticalSpacing: AuraDesignMetrics.catalogRowVerticalSpacing,
+                horizontalInset: horizontalInset,
+                topInset: 56,
+                bottomInset: 96,
+                isScrollEnabled: !hasExtraSections,
+                accessibilityId: accessibilityId,
+                preferredFocusItemId: resolvedDefaultFocusId,
+                focusRequestTick: localFocusRequestTick &+ navMemory.restoreTick(for: tabKey),
+                onSelect: { cardItem in
+                    if let matched = modelsById[cardItem.id] {
+                        onSelectItem(matched)
+                    }
+                },
+                onFocusItem: { cardItem in
+                    reportedFocusedItemId = cardItem.id
+                    focusedItemId = cardItem.id
+                    if let matched = modelsById[cardItem.id] {
+                        AuraNavigationMemory.shared.recordFocus(tab: tabKey, itemId: cardItem.id, scrollId: cardItem.id)
+                        if let state = resolvedCardStatesById[cardItem.id] {
+                            resolvedHeroState = state
+                        }
+                        scheduleDebouncedHeroUpdate(for: matched)
+                    }
+                },
+                onContextMenu: { cardItem in
+                    guard let model = modelsById[cardItem.id] else { return [] }
+                    var actions: [AuraCardMenuAction] = [
+                        AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                            AuraNavigationMemory.shared.pendingContextNavigation = AuraContextNavigationTarget(
+                                tmdbId: model.tmdbId,
+                                mediaType: model.mediaType,
+                                autoPlay: true,
+                                forcePicker: false,
+                                title: model.title,
+                                posterPath: model.posterPath,
+                                backdropPath: model.backdropPath
+                            )
+                        },
+                        AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                            AuraNavigationMemory.shared.pendingContextNavigation = AuraContextNavigationTarget(
+                                tmdbId: model.tmdbId,
+                                mediaType: model.mediaType,
+                                autoPlay: true,
+                                forcePicker: true,
+                                title: model.title,
+                                posterPath: model.posterPath,
+                                backdropPath: model.backdropPath
+                            )
+                        }
+                    ]
+                    if let extra = onContextMenuActions?(model) {
+                        actions.append(contentsOf: extra)
+                    }
+                    return actions
+                },
+                onResolvedArtworkState: { cardItem, state in
+                    resolvedCardStatesById[cardItem.id] = state
+                    let activeId = reportedFocusedItemId ?? focusedItemId ?? resolvedDefaultFocusId ?? items.first?.id
+                    if cardItem.id == activeId {
+                        resolvedHeroState = state
+                    }
+                },
+                onLoadMore: onLoadMore
+            )
+
             ZStack(alignment: .topLeading) {
-                // Solid #0D1017 charcoal-navy canvas (or OLED Black if selected) — ZERO full-screen backdrop behind grid
+                // Solid #0D1017 charcoal-navy canvas (or OLED Black if selected) — ZERO header & ZERO background backdrop
                 catalogCanvasColor.ignoresSafeArea()
 
-                ScrollViewReader { scrollProxy in
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 36) {
-                            // Clean top-left header: Bold white screen title + subtle muted inline item count
-                            HStack(alignment: .firstTextBaseline, spacing: 14) {
-                                Text(tabKey)
-                                    .font(.system(size: 54, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-
-                                if !items.isEmpty {
-                                    Text("· \(items.count) \(items.count == 1 ? "Item" : "Items")")
-                                        .font(.caption.weight(.medium).monospacedDigit())
-                                        .foregroundStyle(AuraColorSystem.metadataGray)
-                                }
-                            }
-                            .padding(.horizontal, horizontalInset)
-                            .padding(.top, 52)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("catalog-header-\(tabKey.lowercased())")
-
-                            if items.isEmpty {
-                                emptyStateBuilder()
-                                    .padding(.top, 120)
-                            } else if useListMode {
+                if items.isEmpty {
+                    emptyStateBuilder()
+                        .padding(.top, 120)
+                } else if useListMode {
+                    ScrollViewReader { scrollProxy in
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 36) {
                                 listBuilder($focusedItemId)
                                     .padding(.horizontal, horizontalInset)
+                                    .padding(.top, 56)
                                     .padding(.bottom, 64)
-                            } else {
-                                LazyVGrid(
-                                    columns: gridColumns,
-                                    spacing: AuraDesignMetrics.catalogRowVerticalSpacing
-                                ) {
-                                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                                        cardBuilder(item, index, cardSize, $focusedItemId)
-                                            .id(item.id)
-                                            .onAppear {
-                                                onAppearPrefetch(items, index, cardSize)
-                                            }
-                                    }
-                                }
-                                .accessibilityIdentifier(accessibilityId)
-                                .environment(\.auraCatalogFocusReporter) { itemId in
-                                    reportedFocusedItemId = itemId
-                                    if let matched = items.first(where: { $0.id == itemId }) {
-                                        AuraNavigationMemory.shared.recordFocus(tab: tabKey, itemId: itemId, scrollId: itemId)
-                                        if let state = resolvedCardStatesById[itemId] {
-                                            resolvedHeroState = state
-                                        }
-                                        scheduleDebouncedHeroUpdate(for: matched)
-                                    }
-                                }
-                                .environment(\.auraCatalogArtworkReporter) { itemId, state in
-                                    resolvedCardStatesById[itemId] = state
-                                    let activeId = reportedFocusedItemId ?? focusedItemId ?? items.first?.id
-                                    if itemId == activeId {
-                                        resolvedHeroState = state
-                                    }
-                                }
-                                .padding(.horizontal, horizontalInset)
-                                .padding(.bottom, 72)
+                                extraSectionsBuilder()
                             }
-
+                        }
+                        .scrollClipDisabled()
+                        .onChange(of: navMemory.restoreTick(for: tabKey)) { _, _ in
+                            if let scrollTarget = AuraNavigationMemory.shared.lastScrollId(for: tabKey) {
+                                scrollProxy.scrollTo(scrollTarget, anchor: .center)
+                            }
+                            if let focusTarget = AuraNavigationMemory.shared.lastFocusedId(for: tabKey),
+                               items.contains(where: { $0.id == focusTarget }) {
+                                focusedItemId = focusTarget
+                            }
+                        }
+                    }
+                } else if hasExtraSections {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 36) {
+                            gridView
                             extraSectionsBuilder()
                         }
                     }
                     .scrollClipDisabled()
-                    .onAppear {
-                        let movieIds = items.filter { $0.mediaType == "movie" }.map(\.tmdbId)
-                        MDBListService.shared.prefetchMovieRatings(tmdbIds: movieIds, limit: 12)
-                    }
-                    .onChange(of: items.count) { _, _ in
-                        let movieIds = items.filter { $0.mediaType == "movie" }.map(\.tmdbId)
-                        MDBListService.shared.prefetchMovieRatings(tmdbIds: movieIds, limit: 12)
-                    }
-                    .onChange(of: navMemory.restoreTick(for: tabKey)) { _, _ in
-                        if let scrollTarget = AuraNavigationMemory.shared.lastScrollId(for: tabKey) {
-                            scrollProxy.scrollTo(scrollTarget, anchor: .center)
-                        }
-                        if let focusTarget = AuraNavigationMemory.shared.lastFocusedId(for: tabKey),
-                           items.contains(where: { $0.id == focusTarget }) {
-                            focusedItemId = focusTarget
-                        }
-                    }
+                } else {
+                    gridView
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
@@ -526,18 +562,16 @@ struct AuraCatalogLayoutView<
         .focusScope(catalogFocusNamespace)
         .defaultFocus($focusedItemId, resolvedDefaultFocusId)
         .onAppear {
+            let movieIds = items.filter { $0.mediaType == "movie" }.map(\.tmdbId)
+            MDBListService.shared.prefetchMovieRatings(tmdbIds: movieIds, limit: 12)
             syncInitialBackdropAndFocusIfNeeded()
+        }
+        .onChange(of: items.count) { _, _ in
+            let movieIds = items.filter { $0.mediaType == "movie" }.map(\.tmdbId)
+            MDBListService.shared.prefetchMovieRatings(tmdbIds: movieIds, limit: 12)
         }
         .task(id: items.first?.id) {
             syncInitialBackdropAndFocusIfNeeded()
-        }
-        .onChange(of: focusedItemId) { _, newId in
-            guard let newId, let matched = items.first(where: { $0.id == newId }) else { return }
-            AuraNavigationMemory.shared.recordFocus(tab: tabKey, itemId: newId, scrollId: newId)
-            if let state = resolvedCardStatesById[newId] {
-                resolvedHeroState = state
-            }
-            scheduleDebouncedHeroUpdate(for: matched)
         }
         .onDisappear {
             heroUpdateTask?.cancel()
@@ -562,6 +596,8 @@ struct AuraCatalogLayoutView<
             if !didApplyInitialFocus {
                 didApplyInitialFocus = true
                 focusedItemId = second.id
+                reportedFocusedItemId = second.id
+                localFocusRequestTick &+= 1
                 AuraNavigationMemory.shared.recordFocus(tab: tabKey, itemId: second.id, scrollId: second.id)
             }
             AppThemeCoordinator.shared.updateFocusedArtwork(posterPath: second.posterPath, backdropPath: second.backdropPath)
@@ -582,6 +618,7 @@ struct AuraCatalogLayoutView<
             if focusedItemId == nil {
                 focusedItemId = target
             }
+            localFocusRequestTick &+= 1
         }
     }
 

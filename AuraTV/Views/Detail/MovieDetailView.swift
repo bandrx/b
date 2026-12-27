@@ -51,6 +51,8 @@ struct MovieDetailView: View {
     @State private var playerViewModel = PlayerViewModel()
     @State private var movieImdbId: String?
     @State private var recommendedMovieTarget: TMDBMovie?
+    @State private var selectedCollectionPart: TMDBMovie?
+    @State private var selectedSimilarMovie: TMDBMovie?
 
     private var customArtwork: CustomArtwork? {
         let key = CustomArtwork.makeKey(tmdbId: tmdbId, mediaType: "movie")
@@ -578,62 +580,77 @@ struct MovieDetailView: View {
             : (viewModel.movieDetail?.belongsToCollection?.name ?? "")
 
         if parts.count > 1, !collectionTitle.isEmpty {
-            VStack(alignment: .leading, spacing: 18) {
+            let partsById = Dictionary(parts.map { ("collection_movie_\($0.id)", $0) }, uniquingKeysWith: { first, _ in first })
+            let cardItems: [AuraParallaxCardItem] = parts.map { part in
+                let resolvedPartRating = MDBListService.shared.cachedMovieRating(
+                    tmdbId: part.id,
+                    fallbackVoteAverage: part.voteAverage
+                )
+                let year = part.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
+                let subtitle = AuraMediaMetadataLineView.accessibleText(
+                    year: year,
+                    rating: resolvedPartRating?.value,
+                    ratingScale: resolvedPartRating?.scale ?? .ten,
+                    genre: nil,
+                    fallbackText: part.id == tmdbId ? "Current" : "Movie",
+                    placement: .afterYear
+                )
+                let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
+                    paths: [part.backdropPath, part.posterPath],
+                    role: .shelfCard
+                )
+                return AuraParallaxCardItem(
+                    id: "collection_movie_\(part.id)",
+                    accessibilityId: "card-collection-movie-\(part.id)",
+                    accessibilityLabel: "\(part.title), \(subtitle)",
+                    accessibilityHint: part.id == tmdbId ? "Current title" : "Opens details",
+                    candidateURLs: candidateURLs,
+                    role: .shelfCard,
+                    cropAlignment: .top,
+                    placeholderIcon: "film",
+                    title: part.title,
+                    subtitle: subtitle,
+                    logoPath: nil,
+                    logoMediaType: "movie",
+                    logoTmdbId: part.id,
+                    overlaySpec: AuraParallaxCardOverlaySpec(
+                        topLeadingBadge: part.id == tmdbId ? "This Film" : nil
+                    )
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Part of \(collectionTitle)")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 80)
+                    .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: AuraDesignMetrics.detailShelfCardSpacing) {
-                        ForEach(Array(parts.enumerated()), id: \.element.id) { idx, part in
-                            let partZoomId = "zoom_collection_\(tmdbId)_movie_\(part.id)"
-                            let resolvedPartRating = MDBListService.shared.cachedMovieRating(
-                                tmdbId: part.id,
-                                fallbackVoteAverage: part.voteAverage
-                            )
-                            AuraDetailShelfRecommendationCard(
-                                title: part.title,
-                                year: part.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
-                                rating: resolvedPartRating?.value,
-                                ratingScale: resolvedPartRating?.scale ?? .ten,
-                                genre: nil,
-                                fallbackSubtitle: part.id == tmdbId ? "Current" : "Movie",
-                                backdropPath: part.backdropPath,
-                                posterPath: part.posterPath,
-                                badgeText: part.id == tmdbId ? "This Film" : nil,
-                                cardSize: AuraDesignMetrics.detailShelfCardSize,
-                                isCurrentTitle: part.id == tmdbId,
-                                accessibilityId: "card-collection-movie-\(part.id)",
-                                zoomSourceID: partZoomId
-                            ) {
-                                MovieDetailView(
-                                    tmdbId: part.id,
-                                    initialTitle: part.title,
-                                    initialOverview: part.overview,
-                                    initialPosterPath: part.posterPath,
-                                    initialBackdropPath: part.backdropPath,
-                                    initialYear: part.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
-                                    initialVoteAverage: part.voteAverage,
-                                    zoomSourceID: partZoomId
-                                )
-                            }
-                            .onAppear {
-                                AuraImageCache.shared.prefetchWindow(
-                                    items: parts,
-                                    currentIndex: idx,
-                                    lookahead: 6,
-                                    role: .shelfCard
-                                ) { candidate in
-                                    AuraArtworkURLBuilder.primaryURL(path: candidate.backdropPath ?? candidate.posterPath, role: .shelfCard)
-                                }
-                            }
+                AuraCompositionalShelfView(
+                    items: cardItems,
+                    cardSize: AuraDesignMetrics.detailShelfCardSize,
+                    cornerRadius: AuraDesignMetrics.cardCornerRadius,
+                    spacing: AuraDesignMetrics.detailShelfCardSpacing,
+                    horizontalInset: AuraDesignMetrics.screenHorizontalInset,
+                    topInset: 18,
+                    bottomInset: 24,
+                    hasExternalCaption: true,
+                    onSelect: { cardItem in
+                        if let part = partsById[cardItem.id], part.id != tmdbId {
+                            selectedCollectionPart = part
                         }
                     }
-                    .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-                    .padding(.vertical, 14)
-                }
-                .scrollClipDisabled()
+                )
+            }
+            .navigationDestination(item: $selectedCollectionPart) { part in
+                MovieDetailView(
+                    tmdbId: part.id,
+                    initialTitle: part.title,
+                    initialOverview: part.overview,
+                    initialPosterPath: part.posterPath,
+                    initialBackdropPath: part.backdropPath,
+                    initialYear: part.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
+                    initialVoteAverage: part.voteAverage
+                )
             }
         }
     }
@@ -646,60 +663,75 @@ struct MovieDetailView: View {
         let collectionIds = Set(viewModel.collectionParts.map(\.id))
         let similar = viewModel.similarMovies.filter { $0.id != tmdbId && !collectionIds.contains($0.id) }
         if !similar.isEmpty {
-            VStack(alignment: .leading, spacing: 18) {
+            let similarById = Dictionary(similar.map { ("similar_movie_\($0.id)", $0) }, uniquingKeysWith: { first, _ in first })
+            let cardItems: [AuraParallaxCardItem] = Array(similar.enumerated()).map { idx, item in
+                let resolvedSimilarRating = MDBListService.shared.cachedMovieRating(
+                    tmdbId: item.id,
+                    fallbackVoteAverage: item.voteAverage
+                )
+                let year = item.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
+                let genre = TMDBGenres.movieGenreNames(for: item.genreIds).first
+                let subtitle = AuraMediaMetadataLineView.accessibleText(
+                    year: year,
+                    rating: resolvedSimilarRating?.value,
+                    ratingScale: resolvedSimilarRating?.scale ?? .ten,
+                    genre: genre,
+                    fallbackText: "Movie",
+                    placement: .afterYear
+                )
+                let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
+                    paths: [item.backdropPath, item.posterPath],
+                    role: .shelfCard
+                )
+                return AuraParallaxCardItem(
+                    id: "similar_movie_\(item.id)",
+                    accessibilityId: idx == 0 ? "detail-first-similar-card" : "card-similar-movie-\(item.id)",
+                    accessibilityLabel: "\(item.title), \(subtitle)",
+                    accessibilityHint: "Opens details",
+                    candidateURLs: candidateURLs,
+                    role: .shelfCard,
+                    cropAlignment: .top,
+                    placeholderIcon: "film",
+                    title: item.title,
+                    subtitle: subtitle,
+                    logoPath: nil,
+                    logoMediaType: "movie",
+                    logoTmdbId: item.id
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
                 Text("More Like This")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: AuraDesignMetrics.detailShelfCardSpacing) {
-                        ForEach(Array(similar.enumerated()), id: \.element.id) { idx, item in
-                            let similarZoomId = "zoom_similar_\(tmdbId)_movie_\(item.id)"
-                            let resolvedSimilarRating = MDBListService.shared.cachedMovieRating(
-                                tmdbId: item.id,
-                                fallbackVoteAverage: item.voteAverage
-                            )
-                            AuraDetailShelfRecommendationCard(
-                                title: item.title,
-                                year: item.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
-                                rating: resolvedSimilarRating?.value,
-                                ratingScale: resolvedSimilarRating?.scale ?? .ten,
-                                genre: TMDBGenres.movieGenreNames(for: item.genreIds).first,
-                                fallbackSubtitle: "Movie",
-                                backdropPath: item.backdropPath,
-                                posterPath: item.posterPath,
-                                cardSize: AuraDesignMetrics.detailShelfCardSize,
-                                accessibilityId: idx == 0 ? "detail-first-similar-card" : "card-similar-movie-\(item.id)",
-                                zoomSourceID: similarZoomId
-                            ) {
-                                MovieDetailView(
-                                    tmdbId: item.id,
-                                    initialTitle: item.title,
-                                    initialOverview: item.overview,
-                                    initialPosterPath: item.posterPath,
-                                    initialBackdropPath: item.backdropPath,
-                                    initialYear: item.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
-                                    initialVoteAverage: item.voteAverage,
-                                    zoomSourceID: similarZoomId
-                                )
-                            }
-                            .onAppear {
-                                AuraImageCache.shared.prefetchWindow(
-                                    items: similar,
-                                    currentIndex: idx,
-                                    lookahead: 6,
-                                    role: .shelfCard
-                                ) { candidate in
-                                    AuraArtworkURLBuilder.primaryURL(path: candidate.backdropPath ?? candidate.posterPath, role: .shelfCard)
-                                }
-                            }
+                AuraCompositionalShelfView(
+                    items: cardItems,
+                    cardSize: AuraDesignMetrics.detailShelfCardSize,
+                    cornerRadius: AuraDesignMetrics.cardCornerRadius,
+                    spacing: AuraDesignMetrics.detailShelfCardSpacing,
+                    horizontalInset: AuraDesignMetrics.screenHorizontalInset,
+                    topInset: 18,
+                    bottomInset: 24,
+                    hasExternalCaption: true,
+                    onSelect: { cardItem in
+                        if let item = similarById[cardItem.id] {
+                            selectedSimilarMovie = item
                         }
                     }
-                    .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-                    .padding(.vertical, 14)
-                }
-                .scrollClipDisabled()
+                )
+            }
+            .navigationDestination(item: $selectedSimilarMovie) { item in
+                MovieDetailView(
+                    tmdbId: item.id,
+                    initialTitle: item.title,
+                    initialOverview: item.overview,
+                    initialPosterPath: item.posterPath,
+                    initialBackdropPath: item.backdropPath,
+                    initialYear: item.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
+                    initialVoteAverage: item.voteAverage
+                )
             }
         }
     }

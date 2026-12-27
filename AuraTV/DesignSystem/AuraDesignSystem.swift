@@ -412,6 +412,139 @@ struct AuraTactilePlatterFreeButtonStyle: ButtonStyle {
     }
 }
 
+/// Shared sleek rounded dark glass popover container unifying Player HUD menus (`Aa`, `i`, Subtitle Search)
+/// with tvOS 27.2's native `Menu` visual language (large 34pt corner radius, zero heavy inner divider boxes).
+struct AuraPlayerMenuContainer<Content: View>: View {
+    let width: CGFloat
+    var cornerRadius: CGFloat = 34
+    @ViewBuilder var content: () -> Content
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
+        VStack(alignment: .leading, spacing: 10) {
+            content()
+        }
+        .padding(22)
+        .frame(width: width)
+        .background {
+            if reduceTransparency {
+                shape.fill(AuraColorSystem.reducedTransparencySurface)
+            } else {
+                ZStack {
+                    shape
+                        .fill(.regularMaterial)
+                        .environment(\.colorScheme, .dark)
+                    shape.fill(Color.black.opacity(0.42))
+                }
+            }
+        }
+        .overlay(shape.strokeBorder(Color.white.opacity(0.11), lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.60), radius: 34, y: 14)
+    }
+}
+
+/// Shared borderless Player HUD menu row guaranteeing razor-sharp dark ink (`#111318`) on solid white focus pills
+/// and completely flat transparent styling when unfocused (zero competing tvOS highlight plates or white-on-white text).
+struct AuraPlayerMenuRow: View {
+    var leadingIcon: String? = nil
+    var isSelectedCheckmark: Bool = false
+    var reserveLeadingSlot: Bool = false
+    let title: String
+    var trailingValue: String? = nil
+    var swatchColor: Color? = nil
+    var showChevron: Bool = false
+    var centered: Bool = false
+    let isFocused: Bool
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let focusedInk = Color(red: 17.0 / 255.0, green: 19.0 / 255.0, blue: 24.0 / 255.0)
+
+    var body: some View {
+        let rowShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let primaryInk: Color = isFocused ? Self.focusedInk : .white
+        let secondaryInk: Color = isFocused ? Self.focusedInk.opacity(0.80) : Color.white.opacity(0.66)
+
+        Button(action: action) {
+            Group {
+                if centered {
+                    Text(title)
+                        .font(.system(size: 20, weight: isFocused ? .semibold : .medium))
+                        .foregroundStyle(primaryInk)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .center)
+                } else {
+                    HStack(spacing: 12) {
+                        if let leadingIcon {
+                            Image(systemName: leadingIcon)
+                                .font(.system(size: 19, weight: .medium))
+                                .foregroundStyle(primaryInk)
+                                .frame(width: 24)
+                        } else if isSelectedCheckmark {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(primaryInk)
+                                .frame(width: 24)
+                        } else if reserveLeadingSlot {
+                            Spacer().frame(width: 24)
+                        }
+
+                        Text(title)
+                            .font(.system(size: 21, weight: isFocused ? .semibold : .medium))
+                            .foregroundStyle(primaryInk)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+
+                        Spacer(minLength: 10)
+
+                        HStack(spacing: 8) {
+                            if let swatchColor {
+                                Circle()
+                                    .fill(swatchColor)
+                                    .frame(width: 18, height: 18)
+                                    .overlay(
+                                        Circle().stroke(
+                                            isFocused ? Color.black.opacity(0.35) : Color.white.opacity(0.35),
+                                            lineWidth: 1
+                                        )
+                                    )
+                            }
+
+                            if let trailingValue, !trailingValue.isEmpty {
+                                Text(trailingValue)
+                                    .font(.system(size: 19, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(secondaryInk)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+
+                            if showChevron {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(secondaryInk)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                }
+            }
+            .background(
+                rowShape.fill(isFocused ? Color.white : Color.white.opacity(0.001))
+            )
+            .contentShape(rowShape)
+            .scaleEffect(isFocused && !reduceMotion ? 1.02 : 1.0)
+            .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
+        }
+        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
+        .focusEffectDisabled()
+    }
+}
+
 /// Top-left dark navigation back pill (`< [icon] Title`, matching `< Q Search` and `< ⚙ Settings`), synced with tvOS `Menu`.
 struct AuraNavigationBackPill: View {
     let title: String
@@ -2917,11 +3050,13 @@ struct AuraCompositionalGridView: UIViewRepresentable {
     var topInset: CGFloat = 32
     var bottomInset: CGFloat = 96
     var isScrollEnabled: Bool = true
+    var accessibilityId: String? = nil
     var preferredFocusItemId: String? = nil
     var focusRequestTick: Int = 0
     let onSelect: (AuraParallaxCardItem) -> Void
     var onFocusItem: ((AuraParallaxCardItem) -> Void)? = nil
     var onContextMenu: ((AuraParallaxCardItem) -> [AuraCardMenuAction])? = nil
+    var onResolvedArtworkState: ((AuraParallaxCardItem, AuraArtworkResolvedState) -> Void)? = nil
     var onLoadMore: (() -> Void)? = nil
     var onScrollOffsetChanged: ((CGFloat) -> Void)? = nil
 
@@ -2944,6 +3079,7 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         var onSelect: (AuraParallaxCardItem) -> Void = { _ in }
         var onFocusItem: ((AuraParallaxCardItem) -> Void)?
         var onContextMenu: ((AuraParallaxCardItem) -> [AuraCardMenuAction])?
+        var onResolvedArtworkState: ((AuraParallaxCardItem, AuraArtworkResolvedState) -> Void)?
         var onLoadMore: (() -> Void)?
         var onScrollOffsetChanged: ((CGFloat) -> Void)?
         var dataSource: UICollectionViewDiffableDataSource<Int, String>?
@@ -2986,6 +3122,9 @@ struct AuraCompositionalGridView: UIViewRepresentable {
                 },
                 onContextMenuActions: onContextMenu.map { provider in
                     { provider(item) }
+                },
+                onResolvedArtworkState: { [weak self] state in
+                    self?.onResolvedArtworkState?(item, state)
                 }
             )
         }
@@ -3064,8 +3203,8 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         return UICollectionViewCompositionalLayout(section: section)
     }
 
-    func makeUIView(context: Context) -> UICollectionView {
-        let collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
+    func makeUIView(context: Context) -> AuraFocusCollectionView {
+        let collectionView = AuraFocusCollectionView(frame: .zero, collectionViewLayout: makeLayout())
         collectionView.backgroundColor = .clear
         collectionView.clipsToBounds = false
         collectionView.showsVerticalScrollIndicator = false
@@ -3074,6 +3213,7 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         collectionView.remembersLastFocusedIndexPath = true
         collectionView.isPrefetchingEnabled = true
         collectionView.contentInsetAdjustmentBehavior = .never
+        collectionView.accessibilityIdentifier = accessibilityId
         collectionView.register(
             AuraCompositionalCardCell.self,
             forCellWithReuseIdentifier: AuraCompositionalCardCell.reuseIdentifier
@@ -3089,7 +3229,7 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         "\(columns)|\(Int(cardSize.width))x\(Int(cardSize.height))|\(Int(horizontalSpacing))|\(Int(verticalSpacing))|\(Int(topInset))|\(Int(horizontalInset))"
     }
 
-    func updateUIView(_ collectionView: UICollectionView, context: Context) {
+    func updateUIView(_ collectionView: AuraFocusCollectionView, context: Context) {
         let coord = context.coordinator
         let previousById = coord.itemsById
         var seenIds = Set<String>()
@@ -3102,6 +3242,8 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         coord.onSelect = onSelect
         coord.onFocusItem = onFocusItem
         coord.onContextMenu = onContextMenu
+        coord.onResolvedArtworkState = onResolvedArtworkState
+        collectionView.accessibilityIdentifier = accessibilityId
         let shelfEnabled = context.environment.isEnabled
         for visibleCell in collectionView.visibleCells {
             if let cardCell = visibleCell as? AuraCompositionalCardCell {
@@ -3149,15 +3291,26 @@ struct AuraCompositionalGridView: UIViewRepresentable {
             coord.lastFocusTick = focusRequestTick
             let ip = IndexPath(item: idx, section: 0)
             coord.requestedFocusIndexPath = ip
-            if isScrollEnabled {
+            collectionView.pendingPreferredFocusIndexPath = ip
+            collectionView.layoutIfNeeded()
+            if isScrollEnabled && !collectionView.indexPathsForVisibleItems.contains(ip) {
                 collectionView.scrollToItem(at: ip, at: .centeredVertically, animated: false)
+                collectionView.layoutIfNeeded()
             }
-            collectionView.setNeedsFocusUpdate()
-            collectionView.updateFocusIfNeeded()
+            if let cell = collectionView.cellForItem(at: ip) as? AuraCompositionalCardCell {
+                collectionView.explicitPreferredFocusView = cell.hostView.cardControl
+            }
+            DispatchQueue.main.async {
+                if let cell = collectionView.cellForItem(at: ip) as? AuraCompositionalCardCell {
+                    collectionView.explicitPreferredFocusView = cell.hostView.cardControl
+                }
+                collectionView.setNeedsFocusUpdate()
+                collectionView.updateFocusIfNeeded()
+            }
         }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UICollectionView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: AuraFocusCollectionView, context: Context) -> CGSize? {
         if isScrollEnabled {
             return nil
         }

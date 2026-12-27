@@ -22,6 +22,7 @@ struct SearchView: View {
 
     enum SearchFocusTarget: Hashable {
         case backPill
+        case queryField
         case key(String)
         case clear
         case retry
@@ -75,7 +76,7 @@ struct SearchView: View {
 
     private var isFocusInKeyboardOrTop: Bool {
         switch focusedItem {
-        case .key, .backPill, .none:
+        case .queryField, .key, .backPill, .none:
             return true
         case .result, .clear, .retry, .recent:
             return false
@@ -155,7 +156,7 @@ struct SearchView: View {
             }
         }
         .ignoresSafeArea()
-        .defaultFocus($focusedItem, .key(lastFocusedKeyId))
+        .defaultFocus($focusedItem, .queryField)
         .onExitCommand {
             handleMenuExit()
         }
@@ -199,29 +200,42 @@ struct SearchView: View {
         }
     }
 
-    // MARK: - Top Floating Query Display (No Box, No Border)
+    // MARK: - Top Native TextField Query Header (Restores iPhone Continuity Keyboard & Siri Dictation)
 
     private var floatingQueryHeader: some View {
-        HStack(spacing: 22) {
+        let isFieldFocused = focusedItem == .queryField
+        return HStack(spacing: 22) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 36, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.42))
+                .font(.system(size: 34, weight: .medium))
+                .foregroundStyle(isFieldFocused ? Color.white.opacity(0.88) : Color.white.opacity(0.42))
                 .accessibilityHidden(true)
 
-            Text(viewModel.query.isEmpty ? "Titles, networks, studios, franchises" : viewModel.query)
-                .font(.system(size: 40, weight: .bold))
-                .foregroundStyle(viewModel.query.isEmpty ? Color.white.opacity(0.24) : Color.white.opacity(0.88))
-                .lineLimit(1)
-                .truncationMode(.head)
-
-            Spacer()
+            TextField(
+                "",
+                text: Binding(
+                    get: { viewModel.query },
+                    set: { viewModel.query = $0 }
+                ),
+                prompt: Text("Titles, networks, studios, franchises")
+                    .foregroundStyle(Color.white.opacity(0.28))
+            )
+            .font(.system(size: 38, weight: .bold))
+            .foregroundStyle(Color.white.opacity(0.94))
+            .submitLabel(.search)
+            .autocorrectionDisabled(true)
+            .textInputAutocapitalization(.never)
+            .focused($focusedItem, equals: .queryField)
+            .accessibilityIdentifier("search-query-display")
+            .accessibilityLabel("Search query")
+            .accessibilityValue(viewModel.query)
         }
-        .frame(height: 52, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isStaticText)
-        .accessibilityIdentifier("search-query-display")
-        .accessibilityLabel("Search query")
-        .accessibilityValue(viewModel.query)
+        .frame(height: 62, alignment: .leading)
+        .focusSection()
+        .onMoveCommand { direction in
+            if direction == .left {
+                onOpenSidebar?()
+            }
+        }
     }
 
     // MARK: - Single-Row Horizontal Keyboard (Matches Reference Screenshot)
@@ -597,7 +611,7 @@ struct SearchView: View {
             }
         }
         if focusedItem == nil {
-            focusedItem = .key(lastFocusedKeyId)
+            focusedItem = .queryField
         }
     }
 

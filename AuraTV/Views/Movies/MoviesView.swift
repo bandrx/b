@@ -10,6 +10,7 @@ struct MoviesView: View {
 
     let viewModel: MoviesViewModel
     @State private var catalogPrefs = AuraCatalogPreferences.shared
+    @State private var selectedMovieModel: AuraCatalogCardModel?
 
     init(viewModel: MoviesViewModel) {
         self.viewModel = viewModel
@@ -100,43 +101,23 @@ struct MoviesView: View {
             items: models,
             backgroundStyle: backgroundStyle,
             useListMode: useListLayout,
-            onAppearPrefetch: { allModels, index, _ in
-                AuraImageCache.shared.prefetchWindow(
-                    items: allModels,
-                    currentIndex: index,
-                    lookahead: 8,
-                    role: .catalogCard
-                ) { model in
-                    AuraArtworkURLBuilder.primaryURL(path: model.heroImagePath, role: .catalogCard)
-                }
-                if index >= max(0, allModels.count - 4),
-                   viewModel.hasMorePages(for: viewModel.selectedCategory) {
+            hasExtraSections: !viewModel.addonMovieCatalogs.isEmpty,
+            onSelectItem: { model in
+                selectedMovieModel = model
+            },
+            onLoadMore: {
+                if viewModel.hasMorePages(for: viewModel.selectedCategory) {
                     Task {
                         await viewModel.loadCategory(category: viewModel.selectedCategory)
                     }
                 }
             },
-            cardBuilder: { model, _, cardSize, focusedBinding in
-                let movie = moviesById[model.tmdbId]
-                AuraLandscapeMediaCard(
-                    model: model,
-                    cardSize: cardSize,
-                    focusedItem: focusedBinding
-                ) {
-                    MovieDetailView(
-                        tmdbId: model.tmdbId,
-                        initialTitle: model.title,
-                        initialOverview: movie?.overview,
-                        initialPosterPath: model.posterPath,
-                        initialBackdropPath: model.backdropPath,
-                        initialLogoPath: model.logoPath,
-                        initialYear: model.year,
-                        initialVoteAverage: model.rating
-                    )
-                } extraMenuContent: {
-                    movieSecondaryMenuContent
-                }
-                .id(model.id)
+            onContextMenuActions: { _ in
+                [
+                    AuraCardMenuAction(title: "Refresh Library", systemImage: "arrow.clockwise") {
+                        AuraLibraryRefreshCoordinator.shared.requestRefresh()
+                    }
+                ]
             },
             listBuilder: { focusedBinding in
                 LazyVStack(spacing: 18) {
@@ -183,6 +164,19 @@ struct MoviesView: View {
                 EmptyView()
             }
         )
+        .navigationDestination(item: $selectedMovieModel) { model in
+            let movie = moviesById[model.tmdbId]
+            MovieDetailView(
+                tmdbId: model.tmdbId,
+                initialTitle: model.title,
+                initialOverview: movie?.overview,
+                initialPosterPath: model.posterPath,
+                initialBackdropPath: model.backdropPath,
+                initialLogoPath: model.logoPath,
+                initialYear: model.year,
+                initialVoteAverage: model.rating
+            )
+        }
         .task {
             await viewModel.loadMovies()
         }

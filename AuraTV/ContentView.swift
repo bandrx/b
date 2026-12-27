@@ -771,9 +771,10 @@ private struct AuraFloatingSidebarPanel: View {
             panelShape.strokeBorder(Color.white.opacity(0.09), lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.76), radius: 36, x: 14, y: 12)
-        .padding(.leading, 40)
-        .padding(.top, 48)
+        .padding(.leading, 36)
+        .padding(.top, 36)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .ignoresSafeArea()
         .focusScope(namespace)
         .defaultFocus(focusedTab, selectedTab)
         .onMoveCommand { direction in

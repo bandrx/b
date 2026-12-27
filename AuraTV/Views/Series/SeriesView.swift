@@ -10,6 +10,7 @@ struct SeriesView: View {
 
     let viewModel: SeriesViewModel
     @State private var catalogPrefs = AuraCatalogPreferences.shared
+    @State private var selectedSeriesModel: AuraCatalogCardModel?
 
     init(viewModel: SeriesViewModel) {
         self.viewModel = viewModel
@@ -86,43 +87,23 @@ struct SeriesView: View {
             accessibilityId: "series-catalog-grid",
             items: models,
             backgroundStyle: backgroundStyle,
-            onAppearPrefetch: { allModels, index, _ in
-                AuraImageCache.shared.prefetchWindow(
-                    items: allModels,
-                    currentIndex: index,
-                    lookahead: 8,
-                    role: .catalogCard
-                ) { model in
-                    AuraArtworkURLBuilder.primaryURL(path: model.heroImagePath, role: .catalogCard)
-                }
-                if index >= max(0, allModels.count - 4),
-                   viewModel.hasMorePages(for: viewModel.selectedCategory) {
+            hasExtraSections: !viewModel.addonSeriesCatalogs.isEmpty,
+            onSelectItem: { model in
+                selectedSeriesModel = model
+            },
+            onLoadMore: {
+                if viewModel.hasMorePages(for: viewModel.selectedCategory) {
                     Task {
                         await viewModel.loadCategory(category: viewModel.selectedCategory)
                     }
                 }
             },
-            cardBuilder: { model, _, cardSize, focusedBinding in
-                let series = seriesById[model.tmdbId]
-                AuraLandscapeMediaCard(
-                    model: model,
-                    cardSize: cardSize,
-                    focusedItem: focusedBinding
-                ) {
-                    SeriesDetailView(
-                        tmdbId: model.tmdbId,
-                        initialTitle: model.title,
-                        initialOverview: series?.overview,
-                        initialPosterPath: model.posterPath,
-                        initialBackdropPath: model.backdropPath,
-                        initialLogoPath: model.logoPath,
-                        initialYear: model.year,
-                        initialVoteAverage: model.rating
-                    )
-                } extraMenuContent: {
-                    seriesSecondaryMenuContent
-                }
-                .id(model.id)
+            onContextMenuActions: { _ in
+                [
+                    AuraCardMenuAction(title: "Refresh Library", systemImage: "arrow.clockwise") {
+                        AuraLibraryRefreshCoordinator.shared.requestRefresh()
+                    }
+                ]
             },
             listBuilder: { _ in EmptyView() },
             extraSectionsBuilder: {
@@ -142,6 +123,19 @@ struct SeriesView: View {
                 EmptyView()
             }
         )
+        .navigationDestination(item: $selectedSeriesModel) { model in
+            let series = seriesById[model.tmdbId]
+            SeriesDetailView(
+                tmdbId: model.tmdbId,
+                initialTitle: model.title,
+                initialOverview: series?.overview,
+                initialPosterPath: model.posterPath,
+                initialBackdropPath: model.backdropPath,
+                initialLogoPath: model.logoPath,
+                initialYear: model.year,
+                initialVoteAverage: model.rating
+            )
+        }
         .task {
             await viewModel.loadSeries()
         }

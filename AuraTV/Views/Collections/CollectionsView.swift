@@ -53,6 +53,7 @@ struct CollectionsView: View {
 
     @State private var catalogPrefs = AuraCatalogPreferences.shared
     @State private var metadataCache: [String: WatchlistDisplayMetadata] = [:]
+    @State private var selectedCollectionModel: AuraCatalogCardModel?
 
     private var watchedKeys: Set<String> {
         Set(historyItems.filter(\.isCompleted).map { CustomArtwork.makeKey(tmdbId: $0.tmdbId, mediaType: $0.mediaType) })
@@ -167,45 +168,15 @@ struct CollectionsView: View {
             accessibilityId: "collections-catalog-grid",
             items: models,
             backgroundStyle: backgroundStyle,
-            onAppearPrefetch: { allModels, index, _ in
-                AuraImageCache.shared.prefetchWindow(
-                    items: allModels,
-                    currentIndex: index,
-                    lookahead: 6,
-                    role: .catalogCard
-                ) { model in
-                    AuraArtworkURLBuilder.primaryURL(path: model.heroImagePath, role: .catalogCard)
-                }
+            onSelectItem: { model in
+                selectedCollectionModel = model
             },
-            cardBuilder: { model, _, cardSize, focusedBinding in
-                AuraLandscapeMediaCard(
-                    model: model,
-                    cardSize: cardSize,
-                    focusedItem: focusedBinding
-                ) {
-                    if model.mediaType == "series" {
-                        SeriesDetailView(
-                            tmdbId: model.tmdbId,
-                            initialTitle: model.title,
-                            initialPosterPath: model.posterPath,
-                            initialBackdropPath: model.backdropPath,
-                            initialYear: model.year,
-                            initialVoteAverage: model.rating
-                        )
-                    } else {
-                        MovieDetailView(
-                            tmdbId: model.tmdbId,
-                            initialTitle: model.title,
-                            initialPosterPath: model.posterPath,
-                            initialBackdropPath: model.backdropPath,
-                            initialYear: model.year,
-                            initialVoteAverage: model.rating
-                        )
+            onContextMenuActions: { _ in
+                [
+                    AuraCardMenuAction(title: "Refresh Library", systemImage: "arrow.clockwise") {
+                        AuraLibraryRefreshCoordinator.shared.requestRefresh()
                     }
-                } extraMenuContent: {
-                    collectionsSecondaryMenuContent
-                }
-                .id(model.id)
+                ]
             },
             listBuilder: { _ in EmptyView() },
             extraSectionsBuilder: { EmptyView() },
@@ -213,6 +184,27 @@ struct CollectionsView: View {
                 emptyWatchlistView
             }
         )
+        .navigationDestination(item: $selectedCollectionModel) { model in
+            if model.mediaType == "series" {
+                SeriesDetailView(
+                    tmdbId: model.tmdbId,
+                    initialTitle: model.title,
+                    initialPosterPath: model.posterPath,
+                    initialBackdropPath: model.backdropPath,
+                    initialYear: model.year,
+                    initialVoteAverage: model.rating
+                )
+            } else {
+                MovieDetailView(
+                    tmdbId: model.tmdbId,
+                    initialTitle: model.title,
+                    initialPosterPath: model.posterPath,
+                    initialBackdropPath: model.backdropPath,
+                    initialYear: model.year,
+                    initialVoteAverage: model.rating
+                )
+            }
+        }
         .onChange(of: watchlist.map { "collection_\(CustomArtwork.makeKey(tmdbId: $0.tmdbId, mediaType: $0.mediaType))" }) { _, validIds in
             if AuraNavigationMemory.shared.reconcileFocusedItem(tab: "Collections", prefix: "collection_", validIds: validIds) {
                 AuraNavigationMemory.shared.requestRestoreFocus(for: "Collections")

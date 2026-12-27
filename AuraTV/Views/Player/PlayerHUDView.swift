@@ -1065,38 +1065,14 @@ private struct SubtitlePickerPopover: View {
         identifier: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 24)
-                } else {
-                    Spacer().frame(width: 24)
-                }
-
-                Text(title)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                Spacer(minLength: 8)
-
-                if let badge, !badge.isEmpty {
-                    Text(badge)
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.roundedRectangle)
-        .controlSize(.small)
+        AuraPlayerMenuRow(
+            isSelectedCheckmark: isSelected,
+            reserveLeadingSlot: true,
+            title: title,
+            trailingValue: badge,
+            isFocused: focusedRow == target,
+            action: action
+        )
         .focused($focusedRow, equals: target)
         .accessibilityIdentifier(identifier)
         .accessibilityLabel(title)
@@ -1113,40 +1089,14 @@ private struct SubtitlePickerPopover: View {
         identifier: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .frame(width: 24)
-
-                Text(title)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                Spacer(minLength: 10)
-
-                if let value, !value.isEmpty {
-                    Text(value)
-                        .font(.system(size: 19, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                if showChevron {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.roundedRectangle)
-        .controlSize(.small)
+        AuraPlayerMenuRow(
+            leadingIcon: icon,
+            title: title,
+            trailingValue: value,
+            showChevron: showChevron,
+            isFocused: focusedRow == target,
+            action: action
+        )
         .focused($focusedRow, equals: target)
         .accessibilityIdentifier(identifier)
         .accessibilityValue(value ?? "")
@@ -1165,7 +1115,6 @@ private struct SubtitlePickerPopover: View {
 
 private struct InfoPanelPopover: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let viewModel: PlayerViewModel
 
     private enum FocusTarget: Hashable {
@@ -1194,19 +1143,18 @@ private struct InfoPanelPopover: View {
             activeEngine: viewModel.streamEngineLabel,
             activeAudioTrack: activeAudioTrack
         )
-        let containerShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
 
         VStack(alignment: .trailing) {
             Spacer()
 
-            VStack(alignment: .leading, spacing: 10) {
+            AuraPlayerMenuContainer(width: 600) {
                 HStack(spacing: 10) {
                     Image(systemName: "info.circle")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.78))
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.76))
 
                     Text("Source Information")
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
 
@@ -1225,36 +1173,29 @@ private struct InfoPanelPopover: View {
                     if let engine = snapshot.activeEngine {
                         Text(engine)
                             .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(AuraColorSystem.focusedDarkInk)
+                            .foregroundStyle(Color(red: 17.0 / 255.0, green: 19.0 / 255.0, blue: 24.0 / 255.0))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 5)
                             .background(Color.white, in: Capsule())
                             .accessibilityIdentifier("source-info-engine")
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 2)
-
-                Divider()
-                    .background(Color.white.opacity(0.14))
+                .padding(.horizontal, 14)
+                .padding(.bottom, 4)
 
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 14) {
                         if let titleMetaSection = titleMetadataSection {
                             titleMetaSection
-                            Divider()
-                                .background(Color.white.opacity(0.12))
-                                .padding(.vertical, 2)
                         }
 
                         if snapshot.hasMediaMetadata {
                             if !snapshot.runtimeRows.isEmpty {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text("RUNTIME MEDIA")
-                                        .font(.system(size: 18, weight: .semibold))
-                                        .tracking(1.0)
-                                        .foregroundStyle(.white.opacity(0.72))
-                                        .padding(.horizontal, 12)
+                                    Text("Runtime Media")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.56))
+                                        .padding(.horizontal, 14)
                                         .accessibilityIdentifier("source-info-section-runtime")
 
                                     ForEach(snapshot.runtimeRows) { row in
@@ -1263,19 +1204,12 @@ private struct InfoPanelPopover: View {
                                 }
                             }
 
-                            if !snapshot.runtimeRows.isEmpty && !snapshot.sourceRows.isEmpty {
-                                Divider()
-                                    .background(Color.white.opacity(0.12))
-                                    .padding(.vertical, 2)
-                            }
-
                             if !snapshot.sourceRows.isEmpty {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text("SOURCE METADATA")
-                                        .font(.system(size: 18, weight: .semibold))
-                                        .tracking(1.0)
-                                        .foregroundStyle(.white.opacity(0.72))
-                                        .padding(.horizontal, 12)
+                                    Text("Source Metadata")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.56))
+                                        .padding(.horizontal, 14)
                                         .accessibilityIdentifier("source-info-section-source")
 
                                     ForEach(snapshot.sourceRows) { row in
@@ -1293,8 +1227,8 @@ private struct InfoPanelPopover: View {
                                     .foregroundStyle(.white.opacity(0.68))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("source-info-unavailable")
                         }
@@ -1302,57 +1236,37 @@ private struct InfoPanelPopover: View {
                 }
                 .frame(maxHeight: 380)
 
-                Divider()
-                    .background(Color.white.opacity(0.14))
-
-                // A2-3 Flat .borderless rows inside A3-3b .regularMaterial container (zero pill-inside-pill chrome)
                 VStack(spacing: 4) {
-                    infoFlatActionRow(
-                        icon: "chart.bar.xaxis",
+                    AuraPlayerMenuRow(
+                        leadingIcon: "chart.bar.xaxis",
                         title: viewModel.showLiveStatsHUD ? "Hide Live Stats" : "Show Live Stats",
-                        trailingText: viewModel.showLiveStatsHUD ? "On" : "Off",
-                        showChevron: false,
-                        target: .liveStats,
-                        id: "source-info-live-stats",
-                        accessibilityValue: viewModel.showLiveStatsHUD ? "On" : "Off"
+                        trailingValue: viewModel.showLiveStatsHUD ? "On" : "Off",
+                        isFocused: focusedAction == .liveStats
                     ) {
                         viewModel.showLiveStatsHUD.toggle()
                     }
+                    .focused($focusedAction, equals: .liveStats)
+                    .accessibilityIdentifier("source-info-live-stats")
+                    .accessibilityValue(viewModel.showLiveStatsHUD ? "On" : "Off")
 
                     if !viewModel.availableStreams.isEmpty || viewModel.tmdbId > 0 {
-                        infoFlatActionRow(
-                            icon: "rectangle.stack",
+                        AuraPlayerMenuRow(
+                            leadingIcon: "rectangle.stack",
                             title: "Switch Stream",
-                            trailingText: nil,
                             showChevron: true,
-                            target: .switchStream,
-                            id: "source-info-switch-stream",
-                            accessibilityValue: ""
+                            isFocused: focusedAction == .switchStream
                         ) {
                             viewModel.lastOpenedModalControl = .info
                             viewModel.pauseHUDTimer()
                             viewModel.showInfoPanel = false
                             viewModel.showStreamPicker = true
                         }
+                        .focused($focusedAction, equals: .switchStream)
+                        .accessibilityIdentifier("source-info-switch-stream")
                     }
                 }
+                .padding(.top, 6)
             }
-            .padding(18)
-            .frame(width: 600)
-            .background {
-                if reduceTransparency {
-                    containerShape.fill(AuraColorSystem.reducedTransparencySurface)
-                } else {
-                    ZStack {
-                        containerShape
-                            .fill(.regularMaterial)
-                            .environment(\.colorScheme, .dark)
-                        containerShape.fill(Color.black.opacity(0.32))
-                    }
-                }
-            }
-            .overlay(containerShape.strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-            .shadow(color: Color.black.opacity(0.55), radius: 28, y: 12)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("source-info-popover")
             .padding(.trailing, 80)
@@ -1374,60 +1288,6 @@ private struct InfoPanelPopover: View {
                 viewModel.dismissHUDPopover(defaultControl: .info)
             }
         }
-    }
-
-    private func infoFlatActionRow(
-        icon: String,
-        title: String,
-        trailingText: String?,
-        showChevron: Bool,
-        target: FocusTarget,
-        id: String,
-        accessibilityValue: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        let isFocused = focusedAction == target
-        let rowShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        let primaryInk: Color = isFocused ? AuraColorSystem.focusedDarkInk : .white
-        let secondaryInk: Color = isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.78) : Color.white.opacity(0.68)
-
-        return Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(primaryInk)
-                    .frame(width: 24)
-
-                Text(title)
-                    .font(.system(size: 21, weight: isFocused ? .semibold : .medium))
-                    .foregroundStyle(primaryInk)
-                    .lineLimit(1)
-
-                Spacer(minLength: 12)
-
-                if let trailingText {
-                    Text(trailingText)
-                        .font(.system(size: 19, weight: .medium).monospacedDigit())
-                        .foregroundStyle(secondaryInk)
-                }
-
-                if showChevron {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(secondaryInk)
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-            .background(isFocused ? Color.white : Color.clear, in: rowShape)
-            .contentShape(.hoverEffect, rowShape)
-            .hoverEffect(.highlight)
-        }
-        .buttonStyle(.borderless)
-        .buttonBorderShape(.roundedRectangle(radius: 12))
-        .focused($focusedAction, equals: target)
-        .accessibilityIdentifier(id)
-        .accessibilityValue(accessibilityValue)
     }
 
     private var titleMetadataSection: AnyView? {

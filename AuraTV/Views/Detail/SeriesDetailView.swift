@@ -54,6 +54,7 @@ struct SeriesDetailView: View {
     @State private var pendingEpisodeTitle: String?
     @State private var pendingEpisodeStillPath: String?
     @State private var seriesImdbId: String?
+    @State private var selectedSimilarSeries: TMDBSeries?
 
     private var customArtwork: CustomArtwork? {
         let key = CustomArtwork.makeKey(tmdbId: tmdbId, mediaType: "series")
@@ -751,54 +752,70 @@ struct SeriesDetailView: View {
     private var similarSeriesSection: some View {
         let similar = viewModel.similarSeries.filter { $0.id != tmdbId }
         if !similar.isEmpty {
-            VStack(alignment: .leading, spacing: 18) {
+            let similarById = Dictionary(similar.map { ("similar_series_\($0.id)", $0) }, uniquingKeysWith: { first, _ in first })
+            let cardItems: [AuraParallaxCardItem] = similar.map { item in
+                let year = item.firstAirDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
+                let genre = TMDBGenres.tvGenreNames(for: item.genreIds).first
+                let subtitle = AuraMediaMetadataLineView.accessibleText(
+                    year: year,
+                    rating: item.voteAverage,
+                    genre: genre,
+                    fallbackText: "TV Series",
+                    placement: .afterYear
+                )
+                let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
+                    paths: [item.backdropPath, item.posterPath],
+                    role: .shelfCard
+                )
+                return AuraParallaxCardItem(
+                    id: "similar_series_\(item.id)",
+                    accessibilityId: "card-similar-series-\(item.id)",
+                    accessibilityLabel: "\(item.name), \(subtitle)",
+                    accessibilityHint: "Opens details",
+                    candidateURLs: candidateURLs,
+                    role: .shelfCard,
+                    cropAlignment: .top,
+                    placeholderIcon: "tv",
+                    title: item.name,
+                    subtitle: subtitle,
+                    logoPath: nil,
+                    logoMediaType: "series",
+                    logoTmdbId: item.id
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
                 Text("More Like This")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: AuraDesignMetrics.detailShelfCardSpacing) {
-                        ForEach(Array(similar.enumerated()), id: \.element.id) { idx, item in
-                            let similarZoomId = "zoom_similar_\(tmdbId)_series_\(item.id)"
-                            AuraDetailShelfRecommendationCard(
-                                title: item.name,
-                                year: item.firstAirDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
-                                rating: item.voteAverage,
-                                genre: TMDBGenres.tvGenreNames(for: item.genreIds).first,
-                                fallbackSubtitle: "TV Series",
-                                backdropPath: item.backdropPath,
-                                posterPath: item.posterPath,
-                                cardSize: AuraDesignMetrics.detailShelfCardSize,
-                                zoomSourceID: similarZoomId
-                            ) {
-                                SeriesDetailView(
-                                    tmdbId: item.id,
-                                    initialTitle: item.name,
-                                    initialOverview: item.overview,
-                                    initialPosterPath: item.posterPath,
-                                    initialBackdropPath: item.backdropPath,
-                                    initialYear: item.firstAirDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
-                                    initialVoteAverage: item.voteAverage,
-                                    zoomSourceID: similarZoomId
-                                )
-                            }
-                            .onAppear {
-                                AuraImageCache.shared.prefetchWindow(
-                                    items: similar,
-                                    currentIndex: idx,
-                                    lookahead: 6,
-                                    role: .shelfCard
-                                ) { candidate in
-                                    AuraArtworkURLBuilder.primaryURL(path: candidate.backdropPath ?? candidate.posterPath, role: .shelfCard)
-                                }
-                            }
+                AuraCompositionalShelfView(
+                    items: cardItems,
+                    cardSize: AuraDesignMetrics.detailShelfCardSize,
+                    cornerRadius: AuraDesignMetrics.cardCornerRadius,
+                    spacing: AuraDesignMetrics.detailShelfCardSpacing,
+                    horizontalInset: AuraDesignMetrics.screenHorizontalInset,
+                    topInset: 18,
+                    bottomInset: 24,
+                    hasExternalCaption: true,
+                    onSelect: { cardItem in
+                        if let item = similarById[cardItem.id] {
+                            selectedSimilarSeries = item
                         }
                     }
-                    .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-                    .padding(.vertical, 14)
-                }
-                .scrollClipDisabled()
+                )
+            }
+            .navigationDestination(item: $selectedSimilarSeries) { item in
+                SeriesDetailView(
+                    tmdbId: item.id,
+                    initialTitle: item.name,
+                    initialOverview: item.overview,
+                    initialPosterPath: item.posterPath,
+                    initialBackdropPath: item.backdropPath,
+                    initialYear: item.firstAirDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
+                    initialVoteAverage: item.voteAverage
+                )
             }
         }
     }

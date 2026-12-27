@@ -1,9 +1,8 @@
 import SwiftUI
 
-// MARK: - Native Compact Subtitle Style Popover (A2-3 Flat Rows + A3-3b .regularMaterial + A8 Zero-Overlap Placement)
+// MARK: - Unified Rounded Glass Subtitle Style Popover (Matches Native Player HUD Menus)
 
 struct SubtitleStyleSheet: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Binding var style: SubtitleStyle
     var currentOffsetText: String = "+0.00 s"
     var isASSTrackActive: Bool = false
@@ -26,15 +25,13 @@ struct SubtitleStyleSheet: View {
     @FocusState private var focusedRow: StyleFocusTarget?
 
     var body: some View {
-        let containerShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-
         VStack(alignment: .trailing) {
             Spacer()
 
-            VStack(alignment: .leading, spacing: 10) {
+            AuraPlayerMenuContainer(width: 530) {
                 HStack(spacing: 10) {
                     Text("Subtitles & Captions")
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
 
@@ -42,26 +39,23 @@ struct SubtitleStyleSheet: View {
 
                     Text("Aa")
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.72))
+                        .foregroundStyle(.white.opacity(0.68))
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 2)
-
-                Divider()
-                    .background(Color.white.opacity(0.14))
+                .padding(.horizontal, 14)
+                .padding(.bottom, 4)
 
                 if isASSTrackActive {
                     HStack(spacing: 8) {
                         Image(systemName: "sparkles")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.78))
+                            .foregroundStyle(.white.opacity(0.76))
                         Text("Original ASS/SSA formatting is preserved for this track.")
                             .font(.caption2.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.74))
+                            .foregroundStyle(.white.opacity(0.72))
                             .lineLimit(2)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("subtitle-style-ass-notice")
@@ -69,11 +63,10 @@ struct SubtitleStyleSheet: View {
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("SUBTITLE STYLE")
+                        Text("Subtitle Style")
                             .font(.system(size: 16, weight: .semibold))
-                            .tracking(1.0)
-                            .foregroundStyle(.white.opacity(0.64))
-                            .padding(.horizontal, 14)
+                            .foregroundStyle(.white.opacity(0.56))
+                            .padding(.horizontal, 16)
                             .padding(.bottom, 2)
 
                         styleRow(
@@ -161,15 +154,11 @@ struct SubtitleStyleSheet: View {
                         }
 
                         if let onOpenSync {
-                            Divider()
-                                .background(Color.white.opacity(0.14))
-                                .padding(.vertical, 6)
-
-                            Text("SUBTITLE SYNC")
+                            Text("Subtitle Sync")
                                 .font(.system(size: 16, weight: .semibold))
-                                .tracking(1.0)
-                                .foregroundStyle(.white.opacity(0.64))
-                                .padding(.horizontal, 14)
+                                .foregroundStyle(.white.opacity(0.56))
+                                .padding(.horizontal, 16)
+                                .padding(.top, 14)
                                 .padding(.bottom, 2)
 
                             styleRow(
@@ -182,45 +171,21 @@ struct SubtitleStyleSheet: View {
                             )
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 4)
                 }
+                .scrollClipDisabled()
                 .frame(maxHeight: 460)
 
-                Divider()
-                    .background(Color.white.opacity(0.14))
-
-                let doneFocused = focusedRow == .done
-                let doneShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-                Button(action: onDismiss) {
-                    Text("Done")
-                        .font(.system(size: 20, weight: doneFocused ? .semibold : .medium))
-                        .foregroundStyle(doneFocused ? AuraColorSystem.focusedDarkInk : .white)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
-                        .background(doneFocused ? Color.white : Color.clear, in: doneShape)
-                        .contentShape(.hoverEffect, doneShape)
-                        .hoverEffect(.highlight)
-                }
-                .buttonStyle(.borderless)
-                .buttonBorderShape(.roundedRectangle(radius: 12))
+                AuraPlayerMenuRow(
+                    title: "Done",
+                    centered: true,
+                    isFocused: focusedRow == .done,
+                    action: onDismiss
+                )
                 .focused($focusedRow, equals: .done)
                 .accessibilityIdentifier("subtitle-style-done")
+                .padding(.top, 4)
             }
-            .padding(18)
-            .frame(width: 530)
-            .background {
-                if reduceTransparency {
-                    containerShape.fill(AuraColorSystem.reducedTransparencySurface)
-                } else {
-                    ZStack {
-                        containerShape
-                            .fill(.regularMaterial)
-                            .environment(\.colorScheme, .dark)
-                        containerShape.fill(Color.black.opacity(0.32))
-                    }
-                }
-            }
-            .overlay(containerShape.strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-            .shadow(color: Color.black.opacity(0.55), radius: 28, y: 12)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("subtitle-style-popover")
             .padding(.trailing, 80)
@@ -250,57 +215,15 @@ struct SubtitleStyleSheet: View {
         id: String,
         action: @escaping () -> Void
     ) -> some View {
-        let isFocused = focusedRow == target
-        let rowShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        let primaryInk: Color = isFocused ? AuraColorSystem.focusedDarkInk : .white
-        let secondaryInk: Color = isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.78) : Color.white.opacity(0.68)
-
-        return Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(primaryInk)
-                    .frame(width: 24)
-
-                Text(title)
-                    .font(.system(size: 20, weight: isFocused ? .semibold : .medium))
-                    .foregroundStyle(primaryInk)
-                    .lineLimit(1)
-
-                Spacer(minLength: 10)
-
-                HStack(spacing: 8) {
-                    if let swatchColor {
-                        Circle()
-                            .fill(swatchColor)
-                            .frame(width: 18, height: 18)
-                            .overlay(
-                                Circle().stroke(
-                                    isFocused ? Color.black.opacity(0.35) : Color.white.opacity(0.35),
-                                    lineWidth: 1
-                                )
-                            )
-                    }
-
-                    Text(value)
-                        .font(.system(size: 19, weight: .medium).monospacedDigit())
-                        .foregroundStyle(secondaryInk)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(secondaryInk)
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-            .background(isFocused ? Color.white : Color.clear, in: rowShape)
-            .contentShape(.hoverEffect, rowShape)
-            .hoverEffect(.highlight)
-        }
-        .buttonStyle(.borderless)
-        .buttonBorderShape(.roundedRectangle(radius: 12))
+        AuraPlayerMenuRow(
+            leadingIcon: icon,
+            title: title,
+            trailingValue: value,
+            swatchColor: swatchColor,
+            showChevron: true,
+            isFocused: focusedRow == target,
+            action: action
+        )
         .focused($focusedRow, equals: target)
         .accessibilityIdentifier(id)
         .accessibilityValue(value)
