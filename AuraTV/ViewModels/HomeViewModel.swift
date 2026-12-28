@@ -23,6 +23,7 @@ final class HomeViewModel {
 
     var watchedMovieIds: Set<Int> = []
     var watchedSeriesIds: Set<Int> = []
+    var watchlistKeys: Set<String> = []
     var newEpisodeSeriesIds: Set<Int> = []
 
     var isLoading: Bool = false
@@ -153,6 +154,7 @@ final class HomeViewModel {
         hydrateFromDiskSnapshotIfNeeded(layoutRows: savedRows)
         loadContinueWatching(context: context)
         loadWatchedState(context: context)
+        loadWatchlistState(context: context)
 
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-previewCatalogSeed"), !force, hasAnyHomeContent {
@@ -894,6 +896,107 @@ final class HomeViewModel {
             watchedMovieIds = []
             watchedSeriesIds = []
         }
+    }
+
+    @MainActor
+    func loadWatchlistState(context: ModelContext) {
+        let descriptor = FetchDescriptor<WatchlistItem>()
+        do {
+            let items = try context.fetch(descriptor)
+            watchlistKeys = Set(items.map { "\($0.mediaType)_\($0.tmdbId)" })
+        } catch {
+            watchlistKeys = []
+        }
+    }
+
+    @MainActor
+    func isInWatchlist(tmdbId: Int, mediaType: String) -> Bool {
+        watchlistKeys.contains("\(mediaType)_\(tmdbId)")
+    }
+
+    @MainActor
+    func toggleWatchlist(
+        tmdbId: Int,
+        mediaType: String,
+        title: String,
+        posterPath: String?,
+        backdropPath: String?,
+        context: ModelContext
+    ) {
+        let descriptor = FetchDescriptor<WatchlistItem>(
+            predicate: #Predicate<WatchlistItem> { item in
+                item.tmdbId == tmdbId && item.mediaType == mediaType
+            }
+        )
+        do {
+            let existing = try context.fetch(descriptor)
+            if !existing.isEmpty {
+                for row in existing {
+                    context.delete(row)
+                }
+            } else {
+                let entry = WatchlistItem(
+                    tmdbId: tmdbId,
+                    mediaType: mediaType,
+                    title: title,
+                    posterPath: posterPath,
+                    backdropPath: backdropPath
+                )
+                context.insert(entry)
+            }
+            try context.save()
+        } catch {
+            Self.logger.error("Failed to toggle watchlist for \(mediaType) \(tmdbId): \(error.localizedDescription, privacy: .public)")
+        }
+        loadWatchlistState(context: context)
+    }
+
+    @MainActor
+    func toggleWatched(
+        tmdbId: Int,
+        mediaType: String,
+        title: String,
+        posterPath: String?,
+        backdropPath: String?,
+        context: ModelContext
+    ) {
+        let descriptor = FetchDescriptor<WatchHistory>(
+            predicate: #Predicate<WatchHistory> { item in
+                item.tmdbId == tmdbId && item.mediaType == mediaType
+            }
+        )
+        do {
+            let existing = try context.fetch(descriptor)
+            let currentlyWatched = existing.contains(where: \.isCompleted)
+            if currentlyWatched {
+                for row in existing {
+                    row.isCompleted = false
+                    if row.currentTime == 0 {
+                        context.delete(row)
+                    }
+                }
+            } else if let first = existing.first {
+                first.isCompleted = true
+                first.lastWatched = Date()
+            } else {
+                let entry = WatchHistory(
+                    tmdbId: tmdbId,
+                    mediaType: mediaType,
+                    title: title,
+                    posterPath: posterPath,
+                    backdropPath: backdropPath,
+                    currentTime: 0,
+                    totalDuration: 0,
+                    isCompleted: true
+                )
+                context.insert(entry)
+            }
+            try context.save()
+        } catch {
+            Self.logger.error("Failed to toggle watched for \(mediaType) \(tmdbId): \(error.localizedDescription, privacy: .public)")
+        }
+        loadWatchedState(context: context)
+        loadContinueWatching(context: context)
     }
 
     // MARK: - Refresh

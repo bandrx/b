@@ -3504,6 +3504,46 @@ final class AuraImageCache {
         }
     }
 
+    /// Cancels in-flight prefetch requests for a set of URLs (used by `UICollectionViewDataSourcePrefetching.cancelPrefetchingForItemsAt`).
+    func cancelPrefetch(
+        urls: [URL],
+        role: AuraArtworkRole,
+        logicalSize: CGSize? = nil
+    ) {
+        guard !urls.isEmpty else { return }
+        let reqs = urls.map {
+            makeRequest(url: $0, role: role, logicalSize: logicalSize, priority: .low)
+        }
+        stopPrefetchRequests(reqs)
+    }
+
+    /// Synchronously returns the highest-resolution already-decoded `UIImage` in memory for any of `paths`
+    /// across hero/card roles so Detail view transitions show warm artwork on frame 0 with zero black flash.
+    func warmestCachedUIImage(forPaths paths: [String?]) -> UIImage? {
+        let candidateRoles: [AuraArtworkRole] = [
+            .detailBackdrop,
+            .homeBackdrop,
+            .catalogBackdrop,
+            .catalogCard,
+            .shelfCard,
+            .posterCard
+        ]
+        for rawPath in paths {
+            guard let path = rawPath?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty else {
+                continue
+            }
+            for role in candidateRoles {
+                if let url = AuraArtworkURLBuilder.primaryURL(path: path, role: role) {
+                    let req = makeRequest(url: url, role: role, logicalSize: nil, priority: .normal)
+                    if let hit = cachedUIImage(for: req, markPresentationAccess: false) {
+                        return hit
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
     // MARK: - Backward-Compatible Legacy API (Unified Through Single Guarded Engine)
 
     func cachedUIImage(for url: URL, targetSize: CGSize? = nil, cropToFill: Bool = true) -> UIImage? {
@@ -3822,11 +3862,14 @@ struct AuraCachedImage<Content: View, Placeholder: View>: View {
     var targetSize: CGSize? = nil
     var cropToFill: Bool = true
     var keepPreviousWhileLoading: Bool = false
-    var crossfadeDuration: Double = 0.22
+    var crossfadeDuration: Double = 0.15
     var fallbackURLs: [URL] = []
     var presentationIdentity: String? = nil
     var revisionToken: String? = nil
     var priority: AuraArtworkPriority? = nil
+    /// Optional already-decoded warm image (e.g. from the tapped Home/Catalog card) rendered on frame 0
+    /// so Detail transitions show zero black flash while the full-resolution `original` image loads.
+    var initialProvisionalImage: UIImage? = nil
     var onImageLoaded: ((UIImage) -> Void)? = nil
     var onImageURLResolved: ((URL) -> Void)? = nil
     var onPresentationResolved: ((AuraArtworkResolvedState) -> Void)? = nil
@@ -3900,6 +3943,9 @@ struct AuraCachedImage<Content: View, Placeholder: View>: View {
         }
         if keepPreviousWhileLoading, loadedKey != requestKey, let loadedImage {
             return loadedImage
+        }
+        if let initialProvisionalImage {
+            return initialProvisionalImage
         }
         return nil
     }
@@ -4068,43 +4114,54 @@ struct AuraCachedImage<Content: View, Placeholder: View>: View {
     }
 }
 
-// MARK: - Lightweight Poster Shimmer Placeholder
+// MARK: - Deep-Charcoal Skeleton Shimmer Placeholder (#12151C <-> #191D26)
 
 struct AuraShimmerPlaceholderView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var cornerRadius: CGFloat = 14
     var iconName: String? = nil
 
-    @State private var pulse: Bool = false
+    @State private var shimmerPhase: CGFloat = -1.0
+
+    private static let baseColor = Color(red: 18.0 / 255.0, green: 21.0 / 255.0, blue: 28.0 / 255.0)      // #12151C
+    private static let highlightColor = Color(red: 25.0 / 255.0, green: 29.0 / 255.0, blue: 38.0 / 255.0) // #191D26
 
     var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(Color.auraSurface)
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
+        shape
+            .fill(Self.baseColor)
+            .overlay {
+                if !reduceMotion {
+                    GeometryReader { proxy in
+                        let bandWidth = max(proxy.size.width * 0.65, 120)
                         LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.02),
-                                Color.white.opacity((!reduceMotion && pulse) ? 0.09 : 0.03),
-                                Color.white.opacity(0.02)
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: Self.highlightColor, location: 0.5),
+                                .init(color: .clear, location: 1.0)
                             ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
+                            startPoint: .leading,
+                            endPoint: .trailing
                         )
-                    )
-            )
+                        .frame(width: bandWidth)
+                        .offset(x: shimmerPhase * (proxy.size.width + bandWidth))
+                    }
+                    .clipShape(shape)
+                }
+            }
             .overlay {
                 if let iconName {
                     Image(systemName: iconName)
                         .font(.headline)
-                        .foregroundStyle(.white.opacity(0.20))
+                        .foregroundStyle(.white.opacity(0.16))
                 }
             }
             .onAppear {
                 guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
-                    pulse = true
+                shimmerPhase = -0.6
+                withAnimation(.linear(duration: 1.35).repeatForever(autoreverses: false)) {
+                    shimmerPhase = 1.2
                 }
             }
     }

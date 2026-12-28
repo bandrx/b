@@ -16,6 +16,19 @@ enum HomeHeroStyle: String {
     }
 }
 
+struct AuraHeroNavDestination: Identifiable, Hashable {
+    let id = UUID()
+    let tmdbId: Int
+    let mediaType: String
+    let title: String
+    let overview: String?
+    let posterPath: String?
+    let backdropPath: String?
+    let logoPath: String?
+    let releaseYear: String?
+    let voteAverage: Double?
+}
+
 // MARK: - Home Hero Carousel (Ambient Edge-to-Edge & Spotlight Card Modes)
 
 struct SpotlightCarouselView: View {
@@ -29,11 +42,16 @@ struct SpotlightCarouselView: View {
     var showLogos: Bool = true
     var autoPlayTrailersOnFocus: Bool = false
     var scrollProgress: CGFloat = 0
+    var ambientHeroHeight: CGFloat = 1080
     var zoomNamespace: Namespace.ID? = nil
     var allowsFocus: Bool = true
+    var shouldPauseAutoRotation: (() -> Bool)? = nil
+    var embedArtworkProbe: Bool = true
     var focusedItem: FocusState<String?>.Binding
     var onHeroFocusChanged: ((Bool) -> Void)? = nil
     var onMoveDownFromHero: (() -> Void)? = nil
+    var onResolvedHeroArtworkState: ((AuraArtworkResolvedState?) -> Void)? = nil
+    var onSelectHeroDestination: ((AuraHeroNavDestination) -> Void)? = nil
     var onPlayItem: ((TMDBMovie, Bool) -> Void)? = nil
     var onPlayPreview: ((HomeFocusedTrailerPreview, Bool) -> Void)? = nil
 
@@ -42,25 +60,12 @@ struct SpotlightCarouselView: View {
     @State private var kenBurnsExpanded: Bool = false
     @State private var metadataVisible: Bool = true
     @State private var metadataRevealTask: Task<Void, Never>? = nil
-    @State private var heroNavigationTarget: HeroNavDestination? = nil
+    @State private var heroNavigationTarget: AuraHeroNavDestination? = nil
     @State private var previewStore = HeroTrailerPreviewStore.shared
     @State private var themeCoordinator = AppThemeCoordinator.shared
     @State private var navMemory = AuraNavigationMemory.shared
     @State private var resolvedHeroState: AuraArtworkResolvedState? = nil
     @State private var rotationTimer = Timer.publish(every: 18, on: .main, in: .common).autoconnect()
-
-    private struct HeroNavDestination: Identifiable, Hashable {
-        let id = UUID()
-        let tmdbId: Int
-        let mediaType: String
-        let title: String
-        let overview: String?
-        let posterPath: String?
-        let backdropPath: String?
-        let logoPath: String?
-        let releaseYear: String?
-        let voteAverage: Double?
-    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.auraZoomNamespace) private var envZoomNamespace
@@ -123,10 +128,12 @@ struct SpotlightCarouselView: View {
                         spotlightHero
                     }
                 }
-                AuraUITestArtworkProbeView(
-                    identifier: "hero-artwork-probe-home",
-                    state: resolvedHeroState
-                )
+                if embedArtworkProbe {
+                    AuraUITestArtworkProbeView(
+                        identifier: "hero-artwork-probe-home",
+                        state: resolvedHeroState
+                    )
+                }
             }
             .navigationDestination(item: $heroNavigationTarget) { target in
                 if target.mediaType == "series" {
@@ -155,9 +162,12 @@ struct SpotlightCarouselView: View {
                 }
             }
             .onReceive(rotationTimer) { _ in
+                let recentlyInteracted = (CFAbsoluteTimeGetCurrent() - AuraNavigationMemory.shared.lastFocusMoveTime) < 10.0
                 guard trailerPreview == nil,
                       items.count > 1,
                       !isHeroFocused,
+                      !recentlyInteracted,
+                      !(shouldPauseAutoRotation?() ?? false),
                       !navMemory.hasActiveDetail,
                       navMemory.activeTabKey == "Home",
                       heroNavigationTarget == nil else {
@@ -307,14 +317,14 @@ struct SpotlightCarouselView: View {
 
         return GeometryReader { geometry in
             let resolvedWidth = max(geometry.size.width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing, 1920)
-            let resolvedHeight: CGFloat = 1080
+            let resolvedHeight: CGFloat = ambientHeroHeight
 
             ZStack(alignment: .bottomLeading) {
                 Color.black
 
                 // Full-bleed 100% edge-to-edge 1920x1080 Apple TV style hero artwork locked with aspectFill
-                heroBackdropLayer(width: resolvedWidth, height: resolvedHeight)
-                    .frame(width: resolvedWidth, height: resolvedHeight, alignment: .center)
+                heroBackdropLayer(width: resolvedWidth, height: max(resolvedHeight, 1080))
+                    .frame(width: resolvedWidth, height: max(resolvedHeight, 1080), alignment: .top)
                     .clipped()
                     .overlay {
                         // Permanently mounted fold-transition material/dim layer: animate opacity only (zero black flash)
@@ -356,7 +366,12 @@ struct SpotlightCarouselView: View {
                         if index != currentIndex && items.indices.contains(index) {
                             currentIndex = index
                         }
-                        heroNavigationTarget = makeHeroNavDestination()
+                        let dest = makeHeroNavDestination()
+                        if let onSelectHeroDestination {
+                            onSelectHeroDestination(dest)
+                        } else {
+                            heroNavigationTarget = dest
+                        }
                     },
                     onSlideFocused: { index in
                         heroControlFocused = true
@@ -403,7 +418,7 @@ struct SpotlightCarouselView: View {
             .contentShape(Rectangle())
             .clipped()
         }
-        .frame(maxWidth: .infinity, minHeight: 1080, maxHeight: 1080)
+        .frame(maxWidth: .infinity, minHeight: ambientHeroHeight, maxHeight: ambientHeroHeight)
         .auraMatchedZoomSource(id: activeHeroZoomID, in: resolvedZoomNamespace)
     }
 
@@ -449,7 +464,14 @@ struct SpotlightCarouselView: View {
 
             HStack(spacing: 28) {
                 // Main Active Hero Card
-                NavigationLink(destination: activeHeroDestination) {
+                Button {
+                    let dest = makeHeroNavDestination()
+                    if let onSelectHeroDestination {
+                        onSelectHeroDestination(dest)
+                    } else {
+                        heroNavigationTarget = dest
+                    }
+                } label: {
                     ZStack(alignment: .bottomLeading) {
                         heroBackdropLayer(width: cardWidth, height: cardHeight)
                             .blur(radius: backdropBlur)
@@ -517,9 +539,9 @@ struct SpotlightCarouselView: View {
 
     // MARK: - Subviews
 
-    private func makeHeroNavDestination() -> HeroNavDestination {
+    private func makeHeroNavDestination() -> AuraHeroNavDestination {
         if let preview = trailerPreview {
-            return HeroNavDestination(
+            return AuraHeroNavDestination(
                 tmdbId: preview.tmdbId,
                 mediaType: preview.mediaType,
                 title: preview.title,
@@ -531,7 +553,7 @@ struct SpotlightCarouselView: View {
                 voteAverage: preview.voteAverage
             )
         }
-        return HeroNavDestination(
+        return AuraHeroNavDestination(
             tmdbId: currentItem.id,
             mediaType: "movie",
             title: currentItem.title,
@@ -703,6 +725,7 @@ struct SpotlightCarouselView: View {
                 onPresentationResolved: { state in
                     if resolvedHeroState != state {
                         resolvedHeroState = state
+                        onResolvedHeroArtworkState?(state)
                     }
                 }
             ) { image in
@@ -723,7 +746,7 @@ struct SpotlightCarouselView: View {
         } else {
             backdropPlaceholder(width: resolvedWidth, height: height)
                 .onAppear {
-                    resolvedHeroState = AuraArtworkResolvedState(
+                    let exhausted = AuraArtworkResolvedState(
                         presentationIdentity: presentationIdentity,
                         resolvedURL: nil,
                         candidateIndex: nil,
@@ -731,6 +754,8 @@ struct SpotlightCarouselView: View {
                         isFinal: true,
                         isExhausted: true
                     )
+                    resolvedHeroState = exhausted
+                    onResolvedHeroArtworkState?(exhausted)
                 }
         }
     }

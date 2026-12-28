@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 // MARK: - Home View
 
@@ -48,16 +49,19 @@ struct HomeView: View {
     @State private var layoutStore = HomeCatalogLayoutStore.shared
     @State private var selectedHomeMovie: TMDBMovie?
     @State private var selectedHomeSeries: TMDBSeries?
+    @State private var selectedHomeCW: ContinueWatchingCardSnapshot?
+    @State private var selectedHomeAddon: StremioMetaPreview?
+    @State private var selectedHeroDestination: AuraHeroNavDestination?
+    @State private var resolvedHeroArtworkState: AuraArtworkResolvedState?
     @FocusState private var focusedHomeItem: String?
-    @Namespace private var homeFocusNamespace
     @State private var didApplyInitialDebugFocus = false
-    @State private var heroScrollProgress: CGFloat = 0
     @State private var suppressHeroFocus: Bool = HomeView.shouldSuppressInitialHeroFocus
     @State private var requestedHomeCardId: String? = HomeView.initialRequestedCardIdFromArguments
     @State private var homeFocusRequestTick: Int = 0
+    @State private var homeDownFromHeroTick: Int = 0
     @State private var activeHomeCardId: String? = nil
-    @State private var pendingShelfRestoreTask: Task<Void, Never>? = nil
     @State private var heroFocusFailsafeTask: Task<Void, Never>? = nil
+    @State private var scrollStateBox = AuraHomeScrollStateBox()
 
     private static var shouldSuppressInitialHeroFocus: Bool {
         if let remembered = AuraNavigationMemory.shared.lastFocusedId(for: "Home"),
@@ -229,11 +233,18 @@ struct HomeView: View {
         )
     }
 
+    private var homeCanvasColor: Color {
+        backgroundStyle == AuraBackgroundStyle.oledBlack.rawValue
+            ? Color.black
+            : AuraColorSystem.charcoalCanvas
+    }
+
     var body: some View {
         ZStack {
             AuraDynamicBackgroundView(
                 styleSetting: backgroundStyle,
-                fallbackBackdropURL: homeFallbackBackdropURL
+                fallbackBackdropURL: homeFallbackBackdropURL,
+                baseCanvas: homeCanvasColor
             )
 
             if viewModel.isLoading && !viewModel.hasAnyHomeContent {
@@ -243,252 +254,307 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .focusable()
             } else {
-                ScrollViewReader { scrollProxy in
-                    let resolvedLayoutRows = layoutStore.resolvedRows(loadedCatalogs: viewModel.addonCatalogs)
-                    let visibleLayoutRows = resolvedLayoutRows.filter(\.isVisible)
-                    let catalogsByConfigID = Dictionary(
-                        viewModel.addonCatalogs.map { ($0.homeConfigID, $0) },
-                        uniquingKeysWith: { first, _ in first }
+                let _ = ratingsNotifier.revision
+                let resolvedLayoutRows = layoutStore.resolvedRows(loadedCatalogs: viewModel.addonCatalogs)
+                let visibleLayoutRows = resolvedLayoutRows.filter(\.isVisible)
+                let catalogsByConfigID = Dictionary(
+                    viewModel.addonCatalogs.map { ($0.homeConfigID, $0) },
+                    uniquingKeysWith: { first, _ in first }
+                )
+                let activeZoomNamespace = resolvedZoomNamespace
+                let cwHistoryById = Dictionary(
+                    viewModel.continueWatching.map { ("cw_\($0.mediaType)_\($0.tmdbId)", $0) },
+                    uniquingKeysWith: { first, _ in first }
+                )
+                let seriesById = Dictionary(
+                    viewModel.trendingSeries.map { ("home_series_\($0.id)", $0) },
+                    uniquingKeysWith: { first, _ in first }
+                )
+                let movieById = Dictionary(
+                    viewModel.trendingMovies.map { ("home_movie_\($0.id)", $0) },
+                    uniquingKeysWith: { first, _ in first }
+                )
+                let addonItemsById: [String: StremioMetaPreview] = {
+                    var map: [String: StremioMetaPreview] = [:]
+                    for catalog in viewModel.addonCatalogs {
+                        for item in catalog.items {
+                            map["addon_\(catalog.id)_\(item.id)"] = item
+                        }
+                    }
+                    return map
+                }()
+                let shelfSections = buildHomeShelfSections(
+                    visibleLayoutRows: visibleLayoutRows,
+                    catalogsByConfigID: catalogsByConfigID
+                )
+                let ambientHeroHeight: CGFloat = 1078
+                let heroView = SpotlightCarouselView(
+                    items: viewModel.spotlightItems,
+                    style: heroStyle,
+                    logos: viewModel.spotlightLogos.merging(customMovieLogos) { _, custom in custom },
+                    runtimes: viewModel.spotlightRuntimes,
+                    certifications: viewModel.spotlightCertifications,
+                    ratings: viewModel.spotlightRatings,
+                    customBackdrops: customMovieBackdrops,
+                    showLogos: includeLogos,
+                    autoPlayTrailersOnFocus: autoPlayTrailersOnFocus,
+                    scrollProgress: 0,
+                    ambientHeroHeight: ambientHeroHeight,
+                    zoomNamespace: activeZoomNamespace,
+                    allowsFocus: !suppressHeroFocus && !AuraNavigationMemory.shared.shouldYieldInitialFocus(tab: "Home", currentItemId: "home_hero"),
+                    shouldPauseAutoRotation: { [scrollStateBox] in
+                        scrollStateBox.isScrolledBelowHero
+                    },
+                    embedArtworkProbe: false,
+                    focusedItem: $focusedHomeItem,
+                    onHeroFocusChanged: { focused in
+                        if focused {
+                            activeHomeCardId = "home_hero"
+                            AuraNavigationMemory.shared.setTabScrolledDown(false, for: "Home")
+                            if let currentHero = viewModel.spotlightItems.first {
+                                AppThemeCoordinator.shared.updateFocusedArtwork(
+                                    posterPath: currentHero.posterPath,
+                                    backdropPath: customMovieBackdrops[currentHero.id] ?? currentHero.backdropPath
+                                )
+                            }
+                        }
+                    },
+                    onMoveDownFromHero: {
+                        homeDownFromHeroTick &+= 1
+                    },
+                    onResolvedHeroArtworkState: { state in
+                        if resolvedHeroArtworkState != state {
+                            resolvedHeroArtworkState = state
+                        }
+                    },
+                    onSelectHeroDestination: { dest in
+                        selectedHeroDestination = dest
+                    },
+                    onPlayItem: { movie, forcePicker in
+                        launchPlayback(
+                            HomePlaybackRequest(
+                                tmdbId: movie.id,
+                                mediaType: "movie",
+                                title: movie.title,
+                                overview: movie.overview ?? "",
+                                posterPath: movie.posterPath,
+                                backdropPath: customMovieBackdrops[movie.id] ?? movie.backdropPath,
+                                logoPath: includeLogos ? (customMovieLogos[movie.id] ?? viewModel.spotlightLogos[movie.id]) : nil,
+                                seasonNumber: nil,
+                                episodeNumber: nil,
+                                episodeTitle: nil,
+                                episodeStillPath: nil,
+                                resumeFrom: 0
+                            ),
+                            forcePicker: forcePicker
+                        )
+                    },
+                    onPlayPreview: { preview, forcePicker in
+                        launchPlaybackForPreview(preview, forcePicker: forcePicker)
+                    }
+                )
+
+                AuraUnifiedHomeCollectionView(
+                    hasHero: shouldRenderHeroCarousel,
+                    isAmbientHero: isAmbientHeroAtTop,
+                    heroHeight: heroStyle == .ambient ? ambientHeroHeight : 518,
+                    heroView: heroView,
+                    sections: shelfSections,
+                    scrollStateBox: scrollStateBox,
+                    preferredFocusItemId: requestedHomeCardId ?? resolvedDefaultFocusTarget,
+                    focusRequestTick: homeFocusRequestTick &+ navMemory.restoreTick(for: "Home"),
+                    scrollToTopTick: navMemory.scrollToTopTick(for: "Home"),
+                    moveDownFromHeroTick: homeDownFromHeroTick,
+                    onSelectCard: { cardItem in
+                        handleSelectHomeCard(
+                            cardItem,
+                            cwHistoryById: cwHistoryById,
+                            seriesById: seriesById,
+                            movieById: movieById,
+                            addonItemsById: addonItemsById
+                        )
+                    },
+                    onPlayPauseCard: { cardItem in
+                        handlePlayPauseHomeCard(
+                            cardItem,
+                            cwHistoryById: cwHistoryById,
+                            seriesById: seriesById,
+                            movieById: movieById,
+                            addonItemsById: addonItemsById,
+                            forcePicker: false
+                        )
+                    },
+                    onFocusCard: { cardItem, sectionId in
+                        let prevId = activeHomeCardId
+                        activeHomeCardId = cardItem.id
+                        releaseHeroFocusSuppression()
+                        AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id, scrollId: sectionId)
+                        AuraNavigationMemory.shared.setTabScrolledDown(true, for: "Home")
+                        handleHomeFocusChange(from: prevId, to: cardItem.id)
+                    },
+                    onBlurCard: { cardItem in
+                        if autoPlayTrailersOnFocus {
+                            handleHomeCardBlur(cardItem.id)
+                        }
+                    },
+                    onContextMenu: { cardItem in
+                        buildContextMenuActions(
+                            for: cardItem,
+                            cwHistoryById: cwHistoryById,
+                            seriesById: seriesById,
+                            movieById: movieById,
+                            addonItemsById: addonItemsById
+                        )
+                    }
+                )
+                .ignoresSafeArea(.container, edges: isAmbientHeroAtTop ? [.top, .bottom, .horizontal] : .horizontal)
+                .overlay(alignment: .topLeading) {
+                    AuraUITestArtworkProbeView(
+                        identifier: "hero-artwork-probe-home",
+                        state: resolvedHeroArtworkState
                     )
-
-                    let activeZoomNamespace = resolvedZoomNamespace
-
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: AuraDesignMetrics.homeSectionSpacing) {
-                            if shouldRenderHeroCarousel {
-                                VStack(spacing: 0) {
-                                    // Hero Spotlight / Ambient Banner (zero top spacing offset so Ambient stays full-bleed)
-                                    SpotlightCarouselView(
-                                        items: viewModel.spotlightItems,
-                                        style: heroStyle,
-                                        logos: viewModel.spotlightLogos.merging(customMovieLogos) { _, custom in custom },
-                                        runtimes: viewModel.spotlightRuntimes,
-                                        certifications: viewModel.spotlightCertifications,
-                                        ratings: viewModel.spotlightRatings,
-                                        customBackdrops: customMovieBackdrops,
-                                        showLogos: includeLogos,
-                                        autoPlayTrailersOnFocus: autoPlayTrailersOnFocus,
-                                        scrollProgress: heroScrollProgress,
-                                        zoomNamespace: activeZoomNamespace,
-                                        allowsFocus: !suppressHeroFocus && !AuraNavigationMemory.shared.shouldYieldInitialFocus(tab: "Home", currentItemId: "home_hero"),
-                                        focusedItem: $focusedHomeItem,
-                                        onHeroFocusChanged: { focused in
-                                            if focused {
-                                                activeHomeCardId = "home_hero"
-                                            }
-                                        },
-                                        onMoveDownFromHero: {
-                                            moveFocusDownFromHero(
-                                                scrollProxy: scrollProxy,
-                                                visibleRows: visibleLayoutRows,
-                                                catalogsByConfigID: catalogsByConfigID
-                                            )
-                                        },
-                                        onPlayItem: { movie, forcePicker in
-                                            launchPlayback(
-                                                HomePlaybackRequest(
-                                                    tmdbId: movie.id,
-                                                    mediaType: "movie",
-                                                    title: movie.title,
-                                                    overview: movie.overview ?? "",
-                                                    posterPath: movie.posterPath,
-                                                    backdropPath: customMovieBackdrops[movie.id] ?? movie.backdropPath,
-                                                    logoPath: includeLogos ? (customMovieLogos[movie.id] ?? viewModel.spotlightLogos[movie.id]) : nil,
-                                                    seasonNumber: nil,
-                                                    episodeNumber: nil,
-                                                    episodeTitle: nil,
-                                                    episodeStillPath: nil,
-                                                    resumeFrom: 0
-                                                ),
-                                                forcePicker: forcePicker
-                                            )
-                                        },
-                                        onPlayPreview: { preview, forcePicker in
-                                            launchPlaybackForPreview(preview, forcePicker: forcePicker)
-                                        }
-                                    )
-                                    .id("home_top_anchor")
-                                }
-                            } else {
-                                Color.clear
-                                    .frame(height: 1)
-                                    .id("home_top_anchor")
-                            }
-
-                            // Continue Watching Row (16:9 landscape matching TV Shows & Movies rows, zero progress bar)
-                            let mergedCWLogos: [String: String] = {
-                                var map = viewModel.rowLogos
-                                for (id, path) in customMovieLogos { map["movie_\(id)"] = path }
-                                for (id, path) in customSeriesLogos { map["series_\(id)"] = path }
-                                return map
-                            }()
-                            ContinueWatchingRow(
-                                items: viewModel.continueWatching,
-                                posterOverrides: customContinuePosters,
-                                backdropOverrides: customContinueBackdrops,
-                                logoOverrides: mergedCWLogos,
-                                includeLogos: includeLogos,
-                                newEpisodeSeriesIds: viewModel.newEpisodeSeriesIds,
-                                autoPlayTrailersOnFocus: autoPlayTrailersOnFocus,
-                                zoomNamespace: activeZoomNamespace,
-                                focusedItem: $focusedHomeItem,
-                                requestedCardId: requestedHomeCardId,
-                                focusRequestTick: homeFocusRequestTick,
-                                isIsolatingFocusForRestore: suppressHeroFocus && (requestedHomeCardId?.hasPrefix("cw_") ?? false),
-                                onCardFocused: { cardId in
-                                    let wasAlreadyCW = activeHomeCardId?.hasPrefix("cw_") ?? false
-                                    let wasProgrammaticRestore = suppressHeroFocus
-                                    activeHomeCardId = cardId
-                                    releaseHeroFocusSuppression()
-                                    if !wasAlreadyCW && !wasProgrammaticRestore {
-                                        withAnimation(reduceMotion ? nil : AuraMotion.verticalScrollCurve) {
-                                            scrollProxy.scrollTo("home_row_cw", anchor: UnitPoint(x: 0.5, y: 0.16))
-                                        }
-                                    }
-                                },
-                                onPlayItem: { historyItem, forcePicker in
-                                    let artworkKey = CustomArtwork.makeKey(tmdbId: historyItem.tmdbId, mediaType: historyItem.mediaType)
-                                    let logoOverride = historyItem.mediaType == "series"
-                                        ? (customSeriesLogos[historyItem.tmdbId] ?? viewModel.rowLogos["series_\(historyItem.tmdbId)"])
-                                        : (customMovieLogos[historyItem.tmdbId] ?? viewModel.rowLogos["movie_\(historyItem.tmdbId)"])
-                                    launchPlayback(
-                                        HomePlaybackRequest(
-                                            tmdbId: historyItem.tmdbId,
-                                            mediaType: historyItem.mediaType,
-                                            title: historyItem.title,
-                                            overview: "",
-                                            posterPath: historyItem.posterPath,
-                                            backdropPath: customContinueBackdrops[artworkKey] ?? historyItem.backdropPath,
-                                            logoPath: logoOverride,
-                                            seasonNumber: historyItem.seasonNumber,
-                                            episodeNumber: historyItem.episodeNumber,
-                                            episodeTitle: historyItem.episodeTitle,
-                                            episodeStillPath: historyItem.episodeStillPath,
-                                            resumeFrom: forcePicker ? historyItem.currentTime : historyItem.currentTime
-                                        ),
-                                        forcePicker: forcePicker
-                                    )
-                                },
-                                onRemoveItem: { historyItem in
-                                    viewModel.removeFromContinueWatching(historyItem, context: modelContext)
-                                },
-                                onMarkWatched: { historyItem in
-                                    viewModel.markContinueWatchingAsWatched(historyItem, context: modelContext)
-                                }
-                            )
-                            .id("home_row_cw")
-
-                            // Pre-materialize the first two shelves eagerly (TV Shows & Movies) outside LazyVStack
-                            // so the very first downward press from the 1080pt Hero glides smoothly without cold-start layout hitch.
-                            let eagerRows = Array(visibleLayoutRows.prefix(2))
-                            let eagerRowIDs = Set(eagerRows.map(\.id))
-                            ForEach(Array(eagerRows.enumerated()), id: \.element.id) { rowIndex, eagerRow in
-                                homeShelfView(for: eagerRow, catalogsByConfigID: catalogsByConfigID, zoomNamespace: activeZoomNamespace)
-                                    .id("home_row_\(eagerRow.id)")
-                                    .onAppear {
-                                        viewModel.prefetchVerticalRowsAhead(
-                                            currentRowIndex: rowIndex,
-                                            visibleRows: visibleLayoutRows,
-                                            catalogsByConfigID: catalogsByConfigID,
-                                            customMovieBackdrops: customMovieBackdrops,
-                                            customSeriesBackdrops: customSeriesBackdrops
-                                        )
-                                    }
-                            }
-                            .disabled(suppressHeroFocus && (requestedHomeCardId?.hasPrefix("cw_") ?? false))
-
-                            // Ordered, Renameable, Hideable Built-In & JSON Addon Shelves
-                            LazyVStack(alignment: .leading, spacing: AuraDesignMetrics.homeSectionSpacing) {
-                                ForEach(Array(visibleLayoutRows.enumerated()), id: \.element.id) { rowIndex, row in
-                                    if !eagerRowIDs.contains(row.id) {
-                                        homeShelfView(for: row, catalogsByConfigID: catalogsByConfigID, zoomNamespace: activeZoomNamespace)
-                                            .id("home_row_\(row.id)")
-                                            .onAppear {
-                                                viewModel.prefetchVerticalRowsAhead(
-                                                    currentRowIndex: rowIndex,
-                                                    visibleRows: visibleLayoutRows,
-                                                    catalogsByConfigID: catalogsByConfigID,
-                                                    customMovieBackdrops: customMovieBackdrops,
-                                                    customSeriesBackdrops: customSeriesBackdrops
-                                                )
-                                            }
-                                    }
-                                }
-                            }
-                            .disabled(suppressHeroFocus && (requestedHomeCardId?.hasPrefix("cw_") ?? false))
-
-                            Spacer().frame(height: AuraDesignMetrics.homeBottomMargin)
-                        }
-                        .padding(.top, isAmbientHeroAtTop ? 0 : AuraDesignMetrics.catalogHeaderTopPadding)
-                    }
-                    .scrollClipDisabled()
-                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                        let offset = max(0, geometry.contentOffset.y + geometry.contentInsets.top)
-                        let normalized = min(max(offset / 420.0, 0.0), 1.0)
-                        return (normalized * 60.0).rounded() / 60.0
-                    } action: { _, newProgress in
-                        heroScrollProgress = newProgress
-                    }
-                    .ignoresSafeArea(.container, edges: isAmbientHeroAtTop ? [.top, .bottom, .horizontal] : .horizontal)
-                    .focusScope(homeFocusNamespace)
-                    .defaultFocus($focusedHomeItem, resolvedDefaultFocusTarget)
-                    .task(id: viewModel.continueWatching.first?.tmdbId) {
-                        if let remembered = AuraNavigationMemory.shared.lastFocusedId(for: "Home"),
-                           remembered != "home_hero",
-                           !didApplyInitialDebugFocus {
-                            let hasCWMatch = remembered.hasPrefix("cw_") && viewModel.continueWatching.contains(where: { "cw_\($0.mediaType)_\($0.tmdbId)" == remembered })
-                            if hasCWMatch || !remembered.hasPrefix("cw_") {
-                                didApplyInitialDebugFocus = true
-                                let scrollId = rowScrollId(for: remembered)
-                                restoreFocusToShelfCard(targetId: remembered, scrollId: scrollId, scrollProxy: scrollProxy)
-                                return
-                            }
-                        }
-                        #if DEBUG
-                        guard !didApplyInitialDebugFocus,
-                              Self.debugHomeFocusArgument == "cw",
-                              !viewModel.continueWatching.isEmpty else { return }
-                        didApplyInitialDebugFocus = true
-                        let targetId = viewModel.continueWatching.contains(where: { "cw_\($0.mediaType)_\($0.tmdbId)" == "cw_movie_37724" })
-                            ? "cw_movie_37724"
-                            : "cw_\(viewModel.continueWatching[0].mediaType)_\(viewModel.continueWatching[0].tmdbId)"
-                        restoreFocusToShelfCard(targetId: targetId, scrollId: "home_row_cw", scrollProxy: scrollProxy)
-                        #endif
-                    }
-                    .task(id: viewModel.trendingMovies.first?.id) {
-                        #if DEBUG
-                        guard !didApplyInitialDebugFocus,
-                              Self.debugHomeFocusArgument == "landscape",
-                              !viewModel.trendingMovies.isEmpty else { return }
-                        didApplyInitialDebugFocus = true
-                        let target = "home_movie_\(viewModel.trendingMovies.first?.id ?? 37724)"
-                        restoreFocusToShelfCard(targetId: target, scrollId: "home_row_\(HomeCatalogRowConfig.moviesID)", scrollProxy: scrollProxy)
-                        #endif
-                    }
-                    .onChange(of: navMemory.restoreTick(for: "Home")) { _, _ in
-                        guard let focusTarget = AuraNavigationMemory.shared.lastFocusedId(for: "Home") else { return }
-                        if focusTarget == "home_hero" {
-                            suppressHeroFocus = false
-                            withAnimation(reduceMotion ? nil : AuraMotion.verticalScrollCurve) {
-                                scrollProxy.scrollTo("home_top_anchor", anchor: .top)
-                            }
-                        } else {
-                            let scrollTarget = rowScrollId(for: focusTarget)
-                            restoreFocusToShelfCard(targetId: focusTarget, scrollId: scrollTarget, scrollProxy: scrollProxy)
+                }
+                .task(id: viewModel.continueWatching.first?.tmdbId) {
+                    if let remembered = AuraNavigationMemory.shared.lastFocusedId(for: "Home"),
+                       remembered != "home_hero",
+                       !didApplyInitialDebugFocus {
+                        let hasCWMatch = remembered.hasPrefix("cw_") && viewModel.continueWatching.contains(where: { "cw_\($0.mediaType)_\($0.tmdbId)" == remembered })
+                        if hasCWMatch || !remembered.hasPrefix("cw_") {
+                            didApplyInitialDebugFocus = true
+                            requestFocusOnHomeCard(remembered)
+                            return
                         }
                     }
-                    .onChange(of: focusedHomeItem) { oldId, newId in
-                        handleHomeFocusChange(from: oldId, to: newId)
+                    #if DEBUG
+                    guard !didApplyInitialDebugFocus,
+                          Self.debugHomeFocusArgument == "cw",
+                          !viewModel.continueWatching.isEmpty else { return }
+                    didApplyInitialDebugFocus = true
+                    let targetId = viewModel.continueWatching.contains(where: { "cw_\($0.mediaType)_\($0.tmdbId)" == "cw_movie_37724" })
+                        ? "cw_movie_37724"
+                        : "cw_\(viewModel.continueWatching[0].mediaType)_\(viewModel.continueWatching[0].tmdbId)"
+                    requestFocusOnHomeCard(targetId)
+                    #endif
+                }
+                .task(id: viewModel.trendingMovies.first?.id) {
+                    MDBListService.shared.prefetchMovieRatings(tmdbIds: viewModel.trendingMovies.map(\.id), limit: 12)
+                    #if DEBUG
+                    guard !didApplyInitialDebugFocus,
+                          Self.debugHomeFocusArgument == "landscape",
+                          !viewModel.trendingMovies.isEmpty else { return }
+                    didApplyInitialDebugFocus = true
+                    let target = "home_movie_\(viewModel.trendingMovies.first?.id ?? 37724)"
+                    requestFocusOnHomeCard(target)
+                    #endif
+                }
+                .onChange(of: viewModel.continueWatching.map { "cw_\($0.mediaType)_\($0.tmdbId)" }) { _, validIds in
+                    if AuraNavigationMemory.shared.reconcileFocusedItem(tab: "Home", prefix: "cw_", validIds: validIds) {
+                        AuraNavigationMemory.shared.requestRestoreFocus(for: "Home")
                     }
-                    .background {
-                        TvOSPlayLongPressBridge(isEnabled: true) {
-                            handleHomeLongPress()
-                        }
+                }
+                .onChange(of: navMemory.restoreTick(for: "Home")) { _, _ in
+                    guard let focusTarget = AuraNavigationMemory.shared.lastFocusedId(for: "Home") else { return }
+                    if focusTarget == "home_hero" {
+                        suppressHeroFocus = false
+                        requestedHomeCardId = "home_hero"
+                    } else {
+                        requestFocusOnHomeCard(focusTarget)
+                    }
+                }
+                .onChange(of: navMemory.scrollToTopTick(for: "Home")) { _, _ in
+                    suppressHeroFocus = false
+                    requestedHomeCardId = "home_hero"
+                    activeHomeCardId = "home_hero"
+                    AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: "home_hero", scrollId: "home_top_anchor", force: true)
+                    AuraNavigationMemory.shared.setTabScrolledDown(false, for: "Home")
+                }
+                .navigationDestination(item: $selectedHomeMovie) { movie in
+                    MovieDetailView(
+                        tmdbId: movie.id,
+                        initialTitle: movie.title,
+                        initialOverview: movie.overview,
+                        initialPosterPath: movie.posterPath,
+                        initialBackdropPath: customMovieBackdrops[movie.id] ?? movie.backdropPath,
+                        initialLogoPath: includeLogos ? (customMovieLogos[movie.id] ?? viewModel.rowLogos["movie_\(movie.id)"] ?? viewModel.spotlightLogos[movie.id]) : nil,
+                        initialYear: movie.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
+                        initialVoteAverage: movie.voteAverage
+                    )
+                }
+                .navigationDestination(item: $selectedHomeSeries) { series in
+                    SeriesDetailView(
+                        tmdbId: series.id,
+                        initialTitle: series.name,
+                        initialOverview: series.overview,
+                        initialPosterPath: series.posterPath,
+                        initialBackdropPath: customSeriesBackdrops[series.id] ?? series.backdropPath,
+                        initialLogoPath: includeLogos ? (customSeriesLogos[series.id] ?? viewModel.rowLogos["series_\(series.id)"]) : nil,
+                        initialYear: series.firstAirDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
+                        initialVoteAverage: series.voteAverage
+                    )
+                }
+                .navigationDestination(item: $selectedHomeCW) { snap in
+                    let key = CustomArtwork.makeKey(tmdbId: snap.tmdbId, mediaType: snap.mediaType)
+                    let fallbackBackdrop = customContinueBackdrops[key] ?? snap.backdropPath
+                    let initialLogo: String? = includeLogos
+                        ? (snap.mediaType == "series"
+                            ? (customSeriesLogos[snap.tmdbId] ?? viewModel.rowLogos["series_\(snap.tmdbId)"])
+                            : (customMovieLogos[snap.tmdbId] ?? viewModel.rowLogos["movie_\(snap.tmdbId)"]))
+                        : nil
+                    if snap.mediaType == "series" {
+                        SeriesDetailView(
+                            tmdbId: snap.tmdbId,
+                            initialTitle: snap.title,
+                            initialPosterPath: snap.posterPath,
+                            initialBackdropPath: fallbackBackdrop,
+                            initialLogoPath: initialLogo
+                        )
+                    } else {
+                        MovieDetailView(
+                            tmdbId: snap.tmdbId,
+                            initialTitle: snap.title,
+                            initialPosterPath: snap.posterPath,
+                            initialBackdropPath: fallbackBackdrop,
+                            initialLogoPath: initialLogo
+                        )
+                    }
+                }
+                .navigationDestination(item: $selectedHomeAddon) { item in
+                    CatalogItemDestinationView(item: item)
+                }
+                .navigationDestination(item: $selectedHeroDestination) { target in
+                    if target.mediaType == "series" {
+                        SeriesDetailView(
+                            tmdbId: target.tmdbId,
+                            initialTitle: target.title,
+                            initialOverview: target.overview,
+                            initialPosterPath: target.posterPath,
+                            initialBackdropPath: target.backdropPath,
+                            initialLogoPath: target.logoPath,
+                            initialYear: target.releaseYear,
+                            initialVoteAverage: target.voteAverage
+                        )
+                    } else {
+                        MovieDetailView(
+                            tmdbId: target.tmdbId,
+                            initialTitle: target.title,
+                            initialOverview: target.overview,
+                            initialPosterPath: target.posterPath,
+                            initialBackdropPath: target.backdropPath,
+                            initialLogoPath: target.logoPath,
+                            initialYear: target.releaseYear,
+                            initialVoteAverage: target.voteAverage
+                        )
+                    }
+                }
+                .background {
+                    TvOSPlayLongPressBridge(isEnabled: true) {
+                        handleHomeLongPress()
                     }
                 }
             }
         }
         .onAppear {
+            viewModel.loadWatchlistState(context: modelContext)
             if suppressHeroFocus {
                 scheduleHeroFocusFailsafe()
             }
@@ -564,6 +630,7 @@ struct HomeView: View {
                 homePlayerViewModel = nil
                 viewModel.loadContinueWatching(context: modelContext)
                 viewModel.loadWatchedState(context: modelContext)
+                viewModel.loadWatchlistState(context: modelContext)
             }
         }
         .fullScreenCover(isPresented: $showHomeStreamPicker, onDismiss: {
@@ -632,102 +699,457 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder
-    private func homeShelfView(
-        for row: HomeCatalogRowConfig,
-        catalogsByConfigID: [String: LoadedAddonCatalog],
-        zoomNamespace: Namespace.ID?
-    ) -> some View {
-        if row.id == HomeCatalogRowConfig.tvShowsID {
-            if !viewModel.trendingSeries.isEmpty {
-                tvShowsShelf(title: row.effectiveTitle)
+    // MARK: - Unified Home Shelf Builder (Zero SwiftUI Vertical ScrollView)
+
+    private func buildHomeShelfSections(
+        visibleLayoutRows: [HomeCatalogRowConfig],
+        catalogsByConfigID: [String: LoadedAddonCatalog]
+    ) -> [AuraHomeShelfSection] {
+        var sections: [AuraHomeShelfSection] = []
+
+        // 1. Continue Watching (16:9 landscape main backdrop + ClearLogo, zero progress bar)
+        if !viewModel.continueWatching.isEmpty {
+            let cwCards: [AuraParallaxCardItem] = viewModel.continueWatching.map { item in
+                let key = CustomArtwork.makeKey(tmdbId: item.tmdbId, mediaType: item.mediaType)
+                let hasNewEp = item.mediaType == "series" && viewModel.newEpisodeSeriesIds.contains(item.tmdbId)
+                let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
+                    paths: [
+                        customContinueBackdrops[key],
+                        item.backdropPath,
+                        customContinuePosters[key],
+                        item.posterPath
+                    ],
+                    role: .shelfCard
+                )
+                let seriesEpisodeSubtitle: String? = {
+                    guard item.mediaType == "series",
+                          let s = item.seasonNumber,
+                          let e = item.episodeNumber else {
+                        return nil
+                    }
+                    return "S\(s) E\(e)"
+                }()
+                let accessibleLabel = seriesEpisodeSubtitle.map { "\(item.title), \($0)" } ?? item.title
+                let logoOverride: String? = includeLogos
+                    ? (item.mediaType == "series"
+                        ? (customSeriesLogos[item.tmdbId] ?? viewModel.rowLogos["series_\(item.tmdbId)"])
+                        : (customMovieLogos[item.tmdbId] ?? viewModel.rowLogos["movie_\(item.tmdbId)"]))
+                    : nil
+                return AuraParallaxCardItem(
+                    id: "cw_\(item.mediaType)_\(item.tmdbId)",
+                    accessibilityId: "card-cw-\(item.mediaType)-\(item.tmdbId)",
+                    accessibilityLabel: accessibleLabel,
+                    accessibilityValue: nil,
+                    accessibilityHint: "Opens details or resumes playback",
+                    candidateURLs: candidateURLs,
+                    role: .shelfCard,
+                    cropAlignment: .top,
+                    placeholderIcon: item.mediaType == "series" ? "tv" : "film",
+                    title: item.title,
+                    subtitle: seriesEpisodeSubtitle,
+                    logoPath: logoOverride,
+                    logoMediaType: includeLogos ? item.mediaType : nil,
+                    logoTmdbId: includeLogos ? item.tmdbId : nil,
+                    showCaptionOnlyWhenFocused: false,
+                    overlaySpec: AuraParallaxCardOverlaySpec(
+                        insetBottomScrimTitle: nil,
+                        progress: nil,
+                        topLeadingBadge: hasNewEp ? "New Episode" : nil,
+                        isWatched: false,
+                        showPlayIconOnFocus: false,
+                        spoilerBlurActive: false
+                    )
+                )
             }
-        } else if row.id == HomeCatalogRowConfig.moviesID {
-            if !viewModel.trendingMovies.isEmpty {
-                moviesShelf(title: row.effectiveTitle)
+            sections.append(AuraHomeShelfSection(id: "home_row_cw", title: "Continue Watching", items: cwCards))
+        }
+
+        // 2. Ordered Built-In & JSON Addon Shelves
+        for row in visibleLayoutRows {
+            if row.id == HomeCatalogRowConfig.tvShowsID {
+                guard !viewModel.trendingSeries.isEmpty else { continue }
+                let cardItems: [AuraParallaxCardItem] = viewModel.trendingSeries.map { series in
+                    let cardYear = series.firstAirDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
+                    let cardGenre = TMDBGenres.tvGenreNames(for: series.genreIds).first
+                    let subtitle = AuraMediaMetadataLineView.accessibleText(
+                        year: cardYear,
+                        rating: series.voteAverage,
+                        genre: cardGenre,
+                        fallbackText: "TV Series",
+                        placement: .afterYear
+                    )
+                    let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
+                        paths: [customSeriesBackdrops[series.id] ?? series.backdropPath, series.posterPath],
+                        role: .shelfCard
+                    )
+                    return AuraParallaxCardItem(
+                        id: "home_series_\(series.id)",
+                        accessibilityId: "card-home-series-\(series.id)",
+                        accessibilityLabel: "\(series.name), \(subtitle)",
+                        accessibilityHint: "Opens series details",
+                        candidateURLs: candidateURLs,
+                        role: .shelfCard,
+                        cropAlignment: .top,
+                        placeholderIcon: "tv",
+                        title: series.name,
+                        subtitle: subtitle,
+                        logoPath: includeLogos ? (customSeriesLogos[series.id] ?? viewModel.rowLogos["series_\(series.id)"]) : nil,
+                        logoMediaType: includeLogos ? "series" : nil,
+                        logoTmdbId: includeLogos ? series.id : nil,
+                        overlaySpec: AuraParallaxCardOverlaySpec(
+                            isWatched: viewModel.watchedSeriesIds.contains(series.id) && showWatchedIndicators
+                        )
+                    )
+                }
+                sections.append(AuraHomeShelfSection(id: "home_row_\(row.id)", title: row.effectiveTitle, items: cardItems))
+            } else if row.id == HomeCatalogRowConfig.moviesID {
+                guard !viewModel.trendingMovies.isEmpty else { continue }
+                let cardItems: [AuraParallaxCardItem] = viewModel.trendingMovies.map { movie in
+                    let cardYear = movie.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
+                    let cardGenre = TMDBGenres.movieGenreNames(for: movie.genreIds).first
+                    let resolvedMovieRating = MDBListService.shared.cachedMovieRating(
+                        tmdbId: movie.id,
+                        fallbackVoteAverage: movie.voteAverage
+                    )
+                    let subtitle = AuraMediaMetadataLineView.accessibleText(
+                        year: cardYear,
+                        rating: resolvedMovieRating?.value,
+                        ratingScale: resolvedMovieRating?.scale ?? .ten,
+                        genre: cardGenre,
+                        fallbackText: "Movie",
+                        placement: .afterYear
+                    )
+                    let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
+                        paths: [customMovieBackdrops[movie.id] ?? movie.backdropPath, movie.posterPath],
+                        role: .shelfCard
+                    )
+                    return AuraParallaxCardItem(
+                        id: "home_movie_\(movie.id)",
+                        accessibilityId: "card-home-movie-\(movie.id)",
+                        accessibilityLabel: "\(movie.title), \(subtitle)",
+                        accessibilityHint: "Opens movie details",
+                        candidateURLs: candidateURLs,
+                        role: .shelfCard,
+                        cropAlignment: .top,
+                        placeholderIcon: "film",
+                        title: movie.title,
+                        subtitle: subtitle,
+                        logoPath: includeLogos ? (customMovieLogos[movie.id] ?? viewModel.rowLogos["movie_\(movie.id)"] ?? viewModel.spotlightLogos[movie.id]) : nil,
+                        logoMediaType: includeLogos ? "movie" : nil,
+                        logoTmdbId: includeLogos ? movie.id : nil,
+                        overlaySpec: AuraParallaxCardOverlaySpec(
+                            isWatched: viewModel.watchedMovieIds.contains(movie.id) && showWatchedIndicators
+                        )
+                    )
+                }
+                sections.append(AuraHomeShelfSection(id: "home_row_\(row.id)", title: row.effectiveTitle, items: cardItems))
+            } else if let catalog = catalogsByConfigID[row.id], !catalog.items.isEmpty {
+                let cardItems: [AuraParallaxCardItem] = catalog.items.map { item in
+                    let cardYear = item.releaseInfo ?? item.year
+                    let cardRating = item.imdbRating.flatMap(Double.init)
+                    let cardGenre = item.genres?.first
+                    let typeLabel = item.normalizedMediaType == "series" ? "Series" : "Movie"
+                    let subtitle = AuraMediaMetadataLineView.accessibleText(
+                        year: cardYear,
+                        rating: cardRating,
+                        genre: cardGenre,
+                        fallbackText: typeLabel,
+                        placement: .afterYear
+                    )
+                    let addonURLs = AuraArtworkURLBuilder.candidateURLs(
+                        paths: [item.background, item.poster],
+                        role: .shelfCard
+                    )
+                    return AuraParallaxCardItem(
+                        id: "addon_\(catalog.id)_\(item.id)",
+                        accessibilityId: "card-addon-\(catalog.id)-\(item.id)",
+                        accessibilityLabel: "\(item.displayName), \(subtitle)",
+                        accessibilityHint: "Opens details",
+                        candidateURLs: addonURLs,
+                        role: .shelfCard,
+                        cropAlignment: .top,
+                        placeholderIcon: item.normalizedMediaType == "series" ? "tv" : "film",
+                        title: item.displayName,
+                        subtitle: subtitle
+                    )
+                }
+                sections.append(AuraHomeShelfSection(id: "home_row_\(row.id)", title: row.effectiveTitle, items: cardItems))
             }
-        } else if let catalog = catalogsByConfigID[row.id] {
-            AddonCatalogShelfView(
-                catalog: catalog,
-                titleOverride: row.effectiveTitle,
-                memoryTabKey: "Home",
-                zoomNamespace: zoomNamespace,
-                focusedItem: $focusedHomeItem
+        }
+
+        return sections
+    }
+
+    private func handleSelectHomeCard(
+        _ cardItem: AuraParallaxCardItem,
+        cwHistoryById: [String: WatchHistory],
+        seriesById: [String: TMDBSeries],
+        movieById: [String: TMDBMovie],
+        addonItemsById: [String: StremioMetaPreview]
+    ) {
+        if let cw = cwHistoryById[cardItem.id] {
+            selectedHomeCW = ContinueWatchingCardSnapshot(item: cw)
+        } else if let series = seriesById[cardItem.id] {
+            selectedHomeSeries = series
+        } else if let movie = movieById[cardItem.id] {
+            selectedHomeMovie = movie
+        } else if let addon = addonItemsById[cardItem.id] {
+            selectedHomeAddon = addon
+        }
+    }
+
+    private func handlePlayPauseHomeCard(
+        _ cardItem: AuraParallaxCardItem,
+        cwHistoryById: [String: WatchHistory],
+        seriesById: [String: TMDBSeries],
+        movieById: [String: TMDBMovie],
+        addonItemsById: [String: StremioMetaPreview],
+        forcePicker: Bool
+    ) {
+        if let historyItem = cwHistoryById[cardItem.id] {
+            let artworkKey = CustomArtwork.makeKey(tmdbId: historyItem.tmdbId, mediaType: historyItem.mediaType)
+            let logoOverride = historyItem.mediaType == "series"
+                ? (customSeriesLogos[historyItem.tmdbId] ?? viewModel.rowLogos["series_\(historyItem.tmdbId)"])
+                : (customMovieLogos[historyItem.tmdbId] ?? viewModel.rowLogos["movie_\(historyItem.tmdbId)"])
+            launchPlayback(
+                HomePlaybackRequest(
+                    tmdbId: historyItem.tmdbId,
+                    mediaType: historyItem.mediaType,
+                    title: historyItem.title,
+                    overview: "",
+                    posterPath: historyItem.posterPath,
+                    backdropPath: customContinueBackdrops[artworkKey] ?? historyItem.backdropPath,
+                    logoPath: includeLogos ? logoOverride : nil,
+                    seasonNumber: historyItem.seasonNumber,
+                    episodeNumber: historyItem.episodeNumber,
+                    episodeTitle: historyItem.episodeTitle,
+                    episodeStillPath: historyItem.episodeStillPath,
+                    resumeFrom: historyItem.currentTime
+                ),
+                forcePicker: forcePicker
+            )
+        } else if let selectedSeries = seriesById[cardItem.id] {
+            launchPlayback(
+                HomePlaybackRequest(
+                    tmdbId: selectedSeries.id,
+                    mediaType: "series",
+                    title: selectedSeries.name,
+                    overview: selectedSeries.overview ?? "",
+                    posterPath: selectedSeries.posterPath,
+                    backdropPath: customSeriesBackdrops[selectedSeries.id] ?? selectedSeries.backdropPath,
+                    logoPath: includeLogos ? (customSeriesLogos[selectedSeries.id] ?? viewModel.rowLogos["series_\(selectedSeries.id)"]) : nil,
+                    seasonNumber: nil,
+                    episodeNumber: nil,
+                    episodeTitle: nil,
+                    episodeStillPath: nil,
+                    resumeFrom: 0
+                ),
+                forcePicker: forcePicker
+            )
+        } else if let selectedMovie = movieById[cardItem.id] {
+            launchPlayback(
+                HomePlaybackRequest(
+                    tmdbId: selectedMovie.id,
+                    mediaType: "movie",
+                    title: selectedMovie.title,
+                    overview: selectedMovie.overview ?? "",
+                    posterPath: selectedMovie.posterPath,
+                    backdropPath: customMovieBackdrops[selectedMovie.id] ?? selectedMovie.backdropPath,
+                    logoPath: includeLogos ? (customMovieLogos[selectedMovie.id] ?? viewModel.rowLogos["movie_\(selectedMovie.id)"] ?? viewModel.spotlightLogos[selectedMovie.id]) : nil,
+                    seasonNumber: nil,
+                    episodeNumber: nil,
+                    episodeTitle: nil,
+                    episodeStillPath: nil,
+                    resumeFrom: 0
+                ),
+                forcePicker: forcePicker
+            )
+        } else if let addon = addonItemsById[cardItem.id], let tmdbId = addon.tmdbIdIfAvailable {
+            launchPlayback(
+                HomePlaybackRequest(
+                    tmdbId: tmdbId,
+                    mediaType: addon.normalizedMediaType,
+                    title: addon.displayName,
+                    overview: addon.description ?? "",
+                    posterPath: addon.poster,
+                    backdropPath: addon.background ?? addon.poster,
+                    logoPath: nil,
+                    seasonNumber: nil,
+                    episodeNumber: nil,
+                    episodeTitle: nil,
+                    episodeStillPath: nil,
+                    resumeFrom: 0
+                ),
+                forcePicker: forcePicker
             )
         }
     }
 
-    private func firstPopulatedShelfRow(
-        in visibleRows: [HomeCatalogRowConfig],
-        catalogsByConfigID: [String: LoadedAddonCatalog]
-    ) -> HomeCatalogRowConfig? {
-        for row in visibleRows {
-            if row.id == HomeCatalogRowConfig.tvShowsID, !viewModel.trendingSeries.isEmpty {
-                return row
-            }
-            if row.id == HomeCatalogRowConfig.moviesID, !viewModel.trendingMovies.isEmpty {
-                return row
-            }
-            if let catalog = catalogsByConfigID[row.id], !catalog.items.isEmpty {
-                return row
-            }
+    private func buildContextMenuActions(
+        for cardItem: AuraParallaxCardItem,
+        cwHistoryById: [String: WatchHistory],
+        seriesById: [String: TMDBSeries],
+        movieById: [String: TMDBMovie],
+        addonItemsById: [String: StremioMetaPreview]
+    ) -> [AuraCardMenuAction] {
+        if let history = cwHistoryById[cardItem.id] {
+            let inWatchlist = viewModel.isInWatchlist(tmdbId: history.tmdbId, mediaType: history.mediaType)
+            return [
+                AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                    handlePlayPauseHomeCard(cardItem, cwHistoryById: cwHistoryById, seriesById: seriesById, movieById: movieById, addonItemsById: addonItemsById, forcePicker: false)
+                },
+                AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                    handlePlayPauseHomeCard(cardItem, cwHistoryById: cwHistoryById, seriesById: seriesById, movieById: movieById, addonItemsById: addonItemsById, forcePicker: true)
+                },
+                AuraCardMenuAction(
+                    title: inWatchlist ? "Remove from Watchlist" : "Add to Watchlist",
+                    systemImage: inWatchlist ? "bookmark.slash" : "bookmark"
+                ) {
+                    viewModel.toggleWatchlist(
+                        tmdbId: history.tmdbId,
+                        mediaType: history.mediaType,
+                        title: history.title,
+                        posterPath: history.posterPath,
+                        backdropPath: history.backdropPath,
+                        context: modelContext
+                    )
+                },
+                AuraCardMenuAction(title: "Mark as Watched", systemImage: "checkmark.circle") {
+                    viewModel.markContinueWatchingAsWatched(history, context: modelContext)
+                },
+                AuraCardMenuAction(
+                    title: "Remove from Continue Watching",
+                    systemImage: "trash",
+                    isDestructive: true
+                ) {
+                    viewModel.removeFromContinueWatching(history, context: modelContext)
+                }
+            ]
         }
-        return nil
+
+        if let series = seriesById[cardItem.id] {
+            let inWatchlist = viewModel.isInWatchlist(tmdbId: series.id, mediaType: "series")
+            let isWatched = viewModel.watchedSeriesIds.contains(series.id)
+            return [
+                AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                    handlePlayPauseHomeCard(cardItem, cwHistoryById: cwHistoryById, seriesById: seriesById, movieById: movieById, addonItemsById: addonItemsById, forcePicker: false)
+                },
+                AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                    handlePlayPauseHomeCard(cardItem, cwHistoryById: cwHistoryById, seriesById: seriesById, movieById: movieById, addonItemsById: addonItemsById, forcePicker: true)
+                },
+                AuraCardMenuAction(
+                    title: inWatchlist ? "Remove from Watchlist" : "Add to Watchlist",
+                    systemImage: inWatchlist ? "bookmark.slash" : "bookmark"
+                ) {
+                    viewModel.toggleWatchlist(
+                        tmdbId: series.id,
+                        mediaType: "series",
+                        title: series.name,
+                        posterPath: series.posterPath,
+                        backdropPath: customSeriesBackdrops[series.id] ?? series.backdropPath,
+                        context: modelContext
+                    )
+                },
+                AuraCardMenuAction(
+                    title: isWatched ? "Mark as Unwatched" : "Mark as Watched",
+                    systemImage: isWatched ? "circle" : "checkmark.circle"
+                ) {
+                    viewModel.toggleWatched(
+                        tmdbId: series.id,
+                        mediaType: "series",
+                        title: series.name,
+                        posterPath: series.posterPath,
+                        backdropPath: customSeriesBackdrops[series.id] ?? series.backdropPath,
+                        context: modelContext
+                    )
+                }
+            ]
+        }
+
+        if let movie = movieById[cardItem.id] {
+            let inWatchlist = viewModel.isInWatchlist(tmdbId: movie.id, mediaType: "movie")
+            let isWatched = viewModel.watchedMovieIds.contains(movie.id)
+            return [
+                AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                    handlePlayPauseHomeCard(cardItem, cwHistoryById: cwHistoryById, seriesById: seriesById, movieById: movieById, addonItemsById: addonItemsById, forcePicker: false)
+                },
+                AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                    handlePlayPauseHomeCard(cardItem, cwHistoryById: cwHistoryById, seriesById: seriesById, movieById: movieById, addonItemsById: addonItemsById, forcePicker: true)
+                },
+                AuraCardMenuAction(
+                    title: inWatchlist ? "Remove from Watchlist" : "Add to Watchlist",
+                    systemImage: inWatchlist ? "bookmark.slash" : "bookmark"
+                ) {
+                    viewModel.toggleWatchlist(
+                        tmdbId: movie.id,
+                        mediaType: "movie",
+                        title: movie.title,
+                        posterPath: movie.posterPath,
+                        backdropPath: customMovieBackdrops[movie.id] ?? movie.backdropPath,
+                        context: modelContext
+                    )
+                },
+                AuraCardMenuAction(
+                    title: isWatched ? "Mark as Unwatched" : "Mark as Watched",
+                    systemImage: isWatched ? "circle" : "checkmark.circle"
+                ) {
+                    viewModel.toggleWatched(
+                        tmdbId: movie.id,
+                        mediaType: "movie",
+                        title: movie.title,
+                        posterPath: movie.posterPath,
+                        backdropPath: customMovieBackdrops[movie.id] ?? movie.backdropPath,
+                        context: modelContext
+                    )
+                }
+            ]
+        }
+
+        if let addon = addonItemsById[cardItem.id], let tmdbId = addon.tmdbIdIfAvailable {
+            return [
+                AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                    handlePlayPauseHomeCard(cardItem, cwHistoryById: cwHistoryById, seriesById: seriesById, movieById: movieById, addonItemsById: addonItemsById, forcePicker: false)
+                },
+                AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                    handlePlayPauseHomeCard(cardItem, cwHistoryById: cwHistoryById, seriesById: seriesById, movieById: movieById, addonItemsById: addonItemsById, forcePicker: true)
+                },
+                AuraCardMenuAction(
+                    title: viewModel.isInWatchlist(tmdbId: tmdbId, mediaType: addon.normalizedMediaType) ? "Remove from Watchlist" : "Add to Watchlist",
+                    systemImage: viewModel.isInWatchlist(tmdbId: tmdbId, mediaType: addon.normalizedMediaType) ? "bookmark.slash" : "bookmark"
+                ) {
+                    viewModel.toggleWatchlist(
+                        tmdbId: tmdbId,
+                        mediaType: addon.normalizedMediaType,
+                        title: addon.displayName,
+                        posterPath: addon.poster,
+                        backdropPath: addon.background ?? addon.poster,
+                        context: modelContext
+                    )
+                }
+            ]
+        }
+
+        return []
     }
 
-    private func moveFocusDownFromHero(
-        scrollProxy: ScrollViewProxy,
-        visibleRows: [HomeCatalogRowConfig],
-        catalogsByConfigID: [String: LoadedAddonCatalog]
-    ) {
-        let target: (scrollId: String, focusId: String)? = {
-            if let firstCW = viewModel.continueWatching.first {
-                return ("home_row_cw", "cw_\(firstCW.mediaType)_\(firstCW.tmdbId)")
-            }
-            guard let firstRow = firstPopulatedShelfRow(in: visibleRows, catalogsByConfigID: catalogsByConfigID) else {
-                return nil
-            }
-            if firstRow.id == HomeCatalogRowConfig.tvShowsID, let firstSeries = viewModel.trendingSeries.first {
-                return ("home_row_\(firstRow.id)", "home_series_\(firstSeries.id)")
-            }
-            if firstRow.id == HomeCatalogRowConfig.moviesID, let firstMovie = viewModel.trendingMovies.first {
-                return ("home_row_\(firstRow.id)", "home_movie_\(firstMovie.id)")
-            }
-            if let catalog = catalogsByConfigID[firstRow.id], let firstItem = catalog.items.first {
-                return ("home_row_\(firstRow.id)", "addon_\(catalog.id)_\(firstItem.id)")
-            }
-            return nil
-        }()
-
-        guard let target else { return }
-        restoreFocusToShelfCard(targetId: target.focusId, scrollId: target.scrollId, scrollProxy: scrollProxy)
+    private func handleHomeCardBlur(_ oldId: String) {
+        if oldId.hasPrefix("cw_movie_"), let tmdbId = Int(oldId.dropFirst("cw_movie_".count)) {
+            AppThemeCoordinator.shared.onHomeCardBlurred(mediaType: "movie", tmdbId: tmdbId)
+        } else if oldId.hasPrefix("cw_series_"), let tmdbId = Int(oldId.dropFirst("cw_series_".count)) {
+            AppThemeCoordinator.shared.onHomeCardBlurred(mediaType: "series", tmdbId: tmdbId)
+        } else if oldId.hasPrefix("home_movie_"), let tmdbId = Int(oldId.dropFirst("home_movie_".count)) {
+            AppThemeCoordinator.shared.onHomeCardBlurred(mediaType: "movie", tmdbId: tmdbId)
+        } else if oldId.hasPrefix("home_series_"), let tmdbId = Int(oldId.dropFirst("home_series_".count)) {
+            AppThemeCoordinator.shared.onHomeCardBlurred(mediaType: "series", tmdbId: tmdbId)
+        }
     }
 
     private func handleHomeFocusChange(from oldId: String?, to newId: String?) {
         if autoPlayTrailersOnFocus, let oldId, oldId != newId {
-            if oldId.hasPrefix("cw_movie_"), let tmdbId = Int(oldId.dropFirst("cw_movie_".count)) {
-                AppThemeCoordinator.shared.onHomeCardBlurred(mediaType: "movie", tmdbId: tmdbId)
-            } else if oldId.hasPrefix("cw_series_"), let tmdbId = Int(oldId.dropFirst("cw_series_".count)) {
-                AppThemeCoordinator.shared.onHomeCardBlurred(mediaType: "series", tmdbId: tmdbId)
-            } else if oldId.hasPrefix("home_movie_"), let tmdbId = Int(oldId.dropFirst("home_movie_".count)) {
-                AppThemeCoordinator.shared.onHomeCardBlurred(mediaType: "movie", tmdbId: tmdbId)
-            } else if oldId.hasPrefix("home_series_"), let tmdbId = Int(oldId.dropFirst("home_series_".count)) {
-                AppThemeCoordinator.shared.onHomeCardBlurred(mediaType: "series", tmdbId: tmdbId)
-            }
+            handleHomeCardBlur(oldId)
         }
 
         guard let newId else { return }
-
-        if newId == "home_hero",
-           AuraNavigationMemory.shared.shouldYieldInitialFocus(tab: "Home", currentItemId: "home_hero"),
-           let pendingTarget = AuraNavigationMemory.shared.pendingFocusTarget(for: "Home") {
-            focusedHomeItem = pendingTarget
-            AuraNavigationMemory.shared.requestRestoreFocus(for: "Home")
-            return
-        }
-
-        let scrollId = rowScrollId(for: newId)
-        AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: newId, scrollId: scrollId)
 
         if newId == "home_hero" {
             if let currentHero = viewModel.spotlightItems.first {
@@ -745,7 +1167,7 @@ struct HomeView: View {
                     title: item.title,
                     overview: nil,
                     posterPath: item.posterPath,
-                    backdropPath: customContinueBackdrops[artworkKey] ?? item.backdropPath ?? item.episodeStillPath,
+                    backdropPath: customContinueBackdrops[artworkKey] ?? item.backdropPath,
                     releaseYear: nil,
                     voteAverage: nil,
                     autoPlayTrailers: autoPlayTrailersOnFocus
@@ -782,18 +1204,7 @@ struct HomeView: View {
         }
     }
 
-    private func rowScrollId(for cardId: String) -> String {
-        if cardId == "home_hero" { return "home_top_anchor" }
-        if cardId.hasPrefix("home_row_") { return cardId }
-        if cardId.hasPrefix("cw_") { return "home_row_cw" }
-        if cardId.hasPrefix("home_series_") { return "home_row_\(HomeCatalogRowConfig.tvShowsID)" }
-        if cardId.hasPrefix("home_movie_") { return "home_row_\(HomeCatalogRowConfig.moviesID)" }
-        return "home_row_cw"
-    }
-
     private func releaseHeroFocusSuppression() {
-        pendingShelfRestoreTask?.cancel()
-        pendingShelfRestoreTask = nil
         heroFocusFailsafeTask?.cancel()
         heroFocusFailsafeTask = nil
         if suppressHeroFocus {
@@ -812,32 +1223,13 @@ struct HomeView: View {
         }
     }
 
-    private func restoreFocusToShelfCard(targetId: String, scrollId: String, scrollProxy: ScrollViewProxy) {
-        pendingShelfRestoreTask?.cancel()
+    private func requestFocusOnHomeCard(_ targetId: String) {
         requestedHomeCardId = targetId
-        suppressHeroFocus = true
-        scheduleHeroFocusFailsafe()
-        pendingShelfRestoreTask = Task { @MainActor in
-            // Use non-animated SwiftUI ScrollViewReader transactions so SwiftUI owns the scroll offset
-            // and brings the target row cleanly inside 0...1080 before requesting focus. Retry briefly if
-            // the row wasn't laid out yet on frame 0; cancelled immediately once onCardFocused fires.
-            let retryDelaysMs: [Int] = [0, 120, 180]
-            for delayMs in retryDelaysMs {
-                if delayMs > 0 {
-                    try? await Task.sleep(for: .milliseconds(delayMs))
-                }
-                guard !Task.isCancelled, suppressHeroFocus else { return }
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    scrollProxy.scrollTo(scrollId, anchor: .center)
-                }
-                await Task.yield()
-                guard !Task.isCancelled, suppressHeroFocus else { return }
-                focusedHomeItem = targetId
-                homeFocusRequestTick &+= 1
-            }
+        suppressHeroFocus = (targetId != "home_hero")
+        if suppressHeroFocus {
+            scheduleHeroFocusFailsafe()
         }
+        homeFocusRequestTick &+= 1
     }
 
     private func handleHomeLongPress() {
@@ -1262,289 +1654,694 @@ struct HomeView: View {
             }
         }
     }
+}
 
-    @ViewBuilder
-    private func tvShowsShelf(title: String) -> some View {
-        let seriesById = Dictionary(
-            viewModel.trendingSeries.map { ("home_series_\($0.id)", $0) },
-            uniquingKeysWith: { first, _ in first }
+// MARK: - Unified 60fps Home UICollectionView Engine (Hero Parallax + Orthogonal Shelves + Native Focus Physics)
+
+@MainActor
+final class AuraHomeScrollStateBox {
+    var isScrolledBelowHero: Bool = false
+}
+
+struct AuraHomeShelfSection: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let items: [AuraParallaxCardItem]
+}
+
+@MainActor
+private final class AuraHomeSectionHeaderView: UICollectionReusableView {
+    static let reuseIdentifier = "AuraHomeSectionHeaderView"
+    static let elementKind = UICollectionView.elementKindSectionHeader
+
+    private let titleLabel = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        clipsToBounds = false
+        isUserInteractionEnabled = false
+
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(
+            for: UIFont.systemFont(ofSize: 25, weight: .bold)
         )
-        let cardItems: [AuraParallaxCardItem] = viewModel.trendingSeries.map { series in
-            let cardYear = series.firstAirDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
-            let cardGenre = TMDBGenres.tvGenreNames(for: series.genreIds).first
-            let subtitle = AuraMediaMetadataLineView.accessibleText(
-                year: cardYear,
-                rating: series.voteAverage,
-                genre: cardGenre,
-                fallbackText: "TV Series",
-                placement: .afterYear
-            )
-            let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
-                paths: [customSeriesBackdrops[series.id] ?? series.backdropPath, series.posterPath],
-                role: .shelfCard
-            )
-            return AuraParallaxCardItem(
-                id: "home_series_\(series.id)",
-                accessibilityId: "card-home-series-\(series.id)",
-                accessibilityLabel: "\(series.name), \(subtitle)",
-                accessibilityHint: "Opens series details",
-                candidateURLs: candidateURLs,
-                role: .shelfCard,
-                cropAlignment: .top,
-                placeholderIcon: "tv",
-                title: series.name,
-                subtitle: subtitle,
-                logoPath: includeLogos ? (customSeriesLogos[series.id] ?? viewModel.rowLogos["series_\(series.id)"]) : nil,
-                logoMediaType: includeLogos ? "series" : nil,
-                logoTmdbId: includeLogos ? series.id : nil,
-                overlaySpec: AuraParallaxCardOverlaySpec(
-                    isWatched: viewModel.watchedSeriesIds.contains(series.id) && showWatchedIndicators
-                )
-            )
-        }
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.textColor = .white
+        titleLabel.numberOfLines = 1
+        addSubview(titleLabel)
 
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: AuraDesignMetrics.screenHorizontalInset),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -AuraDesignMetrics.screenHorizontalInset),
+            titleLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2)
+        ])
+    }
 
-            AuraCompositionalShelfView(
-                items: cardItems,
-                cardSize: AuraDesignMetrics.homeShelfCardSize,
-                cornerRadius: AuraDesignMetrics.cardCornerRadius,
-                spacing: AuraDesignMetrics.homeShelfCardSpacing,
-                horizontalInset: AuraDesignMetrics.screenHorizontalInset,
-                topInset: 18,
-                bottomInset: 24,
-                hasExternalCaption: true,
-                preferredFocusItemId: requestedShelfFocusId(in: cardItems),
-                focusRequestTick: homeFocusRequestTick &+ navMemory.restoreTick(for: "Home"),
-                onSelect: { cardItem in
-                    selectedHomeSeries = seriesById[cardItem.id]
-                },
-                onFocusItem: { cardItem in
-                    activeHomeCardId = cardItem.id
-                    releaseHeroFocusSuppression()
-                    AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id, scrollId: "home_row_\(HomeCatalogRowConfig.tvShowsID)")
-                },
-                onContextMenu: { cardItem in
-                    guard let selectedSeries = seriesById[cardItem.id] else { return [] }
-                    return [
-                        AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
-                            launchPlayback(
-                                HomePlaybackRequest(
-                                    tmdbId: selectedSeries.id,
-                                    mediaType: "series",
-                                    title: selectedSeries.name,
-                                    overview: selectedSeries.overview ?? "",
-                                    posterPath: selectedSeries.posterPath,
-                                    backdropPath: customSeriesBackdrops[selectedSeries.id] ?? selectedSeries.backdropPath,
-                                    logoPath: includeLogos ? (customSeriesLogos[selectedSeries.id] ?? viewModel.rowLogos["series_\(selectedSeries.id)"]) : nil,
-                                    seasonNumber: nil,
-                                    episodeNumber: nil,
-                                    episodeTitle: nil,
-                                    episodeStillPath: nil,
-                                    resumeFrom: 0
-                                ),
-                                forcePicker: false
-                            )
-                        },
-                        AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
-                            launchPlayback(
-                                HomePlaybackRequest(
-                                    tmdbId: selectedSeries.id,
-                                    mediaType: "series",
-                                    title: selectedSeries.name,
-                                    overview: selectedSeries.overview ?? "",
-                                    posterPath: selectedSeries.posterPath,
-                                    backdropPath: customSeriesBackdrops[selectedSeries.id] ?? selectedSeries.backdropPath,
-                                    logoPath: includeLogos ? (customSeriesLogos[selectedSeries.id] ?? viewModel.rowLogos["series_\(selectedSeries.id)"]) : nil,
-                                    seasonNumber: nil,
-                                    episodeNumber: nil,
-                                    episodeTitle: nil,
-                                    episodeStillPath: nil,
-                                    resumeFrom: 0
-                                ),
-                                forcePicker: true
-                            )
-                        },
-                        AuraCardMenuAction(title: "Refresh Library", systemImage: "arrow.clockwise") {
-                            AuraLibraryRefreshCoordinator.shared.requestRefresh()
-                        }
-                    ]
-                }
-            )
-            .focused($focusedHomeItem, equals: requestedShelfFocusId(in: cardItems) ?? cardItems.first?.id ?? "home_shelf_empty_tvshows")
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(title: String) {
+        if titleLabel.text != title {
+            titleLabel.text = title
         }
-        .navigationDestination(item: $selectedHomeSeries) { series in
-            SeriesDetailView(
-                tmdbId: series.id,
-                initialTitle: series.name,
-                initialOverview: series.overview,
-                initialPosterPath: series.posterPath,
-                initialBackdropPath: customSeriesBackdrops[series.id] ?? series.backdropPath,
-                initialLogoPath: includeLogos ? (customSeriesLogos[series.id] ?? viewModel.rowLogos["series_\(series.id)"]) : nil,
-                initialYear: series.firstAirDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
-                initialVoteAverage: series.voteAverage
-            )
+    }
+}
+
+@MainActor
+private final class AuraHomeHeroSectionCell: UICollectionViewCell {
+    static let reuseIdentifier = "AuraHomeHeroSectionCell"
+
+    private let parallaxContainer = UIView()
+    private let charcoalDimOverlay = UIView()
+    private var hostingController: UIHostingController<SpotlightCarouselView>?
+
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        if let hostingView = hostingController?.view {
+            return [hostingView]
+        }
+        return super.preferredFocusEnvironments
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        clipsToBounds = false
+        contentView.backgroundColor = .clear
+        contentView.clipsToBounds = false
+        isAccessibilityElement = false
+
+        parallaxContainer.translatesAutoresizingMaskIntoConstraints = false
+        parallaxContainer.backgroundColor = .clear
+        parallaxContainer.clipsToBounds = false
+        contentView.addSubview(parallaxContainer)
+
+        charcoalDimOverlay.translatesAutoresizingMaskIntoConstraints = false
+        charcoalDimOverlay.backgroundColor = UIColor(red: 8.0 / 255.0, green: 10.0 / 255.0, blue: 14.0 / 255.0, alpha: 1.0)
+        charcoalDimOverlay.alpha = 0
+        charcoalDimOverlay.isUserInteractionEnabled = false
+        contentView.addSubview(charcoalDimOverlay)
+
+        NSLayoutConstraint.activate([
+            parallaxContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            parallaxContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            parallaxContainer.topAnchor.constraint(equalTo: contentView.topAnchor),
+            parallaxContainer.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+
+            charcoalDimOverlay.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            charcoalDimOverlay.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            charcoalDimOverlay.topAnchor.constraint(equalTo: contentView.topAnchor),
+            charcoalDimOverlay.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: 2)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(heroView: SpotlightCarouselView) {
+        if let existing = hostingController {
+            existing.rootView = heroView
+        } else {
+            let hc = UIHostingController(rootView: heroView)
+            hc.view.backgroundColor = .clear
+            hc.view.translatesAutoresizingMaskIntoConstraints = false
+            hc.view.clipsToBounds = false
+            parallaxContainer.addSubview(hc.view)
+            NSLayoutConstraint.activate([
+                hc.view.leadingAnchor.constraint(equalTo: parallaxContainer.leadingAnchor),
+                hc.view.trailingAnchor.constraint(equalTo: parallaxContainer.trailingAnchor),
+                hc.view.topAnchor.constraint(equalTo: parallaxContainer.topAnchor),
+                hc.view.bottomAnchor.constraint(equalTo: parallaxContainer.bottomAnchor)
+            ])
+            hostingController = hc
         }
     }
 
-    @ViewBuilder
-    private func moviesShelf(title: String) -> some View {
-        let _ = ratingsNotifier.revision
-        let movieById = Dictionary(
-            viewModel.trendingMovies.map { ("home_movie_\($0.id)", $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        let cardItems: [AuraParallaxCardItem] = viewModel.trendingMovies.map { movie in
-            let cardYear = movie.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
-            let cardGenre = TMDBGenres.movieGenreNames(for: movie.genreIds).first
-            let resolvedMovieRating = MDBListService.shared.cachedMovieRating(
-                tmdbId: movie.id,
-                fallbackVoteAverage: movie.voteAverage
-            )
-            let subtitle = AuraMediaMetadataLineView.accessibleText(
-                year: cardYear,
-                rating: resolvedMovieRating?.value,
-                ratingScale: resolvedMovieRating?.scale ?? .ten,
-                genre: cardGenre,
-                fallbackText: "Movie",
-                placement: .afterYear
-            )
-            let candidateURLs = AuraArtworkURLBuilder.candidateURLs(
-                paths: [customMovieBackdrops[movie.id] ?? movie.backdropPath, movie.posterPath],
-                role: .shelfCard
-            )
-            return AuraParallaxCardItem(
-                id: "home_movie_\(movie.id)",
-                accessibilityId: "card-home-movie-\(movie.id)",
-                accessibilityLabel: "\(movie.title), \(subtitle)",
-                accessibilityHint: "Opens movie details",
-                candidateURLs: candidateURLs,
-                role: .shelfCard,
-                cropAlignment: .top,
-                placeholderIcon: "film",
-                title: movie.title,
-                subtitle: subtitle,
-                logoPath: includeLogos ? (customMovieLogos[movie.id] ?? viewModel.rowLogos["movie_\(movie.id)"] ?? viewModel.spotlightLogos[movie.id]) : nil,
-                logoMediaType: includeLogos ? "movie" : nil,
-                logoTmdbId: includeLogos ? movie.id : nil,
-                overlaySpec: AuraParallaxCardOverlaySpec(
-                    isWatched: viewModel.watchedMovieIds.contains(movie.id) && showWatchedIndicators
-                )
-            )
+    func applyScrollParallax(offset: CGFloat) {
+        let clamped = max(0, offset)
+        let progress = min(clamped / 460.0, 1.0)
+        charcoalDimOverlay.alpha = progress * 0.88
+        if UIAccessibility.isReduceMotionEnabled {
+            parallaxContainer.transform = .identity
+        } else {
+            parallaxContainer.transform = CGAffineTransform(translationX: 0, y: min(clamped, 500) * 0.28)
+        }
+    }
+}
+
+@MainActor
+private final class AuraHomeCollectionView: UICollectionView {
+    weak var explicitPreferredFocusView: UIView?
+    var pendingPreferredFocusIndexPath: IndexPath?
+
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        if let explicit = explicitPreferredFocusView,
+           explicit.isDescendant(of: self),
+           explicit.canBecomeFocused {
+            return [explicit]
+        }
+        if let pendingIP = pendingPreferredFocusIndexPath {
+            if let cardCell = cellForItem(at: pendingIP) as? AuraCompositionalCardCell,
+               cardCell.hostView.cardControl.canBecomeFocused {
+                return [cardCell.hostView.cardControl]
+            }
+            if let heroCell = cellForItem(at: pendingIP) as? AuraHomeHeroSectionCell {
+                return heroCell.preferredFocusEnvironments
+            }
+        }
+        return super.preferredFocusEnvironments
+    }
+
+    override func didUpdateFocus(
+        in context: UIFocusUpdateContext,
+        with coordinator: UIFocusAnimationCoordinator
+    ) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        if let next = context.nextFocusedView, next.isDescendant(of: self) {
+            explicitPreferredFocusView = nil
+            pendingPreferredFocusIndexPath = nil
+        }
+    }
+}
+
+private struct AuraUnifiedHomeCollectionView: UIViewRepresentable {
+    let hasHero: Bool
+    let isAmbientHero: Bool
+    let heroHeight: CGFloat
+    let heroView: SpotlightCarouselView
+    let sections: [AuraHomeShelfSection]
+    let scrollStateBox: AuraHomeScrollStateBox
+    var preferredFocusItemId: String? = nil
+    var focusRequestTick: Int = 0
+    var scrollToTopTick: Int = 0
+    var moveDownFromHeroTick: Int = 0
+    let onSelectCard: (AuraParallaxCardItem) -> Void
+    let onPlayPauseCard: (AuraParallaxCardItem) -> Void
+    let onFocusCard: (AuraParallaxCardItem, String) -> Void
+    let onBlurCard: (AuraParallaxCardItem) -> Void
+    let onContextMenu: (AuraParallaxCardItem) -> [AuraCardMenuAction]
+
+    @Environment(\.displayScale) private var displayScale
+
+    private static let heroSectionID = "home_hero_section"
+    private static let heroItemID = "home_hero_item"
+
+    @MainActor
+    final class Coordinator: NSObject, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
+        var hasHero: Bool = true
+        var isAmbientHero: Bool = true
+        var heroHeight: CGFloat = 1078
+        var heroView: SpotlightCarouselView?
+        var sections: [AuraHomeShelfSection] = []
+        var sectionsById: [String: AuraHomeShelfSection] = [:]
+        var itemsById: [String: AuraParallaxCardItem] = [:]
+        var sectionIdByItemId: [String: String] = [:]
+        var orderedSectionIds: [String] = []
+        var scrollStateBox = AuraHomeScrollStateBox()
+        var displayScale: CGFloat = 2.0
+
+        var onSelectCard: (AuraParallaxCardItem) -> Void = { _ in }
+        var onPlayPauseCard: (AuraParallaxCardItem) -> Void = { _ in }
+        var onFocusCard: (AuraParallaxCardItem, String) -> Void = { _, _ in }
+        var onBlurCard: (AuraParallaxCardItem) -> Void = { _ in }
+        var onContextMenu: (AuraParallaxCardItem) -> [AuraCardMenuAction] = { _ in [] }
+
+        var dataSource: UICollectionViewDiffableDataSource<String, String>?
+        var lastSnapshotSignature: String = ""
+        var lastLayoutSignature: String = ""
+        var lastFocusTick: Int = -1
+        var lastScrollToTopTick: Int = 0
+        var lastMoveDownTick: Int = 0
+        var requestedFocusIndexPath: IndexPath?
+        var focusedSectionIndex: Int = 0
+
+        func makeDataSource(for collectionView: UICollectionView) -> UICollectionViewDiffableDataSource<String, String> {
+            let ds = UICollectionViewDiffableDataSource<String, String>(collectionView: collectionView) { [weak self] cv, indexPath, itemId in
+                guard let self else { return UICollectionViewCell() }
+                if itemId == AuraUnifiedHomeCollectionView.heroItemID {
+                    guard let cell = cv.dequeueReusableCell(
+                        withReuseIdentifier: AuraHomeHeroSectionCell.reuseIdentifier,
+                        for: indexPath
+                    ) as? AuraHomeHeroSectionCell,
+                          let heroView = self.heroView else {
+                        return UICollectionViewCell()
+                    }
+                    cell.configure(heroView: heroView)
+                    cell.applyScrollParallax(offset: max(0, cv.contentOffset.y))
+                    return cell
+                }
+
+                guard let cell = cv.dequeueReusableCell(
+                    withReuseIdentifier: AuraCompositionalCardCell.reuseIdentifier,
+                    for: indexPath
+                ) as? AuraCompositionalCardCell,
+                      let item = self.itemsById[itemId] else {
+                    return UICollectionViewCell()
+                }
+                self.configureCardCell(cell, with: item, sectionIndex: indexPath.section, itemIndex: indexPath.item)
+                return cell
+            }
+
+            ds.supplementaryViewProvider = { [weak self] cv, kind, indexPath in
+                guard kind == AuraHomeSectionHeaderView.elementKind,
+                      let header = cv.dequeueReusableSupplementaryView(
+                        ofKind: kind,
+                        withReuseIdentifier: AuraHomeSectionHeaderView.reuseIdentifier,
+                        for: indexPath
+                      ) as? AuraHomeSectionHeaderView,
+                      let self,
+                      self.orderedSectionIds.indices.contains(indexPath.section) else {
+                    return UICollectionReusableView()
+                }
+                let secId = self.orderedSectionIds[indexPath.section]
+                let title = self.sectionsById[secId]?.title ?? ""
+                header.configure(title: title)
+                return header
+            }
+
+            self.dataSource = ds
+            return ds
         }
 
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-
-            AuraCompositionalShelfView(
-                items: cardItems,
+        func configureCardCell(
+            _ cell: AuraCompositionalCardCell,
+            with item: AuraParallaxCardItem,
+            sectionIndex: Int,
+            itemIndex: Int
+        ) {
+            let sectionId = sectionIdByItemId[item.id] ?? ""
+            cell.hostView.configure(
+                item: item,
                 cardSize: AuraDesignMetrics.homeShelfCardSize,
                 cornerRadius: AuraDesignMetrics.cardCornerRadius,
-                spacing: AuraDesignMetrics.homeShelfCardSpacing,
-                horizontalInset: AuraDesignMetrics.screenHorizontalInset,
-                topInset: 18,
-                bottomInset: 24,
-                hasExternalCaption: true,
-                preferredFocusItemId: requestedShelfFocusId(in: cardItems),
-                focusRequestTick: homeFocusRequestTick &+ navMemory.restoreTick(for: "Home"),
-                onSelect: { cardItem in
-                    selectedHomeMovie = movieById[cardItem.id]
+                displayScale: displayScale,
+                onSelect: { [weak self] in
+                    self?.onSelectCard(item)
                 },
-                onFocusItem: { cardItem in
-                    activeHomeCardId = cardItem.id
-                    releaseHeroFocusSuppression()
-                    AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id, scrollId: "home_row_\(HomeCatalogRowConfig.moviesID)")
+                onPlayPause: { [weak self] in
+                    self?.onPlayPauseCard(item)
                 },
-                onContextMenu: { cardItem in
-                    guard let selectedMovie = movieById[cardItem.id] else { return [] }
-                    return [
-                        AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
-                            launchPlayback(
-                                HomePlaybackRequest(
-                                    tmdbId: selectedMovie.id,
-                                    mediaType: "movie",
-                                    title: selectedMovie.title,
-                                    overview: selectedMovie.overview ?? "",
-                                    posterPath: selectedMovie.posterPath,
-                                    backdropPath: customMovieBackdrops[selectedMovie.id] ?? selectedMovie.backdropPath,
-                                    logoPath: includeLogos ? (customMovieLogos[selectedMovie.id] ?? viewModel.rowLogos["movie_\(selectedMovie.id)"] ?? viewModel.spotlightLogos[selectedMovie.id]) : nil,
-                                    seasonNumber: nil,
-                                    episodeNumber: nil,
-                                    episodeTitle: nil,
-                                    episodeStillPath: nil,
-                                    resumeFrom: 0
-                                ),
-                                forcePicker: false
-                            )
-                        },
-                        AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
-                            launchPlayback(
-                                HomePlaybackRequest(
-                                    tmdbId: selectedMovie.id,
-                                    mediaType: "movie",
-                                    title: selectedMovie.title,
-                                    overview: selectedMovie.overview ?? "",
-                                    posterPath: selectedMovie.posterPath,
-                                    backdropPath: customMovieBackdrops[selectedMovie.id] ?? selectedMovie.backdropPath,
-                                    logoPath: includeLogos ? (customMovieLogos[selectedMovie.id] ?? viewModel.rowLogos["movie_\(selectedMovie.id)"] ?? viewModel.spotlightLogos[selectedMovie.id]) : nil,
-                                    seasonNumber: nil,
-                                    episodeNumber: nil,
-                                    episodeTitle: nil,
-                                    episodeStillPath: nil,
-                                    resumeFrom: 0
-                                ),
-                                forcePicker: true
-                            )
-                        },
-                        AuraCardMenuAction(title: "Refresh Library", systemImage: "arrow.clockwise") {
-                            AuraLibraryRefreshCoordinator.shared.requestRefresh()
-                        }
-                    ]
+                onFocusChanged: { [weak self] focused in
+                    guard let self else { return }
+                    if focused {
+                        self.focusedSectionIndex = sectionIndex
+                        self.onFocusCard(item, sectionId)
+                        self.prefetchAheadOfFocus(sectionIndex: sectionIndex, itemIndex: itemIndex)
+                    } else {
+                        self.onBlurCard(item)
+                    }
+                },
+                onContextMenuActions: { [weak self] in
+                    self?.onContextMenu(item) ?? []
                 }
             )
-            .focused($focusedHomeItem, equals: requestedShelfFocusId(in: cardItems) ?? cardItems.first?.id ?? "home_shelf_empty_movies")
         }
-        .onAppear {
-            MDBListService.shared.prefetchMovieRatings(tmdbIds: viewModel.trendingMovies.map(\.id), limit: 12)
+
+        private func prefetchAheadOfFocus(sectionIndex: Int, itemIndex: Int) {
+            let shelfOffset = hasHero ? 1 : 0
+            let shelfIdx = sectionIndex - shelfOffset
+            guard sections.indices.contains(shelfIdx) else { return }
+
+            var urls: [URL] = []
+            urls.reserveCapacity(8)
+            let currentItems = sections[shelfIdx].items
+            let horizontalStart = itemIndex + 1
+            let horizontalEnd = min(currentItems.count, horizontalStart + 4)
+            if horizontalStart < horizontalEnd {
+                for idx in horizontalStart..<horizontalEnd {
+                    if let url = currentItems[idx].candidateURLs.first {
+                        urls.append(url)
+                    }
+                }
+            }
+            if sections.indices.contains(shelfIdx + 1) {
+                for nextItem in sections[shelfIdx + 1].items.prefix(4) {
+                    if let url = nextItem.candidateURLs.first {
+                        urls.append(url)
+                    }
+                }
+            }
+            if !urls.isEmpty {
+                AuraImageCache.shared.prefetch(
+                    urls: urls,
+                    role: .shelfCard,
+                    logicalSize: AuraDesignMetrics.homeShelfCardSize,
+                    limit: urls.count
+                )
+            }
         }
-        .onChange(of: viewModel.trendingMovies.map(\.id)) { _, ids in
-            MDBListService.shared.prefetchMovieRatings(tmdbIds: ids, limit: 12)
+
+        func collectionView(_ collectionView: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
+            false
         }
-        .navigationDestination(item: $selectedHomeMovie) { movie in
-            MovieDetailView(
-                tmdbId: movie.id,
-                initialTitle: movie.title,
-                initialOverview: movie.overview,
-                initialPosterPath: movie.posterPath,
-                initialBackdropPath: customMovieBackdrops[movie.id] ?? movie.backdropPath,
-                initialLogoPath: includeLogos ? (customMovieLogos[movie.id] ?? viewModel.rowLogos["movie_\(movie.id)"] ?? viewModel.spotlightLogos[movie.id]) : nil,
-                initialYear: movie.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil },
-                initialVoteAverage: movie.voteAverage
-            )
+
+        func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? {
+            if let requested = requestedFocusIndexPath,
+               requested.section < orderedSectionIds.count {
+                requestedFocusIndexPath = nil
+                return requested
+            }
+            return nil
+        }
+
+        func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
+            guard !indexPaths.isEmpty else { return }
+            let shelfOffset = hasHero ? 1 : 0
+            var urls: [URL] = []
+            for ip in indexPaths {
+                let shelfIdx = ip.section - shelfOffset
+                guard sections.indices.contains(shelfIdx) else { continue }
+                let shelfItems = sections[shelfIdx].items
+                guard shelfItems.indices.contains(ip.item) else { continue }
+                if let url = shelfItems[ip.item].candidateURLs.first {
+                    urls.append(url)
+                }
+            }
+            if !urls.isEmpty {
+                AuraImageCache.shared.prefetch(
+                    urls: urls,
+                    role: .shelfCard,
+                    logicalSize: AuraDesignMetrics.homeShelfCardSize,
+                    limit: urls.count
+                )
+            }
+        }
+
+        func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
+            guard !indexPaths.isEmpty else { return }
+            let shelfOffset = hasHero ? 1 : 0
+            var urls: [URL] = []
+            for ip in indexPaths {
+                let shelfIdx = ip.section - shelfOffset
+                guard sections.indices.contains(shelfIdx) else { continue }
+                let shelfItems = sections[shelfIdx].items
+                guard shelfItems.indices.contains(ip.item) else { continue }
+                if let url = shelfItems[ip.item].candidateURLs.first {
+                    urls.append(url)
+                }
+            }
+            if !urls.isEmpty {
+                AuraImageCache.shared.cancelPrefetch(
+                    urls: urls,
+                    role: .shelfCard,
+                    logicalSize: AuraDesignMetrics.homeShelfCardSize
+                )
+            }
+        }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            let offset = max(0, scrollView.contentOffset.y + scrollView.adjustedContentInset.top)
+            let scrolledBelowHero = offset > 24
+            scrollStateBox.isScrolledBelowHero = scrolledBelowHero
+            AuraNavigationMemory.shared.setTabScrolledDown(scrolledBelowHero || focusedSectionIndex > 0, for: "Home")
+
+            if hasHero,
+               let cv = scrollView as? UICollectionView,
+               let heroCell = cv.cellForItem(at: IndexPath(item: 0, section: 0)) as? AuraHomeHeroSectionCell {
+                heroCell.applyScrollParallax(offset: offset)
+            }
+        }
+
+        func indexPath(forItemId targetId: String) -> IndexPath? {
+            if targetId == "home_hero", hasHero {
+                return IndexPath(item: 0, section: 0)
+            }
+            let shelfOffset = hasHero ? 1 : 0
+            for (sIdx, shelf) in sections.enumerated() {
+                if let itemIdx = shelf.items.firstIndex(where: { $0.id == targetId }) {
+                    return IndexPath(item: itemIdx, section: sIdx + shelfOffset)
+                }
+            }
+            return nil
         }
     }
 
-    private func requestedShelfFocusId(in cardItems: [AuraParallaxCardItem]) -> String? {
-        if let requestedHomeCardId,
-           cardItems.contains(where: { $0.id == requestedHomeCardId }) {
-            return requestedHomeCardId
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    private func makeLayout(coordinator: Coordinator) -> UICollectionViewCompositionalLayout {
+        let cellHeight = AuraFocusableParallaxCardView.totalHeight(
+            for: AuraDesignMetrics.homeShelfCardSize,
+            hasCaption: true
+        )
+        let config = UICollectionViewCompositionalLayoutConfiguration()
+        config.interSectionSpacing = 0
+
+        return UICollectionViewCompositionalLayout(sectionProvider: { [weak coordinator] sectionIndex, _ in
+            guard let coordinator else { return nil }
+            let isHeroSection = coordinator.hasHero && sectionIndex == 0
+            if isHeroSection {
+                let itemSize = NSCollectionLayoutSize(
+                    widthDimension: .fractionalWidth(1.0),
+                    heightDimension: .absolute(coordinator.heroHeight)
+                )
+                let item = NSCollectionLayoutItem(layoutSize: itemSize)
+                let group = NSCollectionLayoutGroup.vertical(layoutSize: itemSize, subitems: [item])
+                let section = NSCollectionLayoutSection(group: group)
+                section.contentInsets = NSDirectionalEdgeInsets(
+                    top: coordinator.isAmbientHero ? 0 : AuraDesignMetrics.catalogHeaderTopPadding,
+                    leading: 0,
+                    bottom: coordinator.isAmbientHero ? 0 : 18,
+                    trailing: 0
+                )
+                return section
+            }
+
+            let cardSize = AuraDesignMetrics.homeShelfCardSize
+            let itemSize = NSCollectionLayoutSize(
+                widthDimension: .absolute(cardSize.width),
+                heightDimension: .absolute(cellHeight)
+            )
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
+
+            let section = NSCollectionLayoutSection(group: group)
+            section.orthogonalScrollingBehavior = .continuous
+            section.interGroupSpacing = AuraDesignMetrics.homeShelfCardSpacing
+            let isLastSection = sectionIndex == max(coordinator.orderedSectionIds.count - 1, 0)
+            section.contentInsets = NSDirectionalEdgeInsets(
+                top: 14,
+                leading: AuraDesignMetrics.screenHorizontalInset,
+                bottom: isLastSection ? AuraDesignMetrics.homeBottomMargin : 22,
+                trailing: AuraDesignMetrics.screenHorizontalInset
+            )
+
+            let isFirstShelfAfterAmbientHero = coordinator.hasHero && coordinator.isAmbientHero && sectionIndex == 1
+            let headerHeight: CGFloat = isFirstShelfAfterAmbientHero ? 48 : 38
+            let headerSize = NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0),
+                heightDimension: .absolute(headerHeight)
+            )
+            let header = NSCollectionLayoutBoundarySupplementaryItem(
+                layoutSize: headerSize,
+                elementKind: AuraHomeSectionHeaderView.elementKind,
+                alignment: .top
+            )
+            section.boundarySupplementaryItems = [header]
+            return section
+        }, configuration: config)
+    }
+
+    func makeUIView(context: Context) -> AuraHomeCollectionView {
+        let coord = context.coordinator
+        coord.hasHero = hasHero
+        coord.isAmbientHero = isAmbientHero
+        coord.heroHeight = heroHeight
+        coord.heroView = heroView
+        coord.scrollStateBox = scrollStateBox
+
+        let cv = AuraHomeCollectionView(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080), collectionViewLayout: makeLayout(coordinator: coord))
+        cv.backgroundColor = .clear
+        cv.clipsToBounds = false
+        cv.showsVerticalScrollIndicator = false
+        cv.showsHorizontalScrollIndicator = false
+        cv.remembersLastFocusedIndexPath = true
+        cv.isPrefetchingEnabled = true
+        cv.contentInsetAdjustmentBehavior = .never
+        cv.register(AuraHomeHeroSectionCell.self, forCellWithReuseIdentifier: AuraHomeHeroSectionCell.reuseIdentifier)
+        cv.register(AuraCompositionalCardCell.self, forCellWithReuseIdentifier: AuraCompositionalCardCell.reuseIdentifier)
+        cv.register(
+            AuraHomeSectionHeaderView.self,
+            forSupplementaryViewOfKind: AuraHomeSectionHeaderView.elementKind,
+            withReuseIdentifier: AuraHomeSectionHeaderView.reuseIdentifier
+        )
+        cv.delegate = coord
+        cv.prefetchDataSource = coord
+        _ = coord.makeDataSource(for: cv)
+        return cv
+    }
+
+    func updateUIView(_ collectionView: AuraHomeCollectionView, context: Context) {
+        let coord = context.coordinator
+        let previousItemsById = coord.itemsById
+
+        coord.hasHero = hasHero
+        coord.isAmbientHero = isAmbientHero
+        coord.heroHeight = heroHeight
+        coord.heroView = heroView
+        coord.scrollStateBox = scrollStateBox
+        coord.displayScale = displayScale
+        coord.onSelectCard = onSelectCard
+        coord.onPlayPauseCard = onPlayPauseCard
+        coord.onFocusCard = onFocusCard
+        coord.onBlurCard = onBlurCard
+        coord.onContextMenu = onContextMenu
+
+        // Deduplicate sections and items for DiffableDataSource safety
+        var seenItemIds = Set<String>()
+        var cleanSections: [AuraHomeShelfSection] = []
+        var newSectionsById: [String: AuraHomeShelfSection] = [:]
+        var newItemsById: [String: AuraParallaxCardItem] = [:]
+        var newSectionIdByItemId: [String: String] = [:]
+
+        for section in sections {
+            let uniqueItems = section.items.filter { seenItemIds.insert($0.id).inserted }
+            guard !uniqueItems.isEmpty else { continue }
+            let clean = AuraHomeShelfSection(id: section.id, title: section.title, items: uniqueItems)
+            cleanSections.append(clean)
+            newSectionsById[clean.id] = clean
+            for item in uniqueItems {
+                newItemsById[item.id] = item
+                newSectionIdByItemId[item.id] = clean.id
+            }
         }
-        if let remembered = AuraNavigationMemory.shared.lastFocusedId(for: "Home"),
-           cardItems.contains(where: { $0.id == remembered }) {
-            return remembered
+
+        var orderedIds: [String] = []
+        if hasHero {
+            orderedIds.append(Self.heroSectionID)
         }
-        if let active = focusedHomeItem,
-           cardItems.contains(where: { $0.id == active }) {
-            return active
+        orderedIds.append(contentsOf: cleanSections.map(\.id))
+
+        coord.sections = cleanSections
+        coord.sectionsById = newSectionsById
+        coord.itemsById = newItemsById
+        coord.sectionIdByItemId = newSectionIdByItemId
+        coord.orderedSectionIds = orderedIds
+
+        let layoutSig = "\(hasHero)|\(isAmbientHero)|\(Int(heroHeight))|\(orderedIds.count)"
+        if coord.lastLayoutSignature != layoutSig {
+            coord.lastLayoutSignature = layoutSig
+            collectionView.collectionViewLayout.invalidateLayout()
         }
-        return nil
+
+        let snapshotSig = orderedIds.map { secId in
+            if secId == Self.heroSectionID { return "\(secId):\(Self.heroItemID)" }
+            let ids = newSectionsById[secId]?.items.map(\.id).joined(separator: ",") ?? ""
+            return "\(secId):\(ids)"
+        }.joined(separator: "|")
+
+        let isEnabled = context.environment.isEnabled
+        collectionView.isUserInteractionEnabled = isEnabled
+
+        if let ds = coord.dataSource {
+            if snapshotSig != coord.lastSnapshotSignature {
+                coord.lastSnapshotSignature = snapshotSig
+                var snapshot = NSDiffableDataSourceSnapshot<String, String>()
+                snapshot.appendSections(orderedIds)
+                if hasHero {
+                    snapshot.appendItems([Self.heroItemID], toSection: Self.heroSectionID)
+                }
+                for shelf in cleanSections {
+                    snapshot.appendItems(shelf.items.map(\.id), toSection: shelf.id)
+                }
+                ds.apply(snapshot, animatingDifferences: false)
+                collectionView.layoutIfNeeded()
+            } else {
+                // Reconfigure visible cells in-place without dropping focus
+                for visible in collectionView.visibleCells {
+                    if let heroCell = visible as? AuraHomeHeroSectionCell {
+                        heroCell.configure(heroView: heroView)
+                    } else if let cardCell = visible as? AuraCompositionalCardCell,
+                              let ip = collectionView.indexPath(for: cardCell),
+                              let itemId = ds.itemIdentifier(for: ip),
+                              let current = newItemsById[itemId],
+                              previousItemsById[itemId] != current {
+                        coord.configureCardCell(cardCell, with: current, sectionIndex: ip.section, itemIndex: ip.item)
+                    }
+                }
+            }
+        }
+
+        for visible in collectionView.visibleCells {
+            if let cardCell = visible as? AuraCompositionalCardCell {
+                cardCell.hostView.cardControl.isEnabled = isEnabled
+            }
+        }
+
+        // 1. Menu-to-Top smooth scroll back to Hero / Row 1
+        if scrollToTopTick != coord.lastScrollToTopTick, !orderedIds.isEmpty {
+            coord.lastScrollToTopTick = scrollToTopTick
+            let topIP = IndexPath(item: 0, section: 0)
+            coord.focusedSectionIndex = 0
+            coord.requestedFocusIndexPath = topIP
+            collectionView.pendingPreferredFocusIndexPath = topIP
+            collectionView.setContentOffset(.zero, animated: !UIAccessibility.isReduceMotionEnabled)
+            DispatchQueue.main.async {
+                collectionView.setNeedsFocusUpdate()
+                collectionView.updateFocusIfNeeded()
+            }
+            return
+        }
+
+        // 2. Fallback Down-from-Hero routing (only fires if UIKit didn't move natively within 120ms)
+        if moveDownFromHeroTick != coord.lastMoveDownTick {
+            coord.lastMoveDownTick = moveDownFromHeroTick
+            let firstShelfSection = hasHero ? 1 : 0
+            if orderedIds.indices.contains(firstShelfSection) {
+                let targetIP = IndexPath(item: 0, section: firstShelfSection)
+                coord.requestedFocusIndexPath = targetIP
+                collectionView.pendingPreferredFocusIndexPath = targetIP
+                collectionView.scrollToItem(
+                    at: targetIP,
+                    at: .centeredVertically,
+                    animated: !UIAccessibility.isReduceMotionEnabled
+                )
+                collectionView.layoutIfNeeded()
+                if let cell = collectionView.cellForItem(at: targetIP) as? AuraCompositionalCardCell {
+                    collectionView.explicitPreferredFocusView = cell.hostView.cardControl
+                }
+                DispatchQueue.main.async {
+                    if let cell = collectionView.cellForItem(at: targetIP) as? AuraCompositionalCardCell {
+                        collectionView.explicitPreferredFocusView = cell.hostView.cardControl
+                    }
+                    collectionView.setNeedsFocusUpdate()
+                    collectionView.updateFocusIfNeeded()
+                }
+            }
+            return
+        }
+
+        // 3. Programmatic focus restoration (-homeFocus cw / landscape, Tab return, Detail pop)
+        if let targetId = preferredFocusItemId,
+           isEnabled,
+           focusRequestTick != coord.lastFocusTick,
+           let targetIP = coord.indexPath(forItemId: targetId) {
+            coord.lastFocusTick = focusRequestTick
+            coord.requestedFocusIndexPath = targetIP
+            collectionView.pendingPreferredFocusIndexPath = targetIP
+            collectionView.layoutIfNeeded()
+            if targetIP.section == 0 && hasHero {
+                collectionView.setContentOffset(.zero, animated: false)
+            } else {
+                collectionView.scrollToItem(at: targetIP, at: .centeredVertically, animated: false)
+                collectionView.layoutIfNeeded()
+            }
+            if let cell = collectionView.cellForItem(at: targetIP) as? AuraCompositionalCardCell {
+                collectionView.explicitPreferredFocusView = cell.hostView.cardControl
+            }
+            DispatchQueue.main.async {
+                if let cell = collectionView.cellForItem(at: targetIP) as? AuraCompositionalCardCell {
+                    collectionView.explicitPreferredFocusView = cell.hostView.cardControl
+                }
+                collectionView.setNeedsFocusUpdate()
+                collectionView.updateFocusIfNeeded()
+            }
+        }
     }
 }
 

@@ -180,7 +180,11 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
         }
         .ignoresSafeArea()
         .onAppear {
-            startStaggeredHeroReveal()
+            if AuraImageCache.shared.warmestCachedUIImage(forPaths: [backdropPath, posterPath]) != nil {
+                heroRevealStage = 3
+            } else {
+                startStaggeredHeroReveal()
+            }
         }
         .onDisappear {
             revealTask?.cancel()
@@ -233,6 +237,10 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
         let dynamicBlur: CGFloat = reduceMotion ? 0 : scroll * 28
         let scrimTint = localizedScrimTint
 
+        let instantWarmBackdrop = AuraImageCache.shared.warmestCachedUIImage(
+            forPaths: [backdropPath, posterPath]
+        )
+
         ZStack(alignment: .top) {
             if let primaryURL = backdropCandidateURLs.first {
                 AuraCachedImage(
@@ -240,9 +248,10 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
                     role: .detailBackdrop,
                     targetSize: CGSize(width: width, height: heroHeight),
                     keepPreviousWhileLoading: true,
-                    crossfadeDuration: 0.28,
+                    crossfadeDuration: 0.15,
                     fallbackURLs: Array(backdropCandidateURLs.dropFirst()),
                     presentationIdentity: backdropPresentationIdentity,
+                    initialProvisionalImage: instantWarmBackdrop,
                     onPresentationResolved: { state in
                         if resolvedBackdropState != state {
                             resolvedBackdropState = state

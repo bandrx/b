@@ -158,6 +158,8 @@ struct ContentView: View {
     @State private var libraryRefreshTask: Task<Void, Never>?
     @State private var launchMode: ScreenshotLaunchMode = ContentView.screenshotLaunchModeFromArguments()
     @State private var deepLinkDestination: DeepLinkDestination?
+    @State private var directPlayerViewModel: PlayerViewModel?
+    @State private var showDirectPlayer: Bool = false
     @State private var didRestoreSceneTab: Bool = false
     @State private var didApplyDebugCatalogSeed: Bool = false
 
@@ -365,6 +367,80 @@ struct ContentView: View {
             .presentationBackground(Color.black)
             .preferredColorScheme(.dark)
         }
+        .onChange(of: navMemory.pendingDirectPlayback) { _, request in
+            guard let request else { return }
+            navMemory.pendingDirectPlayback = nil
+            launchDirectPlayback(request)
+        }
+        .fullScreenCover(isPresented: $showDirectPlayer, onDismiss: {
+            directPlayerViewModel = nil
+            homeViewModel.loadContinueWatching(context: modelContext)
+            homeViewModel.loadWatchedState(context: modelContext)
+            homeViewModel.loadWatchlistState(context: modelContext)
+        }) {
+            if let playerVM = directPlayerViewModel {
+                PlayerView(viewModel: playerVM)
+            }
+        }
+    }
+
+    @MainActor
+    private func launchDirectPlayback(_ request: AuraDirectPlaybackRequest) {
+        let targetId = request.tmdbId
+        let targetType = request.mediaType
+        let descriptor = FetchDescriptor<WatchHistory>(
+            predicate: #Predicate<WatchHistory> { item in
+                item.tmdbId == targetId && item.mediaType == targetType
+            },
+            sortBy: [SortDescriptor(\.lastWatched, order: .reverse)]
+        )
+        let savedHistory = try? modelContext.fetch(descriptor).first
+        let resolvedSeason = targetType == "series" ? (request.seasonNumber ?? savedHistory?.seasonNumber ?? 1) : nil
+        let resolvedEpisode = targetType == "series" ? (request.episodeNumber ?? savedHistory?.episodeNumber ?? 1) : nil
+        let resolvedResume: Double = {
+            if request.resumeTime > 0 { return request.resumeTime }
+            guard let savedHistory, !savedHistory.isCompleted, savedHistory.progress < 0.90 else { return 0 }
+            return savedHistory.currentTime
+        }()
+        let resolvedEpisodeTitle = request.episodeTitle ?? savedHistory?.episodeTitle
+        let resolvedStillPath = request.episodeStillPath ?? savedHistory?.episodeStillPath
+
+        let playerVM = PlayerViewModel()
+        playerVM.loadSubtitleSettingsFromPreferences(context: modelContext)
+        playerVM.configureForBackgroundResolution(
+            title: request.title,
+            overview: request.overview,
+            backdropPath: request.backdropPath ?? savedHistory?.backdropPath,
+            posterPath: request.posterPath ?? savedHistory?.posterPath,
+            logoPath: request.logoPath,
+            tmdbId: request.tmdbId,
+            mediaType: request.mediaType,
+            seasonNumber: resolvedSeason,
+            episodeNumber: resolvedEpisode,
+            episodeTitle: resolvedEpisodeTitle,
+            episodeStillPath: resolvedStillPath,
+            resumeFrom: resolvedResume
+        )
+        directPlayerViewModel = playerVM
+        showDirectPlayer = true
+        playerVM.beginBackgroundStreamResolution(context: modelContext)
+
+        if targetType == "series", let seasonNum = resolvedSeason, let epNum = resolvedEpisode {
+            Task { @MainActor [weak playerVM] in
+                guard let seasonDetail = try? await TMDBService.shared.fetchSeasonDetails(
+                    seriesId: request.tmdbId,
+                    seasonNumber: seasonNum
+                ), let episodes = seasonDetail.episodes, let playerVM else { return }
+                playerVM.seasonEpisodes = episodes
+                if let matched = episodes.first(where: { $0.episodeNumber == epNum }) {
+                    playerVM.episodeTitle = playerVM.episodeTitle ?? matched.name
+                    playerVM.episodeStillPath = playerVM.episodeStillPath ?? matched.stillPath
+                }
+                playerVM.nextEpisode = episodes.first(where: {
+                    $0.seasonNumber == seasonNum && $0.episodeNumber == epNum + 1
+                })
+            }
+        }
     }
 
     // MARK: - Custom Deep-Charcoal SideBar Root (Exact 3-State Visual Match + Focus Memory)
@@ -430,7 +506,9 @@ struct ContentView: View {
                         .auraTabRootNavigationDestinations(tabKey: AppTab.home.rawValue, navMemory: navMemory)
                         .onExitCommand {
                             guard !isSidebarExpanded, !navMemory.hasActiveDetail else { return }
-                            openSidebar()
+                            if !navMemory.handleRootMenuPress(for: AppTab.home.rawValue) {
+                                openSidebar()
+                            }
                         }
                 }
                 .background(Color.black.ignoresSafeArea())
@@ -458,7 +536,9 @@ struct ContentView: View {
                         .auraTabRootNavigationDestinations(tabKey: AppTab.series.rawValue, navMemory: navMemory)
                         .onExitCommand {
                             guard !isSidebarExpanded, !navMemory.hasActiveDetail else { return }
-                            openSidebar()
+                            if !navMemory.handleRootMenuPress(for: AppTab.series.rawValue) {
+                                openSidebar()
+                            }
                         }
                 }
                 .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
@@ -469,7 +549,9 @@ struct ContentView: View {
                         .auraTabRootNavigationDestinations(tabKey: AppTab.movies.rawValue, navMemory: navMemory)
                         .onExitCommand {
                             guard !isSidebarExpanded, !navMemory.hasActiveDetail else { return }
-                            openSidebar()
+                            if !navMemory.handleRootMenuPress(for: AppTab.movies.rawValue) {
+                                openSidebar()
+                            }
                         }
                 }
                 .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
@@ -483,7 +565,9 @@ struct ContentView: View {
                     .auraTabRootNavigationDestinations(tabKey: AppTab.collections.rawValue, navMemory: navMemory)
                     .onExitCommand {
                         guard !isSidebarExpanded, !navMemory.hasActiveDetail else { return }
-                        openSidebar()
+                        if !navMemory.handleRootMenuPress(for: AppTab.collections.rawValue) {
+                            openSidebar()
+                        }
                     }
                 }
                 .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())

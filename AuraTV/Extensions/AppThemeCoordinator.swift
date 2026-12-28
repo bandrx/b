@@ -137,7 +137,7 @@ final class AppThemeCoordinator {
     func updateFocusedArtwork(
         posterPath: String?,
         backdropPath: String?,
-        debounceNanoseconds: UInt64 = 120_000_000
+        debounceNanoseconds: UInt64 = 300_000_000
     ) {
         // Reuse the lightweight `.catalogCard` (`w1280`) URL so ambient theme layers and glow sampling
         // share already-cached encoded bytes rather than triggering full `original` backdrop downloads.

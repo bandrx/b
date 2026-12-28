@@ -1695,6 +1695,8 @@ final class AuraParallaxCardControl: UIButton {
     let posterImageView = UIImageView()
 
     private let overlayClipContainer = UIView()
+    private let shimmerLayer = CAGradientLayer()
+    private var isShimmerActive: Bool = false
     private let bottomScrimLayer = CAGradientLayer()
     private let insetStackView = UIStackView()
     private let insetTitleLabel = UILabel()
@@ -1729,8 +1731,11 @@ final class AuraParallaxCardControl: UIButton {
     private var currentCornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius
     private var currentCardSize: CGSize = AuraDesignMetrics.homeShelfCardSize
     private var currentResolvedArtworkState: AuraArtworkResolvedState?
+    private var lastShadowPathBounds: CGRect = .zero
+    private var lastShadowPathRadius: CGFloat = -1
 
     var onSelect: (() -> Void)?
+    var onPlayPause: (() -> Void)?
     var onFocusChanged: ((Bool) -> Void)?
     var onResolvedArtworkState: ((AuraArtworkResolvedState) -> Void)?
     var onContextMenuActions: (() -> [AuraCardMenuAction])? {
@@ -1817,6 +1822,18 @@ final class AuraParallaxCardControl: UIButton {
             overlayClipContainer.topAnchor.constraint(equalTo: hostOverlay.topAnchor),
             overlayClipContainer.bottomAnchor.constraint(equalTo: hostOverlay.bottomAnchor)
         ])
+
+        // Hardware-accelerated deep-charcoal skeleton shimmer (#12151C <-> #191D26) while uncached artwork loads
+        shimmerLayer.colors = [
+            UIColor(red: 18.0 / 255.0, green: 21.0 / 255.0, blue: 28.0 / 255.0, alpha: 1.0).cgColor,
+            UIColor(red: 25.0 / 255.0, green: 29.0 / 255.0, blue: 38.0 / 255.0, alpha: 1.0).cgColor,
+            UIColor(red: 18.0 / 255.0, green: 21.0 / 255.0, blue: 28.0 / 255.0, alpha: 1.0).cgColor
+        ]
+        shimmerLayer.locations = [-0.5, 0.0, 0.5]
+        shimmerLayer.startPoint = CGPoint(x: 0.0, y: 0.35)
+        shimmerLayer.endPoint = CGPoint(x: 1.0, y: 0.65)
+        shimmerLayer.isHidden = true
+        overlayClipContainer.layer.addSublayer(shimmerLayer)
 
         // Bottom dark scrim gradient for inset Continue Watching title / Episode progress
         bottomScrimLayer.colors = [
@@ -2023,9 +2040,38 @@ final class AuraParallaxCardControl: UIButton {
         super.layoutSubviews()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        shimmerLayer.frame = overlayClipContainer.bounds
         bottomScrimLayer.frame = overlayClipContainer.bounds
+        if bounds != lastShadowPathBounds || currentCornerRadius != lastShadowPathRadius {
+            lastShadowPathBounds = bounds
+            lastShadowPathRadius = currentCornerRadius
+            if bounds.width > 0 && bounds.height > 0 {
+                layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: currentCornerRadius).cgPath
+            }
+        }
         CATransaction.commit()
         updateProgressFillWidth()
+    }
+
+    private func setSkeletonShimmerActive(_ active: Bool) {
+        guard active != isShimmerActive else { return }
+        isShimmerActive = active
+        if active {
+            shimmerLayer.isHidden = false
+            shimmerLayer.removeAnimation(forKey: "auraSkeletonShimmer")
+            if !UIAccessibility.isReduceMotionEnabled {
+                let anim = CABasicAnimation(keyPath: "locations")
+                anim.fromValue = [-0.6, -0.1, 0.4]
+                anim.toValue = [0.6, 1.1, 1.6]
+                anim.duration = 1.35
+                anim.repeatCount = .infinity
+                anim.isRemovedOnCompletion = false
+                shimmerLayer.add(anim, forKey: "auraSkeletonShimmer")
+            }
+        } else {
+            shimmerLayer.removeAnimation(forKey: "auraSkeletonShimmer")
+            shimmerLayer.isHidden = true
+        }
     }
 
     @objc private func handlePrimaryAction() {
@@ -2033,6 +2079,10 @@ final class AuraParallaxCardControl: UIButton {
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if isFocused, presses.contains(where: { $0.type == .playPause }), let onPlayPause {
+            onPlayPause()
+            return
+        }
         let pressedLeft = isFocused && presses.contains(where: { $0.type == .leftArrow })
         let startGeneration = pressedLeft ? AuraNavigationMemory.shared.focusMoveGeneration : 0
         super.pressesBegan(presses, with: event)
@@ -2121,8 +2171,10 @@ final class AuraParallaxCardControl: UIButton {
         currentResolvedArtworkState = nil
         logoImageView.image = nil
         logoImageView.isHidden = true
+        setSkeletonShimmerActive(false)
         transform = .identity
         onSelect = nil
+        onPlayPause = nil
         onFocusChanged = nil
         onResolvedArtworkState = nil
         onContextMenuActions = nil
@@ -2218,6 +2270,7 @@ final class AuraParallaxCardControl: UIButton {
                 displayScale: displayScale
             )
             if let hit = AuraParallaxCardImageCache.shared.cachedImage(for: renderKey) {
+                setSkeletonShimmerActive(false)
                 posterImageView.image = hit
                 let resolvedState = AuraArtworkResolvedState(
                     presentationIdentity: item.id,
@@ -2239,6 +2292,7 @@ final class AuraParallaxCardControl: UIButton {
             iconName: item.placeholderIcon,
             displayScale: displayScale
         )
+        setSkeletonShimmerActive(!item.candidateURLs.isEmpty)
 
         guard !item.candidateURLs.isEmpty else { return }
         let expectedKey = newKey
@@ -2351,12 +2405,13 @@ final class AuraParallaxCardControl: UIButton {
             )
             self.currentResolvedArtworkState = resolvedState
             self.onResolvedArtworkState?(resolvedState)
-            if UIAccessibility.isReduceMotionEnabled {
+            self.setSkeletonShimmerActive(false)
+            if resolved.fromMemory || UIAccessibility.isReduceMotionEnabled {
                 self.posterImageView.image = rounded
             } else {
                 UIView.transition(
                     with: self.posterImageView,
-                    duration: 0.22,
+                    duration: 0.15,
                     options: [.transitionCrossDissolve, .allowUserInteraction, .beginFromCurrentState]
                 ) {
                     self.posterImageView.image = rounded
@@ -2560,6 +2615,7 @@ final class AuraParallaxCaptionHostView: UIView {
         cornerRadius: CGFloat,
         displayScale: CGFloat,
         onSelect: @escaping () -> Void,
+        onPlayPause: (() -> Void)? = nil,
         onFocusChanged: ((Bool) -> Void)?,
         onContextMenuActions: (() -> [AuraCardMenuAction])?,
         onResolvedArtworkState: ((AuraArtworkResolvedState) -> Void)? = nil
@@ -2574,6 +2630,7 @@ final class AuraParallaxCaptionHostView: UIView {
         self.showCaptionOnlyWhenFocused = item.showCaptionOnlyWhenFocused
         self.onFocusChanged = onFocusChanged
         cardControl.onSelect = onSelect
+        cardControl.onPlayPause = onPlayPause
         cardControl.onResolvedArtworkState = onResolvedArtworkState
         cardControl.onContextMenuActions = onContextMenuActions
         cardControl.onFocusChanged = { [weak self] focused in
@@ -2640,6 +2697,7 @@ struct AuraFocusableParallaxCardView: UIViewRepresentable {
     var requestFocusTick: Int = 0
     var shouldFocus: Bool = false
     let onSelect: () -> Void
+    var onPlayPause: (() -> Void)? = nil
     var onFocusChanged: ((Bool) -> Void)? = nil
     var onContextMenuActions: (() -> [AuraCardMenuAction])? = nil
     var onResolvedArtworkState: ((AuraArtworkResolvedState) -> Void)? = nil
@@ -2671,6 +2729,7 @@ struct AuraFocusableParallaxCardView: UIViewRepresentable {
             cornerRadius: cornerRadius,
             displayScale: displayScale,
             onSelect: onSelect,
+            onPlayPause: onPlayPause,
             onFocusChanged: onFocusChanged,
             onContextMenuActions: onContextMenuActions,
             onResolvedArtworkState: onResolvedArtworkState
@@ -2835,6 +2894,7 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
     var preferredFocusItemId: String? = nil
     var focusRequestTick: Int = 0
     let onSelect: (AuraParallaxCardItem) -> Void
+    var onPlayPause: ((AuraParallaxCardItem) -> Void)? = nil
     var onFocusItem: ((AuraParallaxCardItem) -> Void)? = nil
     var onBlurItem: ((AuraParallaxCardItem) -> Void)? = nil
     var onContextMenu: ((AuraParallaxCardItem) -> [AuraCardMenuAction])? = nil
@@ -2854,6 +2914,7 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
         var cornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius
         var displayScale: CGFloat = 2.0
         var onSelect: (AuraParallaxCardItem) -> Void = { _ in }
+        var onPlayPause: ((AuraParallaxCardItem) -> Void)?
         var onFocusItem: ((AuraParallaxCardItem) -> Void)?
         var onBlurItem: ((AuraParallaxCardItem) -> Void)?
         var onContextMenu: ((AuraParallaxCardItem) -> [AuraCardMenuAction])?
@@ -2887,6 +2948,9 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
                 displayScale: displayScale,
                 onSelect: { [weak self] in
                     self?.onSelect(item)
+                },
+                onPlayPause: onPlayPause.map { handler in
+                    { handler(item) }
                 },
                 onFocusChanged: { [weak self] focused in
                     guard let self else { return }
@@ -2928,7 +2992,21 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
                 }
             }
             for (role, urls) in urlsByRole {
-                AuraImageCache.shared.prefetch(urls: urls, role: role, limit: urls.count)
+                AuraImageCache.shared.prefetch(urls: urls, role: role, logicalSize: cardSize, limit: urls.count)
+            }
+        }
+
+        func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
+            guard !indexPaths.isEmpty else { return }
+            var urlsByRole: [AuraArtworkRole: [URL]] = [:]
+            for ip in indexPaths where ip.item < items.count {
+                let item = items[ip.item]
+                if let url = item.candidateURLs.first {
+                    urlsByRole[item.role, default: []].append(url)
+                }
+            }
+            for (role, urls) in urlsByRole {
+                AuraImageCache.shared.cancelPrefetch(urls: urls, role: role, logicalSize: cardSize)
             }
         }
     }
@@ -2990,6 +3068,7 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
         coord.cornerRadius = cornerRadius
         coord.displayScale = displayScale
         coord.onSelect = onSelect
+        coord.onPlayPause = onPlayPause
         coord.onFocusItem = onFocusItem
         coord.onBlurItem = onBlurItem
         coord.onContextMenu = onContextMenu
@@ -3079,7 +3158,9 @@ struct AuraCompositionalGridView: UIViewRepresentable {
     var accessibilityId: String? = nil
     var preferredFocusItemId: String? = nil
     var focusRequestTick: Int = 0
+    var scrollToTopTick: Int = 0
     let onSelect: (AuraParallaxCardItem) -> Void
+    var onPlayPause: ((AuraParallaxCardItem) -> Void)? = nil
     var onFocusItem: ((AuraParallaxCardItem) -> Void)? = nil
     var onContextMenu: ((AuraParallaxCardItem) -> [AuraCardMenuAction])? = nil
     var onResolvedArtworkState: ((AuraParallaxCardItem, AuraArtworkResolvedState) -> Void)? = nil
@@ -3103,6 +3184,7 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         var cornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius
         var displayScale: CGFloat = 2.0
         var onSelect: (AuraParallaxCardItem) -> Void = { _ in }
+        var onPlayPause: ((AuraParallaxCardItem) -> Void)?
         var onFocusItem: ((AuraParallaxCardItem) -> Void)?
         var onContextMenu: ((AuraParallaxCardItem) -> [AuraCardMenuAction])?
         var onResolvedArtworkState: ((AuraParallaxCardItem, AuraArtworkResolvedState) -> Void)?
@@ -3111,6 +3193,7 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         var dataSource: UICollectionViewDiffableDataSource<Int, String>?
         var requestedFocusIndexPath: IndexPath?
         var lastFocusTick: Int = -1
+        var lastScrollToTopTick: Int = 0
         var lastSnapshotIds: [String] = []
         var lastLayoutSignature: String = ""
         var lastPublishedScrollStep: Int = -1
@@ -3140,6 +3223,9 @@ struct AuraCompositionalGridView: UIViewRepresentable {
                 displayScale: displayScale,
                 onSelect: { [weak self] in
                     self?.onSelect(item)
+                },
+                onPlayPause: onPlayPause.map { handler in
+                    { handler(item) }
                 },
                 onFocusChanged: { [weak self] focused in
                     if focused {
@@ -3185,7 +3271,21 @@ struct AuraCompositionalGridView: UIViewRepresentable {
                 }
             }
             for (role, urls) in urlsByRole {
-                AuraImageCache.shared.prefetch(urls: urls, role: role, limit: urls.count)
+                AuraImageCache.shared.prefetch(urls: urls, role: role, logicalSize: cardSize, limit: urls.count)
+            }
+        }
+
+        func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
+            guard !indexPaths.isEmpty else { return }
+            var urlsByRole: [AuraArtworkRole: [URL]] = [:]
+            for ip in indexPaths where ip.item < items.count {
+                let item = items[ip.item]
+                if let url = item.candidateURLs.first {
+                    urlsByRole[item.role, default: []].append(url)
+                }
+            }
+            for (role, urls) in urlsByRole {
+                AuraImageCache.shared.cancelPrefetch(urls: urls, role: role, logicalSize: cardSize)
             }
         }
 
@@ -3266,6 +3366,7 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         coord.cornerRadius = cornerRadius
         coord.displayScale = displayScale
         coord.onSelect = onSelect
+        coord.onPlayPause = onPlayPause
         coord.onFocusItem = onFocusItem
         coord.onContextMenu = onContextMenu
         coord.onResolvedArtworkState = onResolvedArtworkState
@@ -3328,6 +3429,24 @@ struct AuraCompositionalGridView: UIViewRepresentable {
             }
             DispatchQueue.main.async {
                 if let cell = collectionView.cellForItem(at: ip) as? AuraCompositionalCardCell {
+                    collectionView.explicitPreferredFocusView = cell.hostView.cardControl
+                }
+                collectionView.setNeedsFocusUpdate()
+                collectionView.updateFocusIfNeeded()
+            }
+        }
+
+        if scrollToTopTick != coord.lastScrollToTopTick, !uniqueItems.isEmpty {
+            coord.lastScrollToTopTick = scrollToTopTick
+            let topIP = IndexPath(item: 0, section: 0)
+            coord.requestedFocusIndexPath = topIP
+            collectionView.pendingPreferredFocusIndexPath = topIP
+            let animate = !UIAccessibility.isReduceMotionEnabled
+            if isScrollEnabled {
+                collectionView.setContentOffset(.zero, animated: animate)
+            }
+            DispatchQueue.main.async {
+                if let cell = collectionView.cellForItem(at: topIP) as? AuraCompositionalCardCell {
                     collectionView.explicitPreferredFocusView = cell.hostView.cardControl
                 }
                 collectionView.setNeedsFocusUpdate()

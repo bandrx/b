@@ -210,15 +210,14 @@ struct SearchView: View {
         }
     }
 
-    // MARK: - Compact Charcoal Native UITextField Query Header (iPhone Continuity Keyboard & Dictation, ZERO Giant White Bar)
+    // MARK: - Frameless Floating Native UITextField Query Header (iPhone Continuity Keyboard & Dictation, ZERO Box/Border)
 
     private var floatingQueryHeader: some View {
         let isFieldFocused = isQueryFieldFocused || (focusedItem == .queryField)
-        let fieldShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
-        return HStack(spacing: 16) {
+        return HStack(spacing: 18) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 26, weight: .semibold))
+                .font(.system(size: 32, weight: isFieldFocused ? .semibold : .medium))
                 .foregroundStyle(isFieldFocused ? Color.white : Color.white.opacity(0.46))
                 .accessibilityHidden(true)
 
@@ -239,28 +238,7 @@ struct SearchView: View {
             .focusEffectDisabled()
             .focused($focusedItem, equals: .queryField)
         }
-        .padding(.horizontal, 22)
-        .frame(maxWidth: 780, minHeight: 60, maxHeight: 60, alignment: .leading)
-        .background(
-            fieldShape.fill(
-                isFieldFocused
-                    ? Color(red: 31.0 / 255.0, green: 35.0 / 255.0, blue: 46.0 / 255.0)
-                    : AuraColorSystem.charcoalCardSurface
-            )
-        )
-        .overlay(
-            fieldShape.strokeBorder(
-                isFieldFocused ? Color.white.opacity(0.65) : Color.white.opacity(0.07),
-                lineWidth: isFieldFocused ? 1.5 : 1
-            )
-        )
-        .scaleEffect(isFieldFocused && !reduceMotion ? 1.015 : 1.0)
-        .shadow(
-            color: isFieldFocused ? Color.black.opacity(0.55) : .clear,
-            radius: isFieldFocused ? 18 : 0,
-            x: 0,
-            y: isFieldFocused ? 8 : 0
-        )
+        .frame(maxWidth: 880, minHeight: 58, maxHeight: 58, alignment: .leading)
         .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFieldFocused)
         .focusSection()
         .onMoveCommand { direction in
@@ -578,7 +556,17 @@ struct SearchView: View {
                                 result: result,
                                 posterSize: posterSize,
                                 metadataHeight: metadataHeight,
-                                isExplicitlyFocused: isResultFocused
+                                isExplicitlyFocused: isResultFocused,
+                                onPlayPause: {
+                                    AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
+                                        tmdbId: result.id,
+                                        mediaType: result.isMovie ? "movie" : "series",
+                                        title: result.displayTitle,
+                                        overview: result.overview ?? "",
+                                        posterPath: result.posterPath,
+                                        backdropPath: result.backdropPath
+                                    )
+                                }
                             ) {
                                 viewModel.recordSelection(viewModel.query)
                                 lastSelectedResultKey = result.uniqueKey
@@ -910,6 +898,7 @@ private struct SearchPosterResultCard: View {
     let posterSize: CGSize
     let metadataHeight: CGFloat
     var isExplicitlyFocused: Bool = false
+    var onPlayPause: (() -> Void)? = nil
     let onSelect: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -945,7 +934,7 @@ private struct SearchPosterResultCard: View {
                             role: .catalogCard,
                             targetSize: posterSize,
                             keepPreviousWhileLoading: true,
-                            crossfadeDuration: reduceMotion ? 0.0 : 0.20,
+                            crossfadeDuration: reduceMotion ? 0.0 : 0.15,
                             fallbackURLs: Array(posterURLs.dropFirst())
                         ) { image in
                             image
@@ -1020,18 +1009,19 @@ private struct SearchPosterResultCard: View {
             }
             .frame(width: posterSize.width, alignment: .topLeading)
         }
+        .onPlayPauseCommand {
+            onPlayPause?()
+        }
         .accessibilityIdentifier("card-search-\(result.mediaType ?? "m")-\(result.id)")
         .accessibilityLabel("\(result.displayTitle), \(subtitleLine)")
         .accessibilityHint("Opens details for \(result.displayTitle)")
     }
 
     private var posterPlaceholder: some View {
-        ZStack {
-            AuraColorSystem.charcoalCardSurface
-            Image(systemName: result.isMovie ? "film" : "tv")
-                .font(.title2.weight(.medium))
-                .foregroundStyle(Color.white.opacity(0.28))
-        }
+        AuraShimmerPlaceholderView(
+            cornerRadius: AuraDesignMetrics.catalogPosterCornerRadius,
+            iconName: result.isMovie ? "film" : "tv"
+        )
         .frame(width: posterSize.width, height: posterSize.height)
     }
 }

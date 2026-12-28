@@ -4,7 +4,9 @@ import SwiftData
 // MARK: - Movies View (Shared Image-Only Hero + 4-Column 16:9 Catalog Layout)
 
 struct MoviesView: View {
+    @Environment(\.modelContext) private var modelContext
     @Query private var historyItems: [WatchHistory]
+    @Query private var watchlistItems: [WatchlistItem]
     @Query private var settingsList: [AppSettings]
     @Query private var artworkOverrides: [CustomArtwork]
 
@@ -23,6 +25,62 @@ struct MoviesView: View {
 
     private var watchedMovieIds: Set<Int> {
         Set(historyItems.filter { $0.mediaType == "movie" && $0.isCompleted }.map(\.tmdbId))
+    }
+
+    private var watchlistMovieIds: Set<Int> {
+        Set(watchlistItems.filter { $0.mediaType == "movie" }.map(\.tmdbId))
+    }
+
+    private func toggleMovieWatchlist(_ model: AuraCatalogCardModel) {
+        let targetId = model.tmdbId
+        let descriptor = FetchDescriptor<WatchlistItem>(
+            predicate: #Predicate<WatchlistItem> { item in
+                item.tmdbId == targetId && item.mediaType == "movie"
+            }
+        )
+        if let existing = try? modelContext.fetch(descriptor), !existing.isEmpty {
+            for row in existing { modelContext.delete(row) }
+        } else {
+            modelContext.insert(WatchlistItem(
+                tmdbId: model.tmdbId,
+                mediaType: "movie",
+                title: model.title,
+                posterPath: model.posterPath,
+                backdropPath: model.backdropPath
+            ))
+        }
+        try? modelContext.save()
+    }
+
+    private func toggleMovieWatched(_ model: AuraCatalogCardModel) {
+        let targetId = model.tmdbId
+        let descriptor = FetchDescriptor<WatchHistory>(
+            predicate: #Predicate<WatchHistory> { item in
+                item.tmdbId == targetId && item.mediaType == "movie"
+            }
+        )
+        let existing = (try? modelContext.fetch(descriptor)) ?? []
+        if existing.contains(where: \.isCompleted) {
+            for row in existing {
+                row.isCompleted = false
+                if row.currentTime == 0 { modelContext.delete(row) }
+            }
+        } else if let first = existing.first {
+            first.isCompleted = true
+            first.lastWatched = Date()
+        } else {
+            modelContext.insert(WatchHistory(
+                tmdbId: model.tmdbId,
+                mediaType: "movie",
+                title: model.title,
+                posterPath: model.posterPath,
+                backdropPath: model.backdropPath,
+                currentTime: 0,
+                totalDuration: 0,
+                isCompleted: true
+            ))
+        }
+        try? modelContext.save()
     }
 
     private var showWatchedIndicators: Bool {
@@ -112,10 +170,21 @@ struct MoviesView: View {
                     }
                 }
             },
-            onContextMenuActions: { _ in
-                [
-                    AuraCardMenuAction(title: "Refresh Library", systemImage: "arrow.clockwise") {
-                        AuraLibraryRefreshCoordinator.shared.requestRefresh()
+            onContextMenuActions: { model in
+                let inWatchlist = watchlistMovieIds.contains(model.tmdbId)
+                let isWatched = watchedMovieIds.contains(model.tmdbId)
+                return [
+                    AuraCardMenuAction(
+                        title: inWatchlist ? "Remove from Watchlist" : "Add to Watchlist",
+                        systemImage: inWatchlist ? "bookmark.slash" : "bookmark"
+                    ) {
+                        toggleMovieWatchlist(model)
+                    },
+                    AuraCardMenuAction(
+                        title: isWatched ? "Mark as Unwatched" : "Mark as Watched",
+                        systemImage: isWatched ? "circle" : "checkmark.circle"
+                    ) {
+                        toggleMovieWatched(model)
                     }
                 ]
             },

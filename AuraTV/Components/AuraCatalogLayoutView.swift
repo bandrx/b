@@ -458,10 +458,23 @@ struct AuraCatalogLayoutView<
                 accessibilityId: accessibilityId,
                 preferredFocusItemId: resolvedDefaultFocusId,
                 focusRequestTick: localFocusRequestTick &+ navMemory.restoreTick(for: tabKey),
+                scrollToTopTick: navMemory.scrollToTopTick(for: tabKey),
                 onSelect: { cardItem in
                     if let matched = modelsById[cardItem.id] {
                         onSelectItem(matched)
                     }
+                },
+                onPlayPause: { cardItem in
+                    guard let matched = modelsById[cardItem.id],
+                          matched.mediaType == "movie" || matched.mediaType == "series" else { return }
+                    AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
+                        tmdbId: matched.tmdbId,
+                        mediaType: matched.mediaType,
+                        title: matched.title,
+                        posterPath: matched.posterPath,
+                        backdropPath: matched.backdropPath,
+                        logoPath: matched.logoPath
+                    )
                 },
                 onFocusItem: { cardItem in
                     reportedFocusedItemId = cardItem.id
@@ -478,14 +491,13 @@ struct AuraCatalogLayoutView<
                     guard let model = modelsById[cardItem.id] else { return [] }
                     var actions: [AuraCardMenuAction] = [
                         AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
-                            AuraNavigationMemory.shared.pendingContextNavigation = AuraContextNavigationTarget(
+                            AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
                                 tmdbId: model.tmdbId,
                                 mediaType: model.mediaType,
-                                autoPlay: true,
-                                forcePicker: false,
                                 title: model.title,
                                 posterPath: model.posterPath,
-                                backdropPath: model.backdropPath
+                                backdropPath: model.backdropPath,
+                                logoPath: model.logoPath
                             )
                         },
                         AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
@@ -512,7 +524,10 @@ struct AuraCatalogLayoutView<
                         resolvedHeroState = state
                     }
                 },
-                onLoadMore: onLoadMore
+                onLoadMore: onLoadMore,
+                onScrollOffsetChanged: { offset in
+                    AuraNavigationMemory.shared.setTabScrolledDown(offset > 24, for: tabKey)
+                }
             )
 
             ZStack(alignment: .topLeading) {
@@ -573,6 +588,14 @@ struct AuraCatalogLayoutView<
         .task(id: items.first?.id) {
             syncInitialBackdropAndFocusIfNeeded()
         }
+        .onChange(of: navMemory.scrollToTopTick(for: tabKey)) { _, _ in
+            if let first = items.first {
+                reportedFocusedItemId = first.id
+                focusedItemId = first.id
+                AuraNavigationMemory.shared.recordFocus(tab: tabKey, itemId: first.id, scrollId: first.id, force: true)
+            }
+            AuraNavigationMemory.shared.setTabScrolledDown(false, for: tabKey)
+        }
         .onDisappear {
             heroUpdateTask?.cancel()
             heroUpdateTask = nil
@@ -625,7 +648,7 @@ struct AuraCatalogLayoutView<
     private func scheduleDebouncedHeroUpdate(for item: AuraCatalogCardModel) {
         heroUpdateTask?.cancel()
         heroUpdateTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(120))
+            try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             committedHeroItem = item
             AppThemeCoordinator.shared.updateFocusedArtwork(
