@@ -354,59 +354,68 @@ struct HomeView: View {
                     }
                 )
 
-                AuraUnifiedHomeCollectionView(
-                    hasHero: shouldRenderHeroCarousel,
-                    isAmbientHero: isAmbientHeroAtTop,
-                    heroHeight: heroStyle == .ambient ? ambientHeroHeight : 518,
-                    heroView: heroView,
-                    sections: shelfSections,
-                    scrollStateBox: scrollStateBox,
-                    preferredFocusItemId: requestedHomeCardId ?? resolvedDefaultFocusTarget,
-                    focusRequestTick: homeFocusRequestTick &+ navMemory.restoreTick(for: "Home"),
-                    scrollToTopTick: navMemory.scrollToTopTick(for: "Home"),
-                    moveDownFromHeroTick: homeDownFromHeroTick,
-                    onSelectCard: { cardItem in
-                        handleSelectHomeCard(
-                            cardItem,
-                            cwHistoryById: cwHistoryById,
-                            seriesById: seriesById,
-                            movieById: movieById,
-                            addonItemsById: addonItemsById
-                        )
-                    },
-                    onPlayPauseCard: { cardItem in
-                        handlePlayPauseHomeCard(
-                            cardItem,
-                            cwHistoryById: cwHistoryById,
-                            seriesById: seriesById,
-                            movieById: movieById,
-                            addonItemsById: addonItemsById,
-                            forcePicker: false
-                        )
-                    },
-                    onFocusCard: { cardItem, sectionId in
-                        let prevId = activeHomeCardId
-                        activeHomeCardId = cardItem.id
-                        releaseHeroFocusSuppression()
-                        AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id, scrollId: sectionId)
-                        AuraNavigationMemory.shared.setTabScrolledDown(true, for: "Home")
-                        handleHomeFocusChange(from: prevId, to: cardItem.id)
-                    },
-                    onBlurCard: { cardItem in
-                        if autoPlayTrailersOnFocus {
-                            handleHomeCardBlur(cardItem.id)
+                GeometryReader { homeGeo in
+                    AuraUnifiedHomeCollectionView(
+                        hasHero: shouldRenderHeroCarousel,
+                        isAmbientHero: isAmbientHeroAtTop,
+                        heroHeight: heroStyle == .ambient ? ambientHeroHeight : 518,
+                        heroView: heroView,
+                        sections: shelfSections,
+                        scrollStateBox: scrollStateBox,
+                        preferredFocusItemId: requestedHomeCardId ?? resolvedDefaultFocusTarget,
+                        focusRequestTick: homeFocusRequestTick &+ navMemory.restoreTick(for: "Home"),
+                        scrollToTopTick: navMemory.scrollToTopTick(for: "Home"),
+                        moveDownFromHeroTick: homeDownFromHeroTick,
+                        onSelectCard: { cardItem in
+                            handleSelectHomeCard(
+                                cardItem,
+                                cwHistoryById: cwHistoryById,
+                                seriesById: seriesById,
+                                movieById: movieById,
+                                addonItemsById: addonItemsById
+                            )
+                        },
+                        onPlayPauseCard: { cardItem in
+                            handlePlayPauseHomeCard(
+                                cardItem,
+                                cwHistoryById: cwHistoryById,
+                                seriesById: seriesById,
+                                movieById: movieById,
+                                addonItemsById: addonItemsById,
+                                forcePicker: false
+                            )
+                        },
+                        onFocusCard: { cardItem, sectionId in
+                            let prevId = activeHomeCardId
+                            activeHomeCardId = cardItem.id
+                            releaseHeroFocusSuppression()
+                            AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id, scrollId: sectionId)
+                            AuraNavigationMemory.shared.setTabScrolledDown(true, for: "Home")
+                            handleHomeFocusChange(from: prevId, to: cardItem.id)
+                        },
+                        onBlurCard: { cardItem in
+                            if autoPlayTrailersOnFocus {
+                                handleHomeCardBlur(cardItem.id)
+                            }
+                        },
+                        onContextMenu: { cardItem in
+                            buildContextMenuActions(
+                                for: cardItem,
+                                cwHistoryById: cwHistoryById,
+                                seriesById: seriesById,
+                                movieById: movieById,
+                                addonItemsById: addonItemsById
+                            )
                         }
-                    },
-                    onContextMenu: { cardItem in
-                        buildContextMenuActions(
-                            for: cardItem,
-                            cwHistoryById: cwHistoryById,
-                            seriesById: seriesById,
-                            movieById: movieById,
-                            addonItemsById: addonItemsById
-                        )
-                    }
-                )
+                    )
+                    // Extend collection view 120pt below the 1080p fold (paired with bottom contentInset = 180pt)
+                    // so UIKit pre-materializes the first shelf below the full-bleed Hero on frame 0 with zero visual peeking.
+                    .frame(
+                        width: max(homeGeo.size.width, 1920),
+                        height: max(homeGeo.size.height, 1080) + 120,
+                        alignment: .top
+                    )
+                }
                 .ignoresSafeArea(.container, edges: isAmbientHeroAtTop ? [.top, .bottom, .horizontal] : .horizontal)
                 .overlay(alignment: .topLeading) {
                     AuraUITestArtworkProbeView(
@@ -2155,7 +2164,7 @@ private struct AuraUnifiedHomeCollectionView: UIViewRepresentable {
         coord.heroView = heroView
         coord.scrollStateBox = scrollStateBox
 
-        let cv = AuraHomeCollectionView(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080), collectionViewLayout: makeLayout(coordinator: coord))
+        let cv = AuraHomeCollectionView(frame: CGRect(x: 0, y: 0, width: 1920, height: 1200), collectionViewLayout: makeLayout(coordinator: coord))
         cv.backgroundColor = .clear
         cv.clipsToBounds = false
         cv.showsVerticalScrollIndicator = false
@@ -2163,6 +2172,7 @@ private struct AuraUnifiedHomeCollectionView: UIViewRepresentable {
         cv.remembersLastFocusedIndexPath = true
         cv.isPrefetchingEnabled = true
         cv.contentInsetAdjustmentBehavior = .never
+        cv.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 180, right: 0)
         cv.register(AuraHomeHeroSectionCell.self, forCellWithReuseIdentifier: AuraHomeHeroSectionCell.reuseIdentifier)
         cv.register(AuraCompositionalCardCell.self, forCellWithReuseIdentifier: AuraCompositionalCardCell.reuseIdentifier)
         cv.register(
