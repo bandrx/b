@@ -1776,6 +1776,7 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
             existing.rootView = heroView
         } else {
             let hc = UIHostingController(rootView: heroView)
+            hc.safeAreaRegions = []
             hc.view.backgroundColor = .clear
             hc.view.translatesAutoresizingMaskIntoConstraints = false
             hc.view.clipsToBounds = false
