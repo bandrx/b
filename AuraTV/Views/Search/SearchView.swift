@@ -236,6 +236,7 @@ struct SearchView: View {
                     }
                 }
             )
+            .focusEffectDisabled()
             .focused($focusedItem, equals: .queryField)
         }
         .padding(.horizontal, 22)
@@ -691,9 +692,10 @@ private struct AuraCharcoalSearchTextField: UIViewRepresentable {
         override init(frame: CGRect) {
             super.init(frame: frame)
             borderStyle = .none
+            background = nil
             backgroundColor = .clear
+            layer.backgroundColor = UIColor.clear.cgColor
             overrideUserInterfaceStyle = .dark
-            focusEffect = nil
             textColor = UIColor.white.withAlphaComponent(0.95)
             tintColor = .white
             returnKeyType = .search
