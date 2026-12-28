@@ -968,7 +968,7 @@ private struct SearchPosterResultCard: View {
                         lineWidth: isFocused ? 2.5 : 0
                     )
                 )
-                .scaleEffect(isFocused && !reduceMotion ? 1.08 : 1.0)
+                .scaleEffect(isFocused && !reduceMotion ? 1.055 : 1.0)
                 .shadow(
                     color: isFocused ? Color.black.opacity(0.86) : .clear,
                     radius: isFocused ? 32 : 0,
@@ -1015,7 +1015,7 @@ private struct SearchPosterResultCard: View {
                     Spacer(minLength: 0)
                 }
                 .frame(width: posterSize.width, height: metadataHeight, alignment: .topLeading)
-                .offset(y: isFocused && !reduceMotion ? 12 : 0)
+                .offset(y: isFocused && !reduceMotion ? 11 : 0)
                 .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
             }
             .frame(width: posterSize.width, alignment: .topLeading)
