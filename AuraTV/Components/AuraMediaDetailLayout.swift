@@ -634,6 +634,10 @@ struct AuraHorizontalSeasonSelector: View {
                     withAnimation(.easeInOut(duration: 0.18)) {
                         proxy.scrollTo(newValue, anchor: .center)
                     }
+                    // Apple TV Silo behavior: auto-switch episodes immediately when moving focus horizontally across seasons.
+                    if oldValue != nil, newValue != selectedSeasonNumber {
+                        onSelectSeason(newValue)
+                    }
                 }
             }
         }
@@ -666,10 +670,12 @@ struct AuraHorizontalSeasonSelector: View {
     }
 }
 
-/// Dark Apple TV+ Season Selector tab (matches opaque dark Hero buttons directly above):
-/// - Selected (unfocused): bold pure white text + compact 22×3 rounded white underline, zero pill box.
-/// - Unselected (unfocused): muted light gray text, zero pill box.
-/// - Focused: compact dark frosted-glass capsule tightly sized to label (zero minWidth), crisp pure white text, subtle 1.06 focus scale, NO white balloon.
+/// Apple TV `Silo` + ControlLab `A5-3` Season Selector tab:
+/// - Compact intrinsic capsule (`padding(.horizontal, 20).padding(.vertical, 9)`, `spacing: 22`, zero `minWidth`, ~`116×40pt`).
+/// - ZERO underline under any season.
+/// - Focused: sleek solid white capsule (`#FFFFFF`) with crisp `#111318` dark ink and subtle `1.04` lift (platter-free, no bloated balloon).
+/// - Unfocused active season (when focus moves to episodes): crisp pure white bold text, no pill box, no underline.
+/// - Unfocused other seasons: clean muted gray text (`Color.white.opacity(0.65)`), no pill box, no underline.
 private struct AuraSeasonTabButton: View {
     let title: String
     let seasonNumber: Int
@@ -678,65 +684,45 @@ private struct AuraSeasonTabButton: View {
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private var isFocused: Bool {
+    private var isExplicitlyFocused: Bool {
         focusedSeasonNumber.wrappedValue == seasonNumber
     }
 
     var body: some View {
         let capsuleShape = Capsule(style: .continuous)
 
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Text(title)
-                    .font(.system(size: 20, weight: (isFocused || isSelected) ? .bold : .medium))
-                    .foregroundStyle(
-                        (isFocused || isSelected)
-                            ? Color.white
-                            : Color.white.opacity(0.62)
-                    )
-                    .lineLimit(1)
+        AuraFocusableButton(action: action) { isButtonFocused in
+            let isFocused = isExplicitlyFocused || isButtonFocused
 
-                Capsule(style: .continuous)
-                    .fill(isSelected && !isFocused ? Color.white : Color.clear)
-                    .frame(width: 22, height: 3)
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 8)
-            .background {
-                if isFocused {
-                    if reduceTransparency {
-                        capsuleShape.fill(AuraColorSystem.reducedTransparencySurface)
+            Text(title)
+                .font(.system(size: 19, weight: (isFocused || isSelected) ? .bold : .medium))
+                .foregroundStyle(
+                    isFocused
+                        ? AuraColorSystem.focusedDarkInk
+                        : (isSelected ? Color.white : Color.white.opacity(0.65))
+                )
+                .lineLimit(1)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 9)
+                .background {
+                    if isFocused {
+                        capsuleShape.fill(Color.white)
                     } else {
-                        ZStack {
-                            capsuleShape
-                                .fill(.regularMaterial)
-                                .environment(\.colorScheme, .dark)
-                            capsuleShape.fill(Color.black.opacity(0.58))
-                        }
+                        // Preserves identical intrinsic frame bounds across focused/unfocused tabs with zero pill box.
+                        capsuleShape.fill(Color.white.opacity(0.001))
                     }
-                } else {
-                    // Preserves identical intrinsic frame bounds across focused/unfocused tabs with zero pill box.
-                    capsuleShape.fill(Color.white.opacity(0.001))
                 }
-            }
-            .overlay {
-                if isFocused {
-                    capsuleShape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                }
-            }
-            .scaleEffect(isFocused && !reduceMotion ? 1.06 : 1.0)
-            .shadow(
-                color: isFocused ? Color.black.opacity(0.55) : .clear,
-                radius: isFocused ? 14 : 0,
-                x: 0,
-                y: isFocused ? 6 : 0
-            )
-            .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
+                .contentShape(capsuleShape)
+                .scaleEffect(isFocused && !reduceMotion ? 1.04 : 1.0)
+                .shadow(
+                    color: isFocused ? Color.black.opacity(0.45) : .clear,
+                    radius: isFocused ? 12 : 0,
+                    x: 0,
+                    y: isFocused ? 5 : 0
+                )
+                .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
         }
-        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-        .focusEffectDisabled()
         .focused(focusedSeasonNumber, equals: seasonNumber)
         .accessibilityIdentifier("series-season-pill-\(seasonNumber)")
         .accessibilityLabel(title)

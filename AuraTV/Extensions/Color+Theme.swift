@@ -49,6 +49,8 @@ enum AppPalette {
 
 enum AuraMotion {
     static let snappyFocusSpring: Animation = .spring(response: 0.24, dampingFraction: 0.86)
+    static let sidebarSpring: Animation = .spring(response: 0.30, dampingFraction: 0.88)
+    static let sidebarFocusGlideSpring: Animation = .spring(response: 0.28, dampingFraction: 0.86)
     static let panelSpring: Animation = .spring(response: 0.30, dampingFraction: 0.88)
     static let fluidSpring: Animation = .spring(response: 0.38, dampingFraction: 0.86)
     /// Silky decelerating Apple TV vertical shelf-scroll curve (separate from snappy horizontal focus).

@@ -13,17 +13,17 @@ enum AuraColorSystem {
     /// Primary 10-foot cinema canvas (`#000000`).
     static let canvas = Color.black
 
-    /// Unified Deep Charcoal-Navy canvas (`#0D1017`) across Search, Series, Movies, Collections, and Settings.
-    static let charcoalCanvas = Color(red: 13.0 / 255.0, green: 16.0 / 255.0, blue: 23.0 / 255.0)
+    /// Unified Deep Charcoal-Black canvas (`#080A0E`, zero navy/blue cast) across Search, Series, Movies, Collections, and Settings.
+    static let charcoalCanvas = Color(red: 8.0 / 255.0, green: 10.0 / 255.0, blue: 14.0 / 255.0)
 
-    /// Elevated charcoal-navy panel container surface (`#11141C`) for Settings right pane & modal containers.
-    static let charcoalCanvasElevated = Color(red: 17.0 / 255.0, green: 20.0 / 255.0, blue: 28.0 / 255.0)
+    /// Elevated deep charcoal panel container surface (`#101218`) for Settings right pane & modal containers.
+    static let charcoalCanvasElevated = Color(red: 16.0 / 255.0, green: 18.0 / 255.0, blue: 24.0 / 255.0)
 
-    /// Unfocused grouped row, summary card, and placeholder surface (`#181C26`).
-    static let charcoalCardSurface = Color(red: 24.0 / 255.0, green: 28.0 / 255.0, blue: 38.0 / 255.0)
+    /// Unfocused grouped row, summary card, and placeholder surface (`#161921`).
+    static let charcoalCardSurface = Color(red: 22.0 / 255.0, green: 25.0 / 255.0, blue: 33.0 / 255.0)
 
-    /// Selected-unfocused pill and subtle dark badge surface (`#242832`).
-    static let charcoalControlPill = Color(red: 36.0 / 255.0, green: 40.0 / 255.0, blue: 50.0 / 255.0)
+    /// Selected-unfocused sidebar pill and neutral dark badge surface (`#2B2E36`, zero blue fill).
+    static let charcoalControlPill = Color(red: 43.0 / 255.0, green: 46.0 / 255.0, blue: 54.0 / 255.0)
 
     /// Compact light-gray keyboard action pill (`123`, `SPACE`) with dark ink.
     static let charcoalKeyPill = Color(red: 156.0 / 255.0, green: 160.0 / 255.0, blue: 168.0 / 255.0)
@@ -31,11 +31,11 @@ enum AuraColorSystem {
     /// Thin hairline separator on charcoal surfaces (`white @ 8%`).
     static let charcoalDivider = Color.white.opacity(0.08)
 
-    /// Deep charcoal sidebar panel base (`#0B0D12`).
-    static let sidebarBase = Color(red: 11.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0)
+    /// Deep charcoal sidebar panel base (`#080A0E`).
+    static let sidebarBase = Color(red: 8.0 / 255.0, green: 10.0 / 255.0, blue: 14.0 / 255.0)
 
-    /// Dark ink used on pure-white focused pills, keys, and settings rows (`#0D1017`).
-    static let focusedDarkInk = Color(red: 13.0 / 255.0, green: 16.0 / 255.0, blue: 23.0 / 255.0)
+    /// Crisp dark ink used on pure-white focused rows, capsules, keys, and pills (`#111318`).
+    static let focusedDarkInk = Color(red: 17.0 / 255.0, green: 19.0 / 255.0, blue: 24.0 / 255.0)
 
     /// Elevated neutral charcoal container surface (`#141416`, zero chromatic tint).
     static let elevatedSurface = Color(red: 20.0 / 255.0, green: 20.0 / 255.0, blue: 22.0 / 255.0)
@@ -412,6 +412,31 @@ struct AuraTactilePlatterFreeButtonStyle: ButtonStyle {
     }
 }
 
+/// Platter-free tvOS button that reads `@Environment(\.isFocused)` *inside* the `Button`'s label hierarchy.
+/// Reading `@Environment(\.isFocused)` outside a `Button` stays permanently `false` on tvOS; this wrapper
+/// guarantees reliable live focus state for custom rows, pills, keys, and poster cards.
+struct AuraFocusableButton<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: (Bool) -> Label
+
+    var body: some View {
+        Button(action: action) {
+            AuraButtonFocusReader(content: label)
+        }
+        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
+        .focusEffectDisabled()
+    }
+}
+
+private struct AuraButtonFocusReader<Content: View>: View {
+    @Environment(\.isFocused) private var isFocused
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View {
+        content(isFocused)
+    }
+}
+
 /// Shared sleek rounded dark glass popover container unifying Player HUD menus (`Aa`, `i`, Subtitle Search)
 /// with tvOS 27.2's native `Menu` visual language (large 34pt corner radius, zero heavy inner divider boxes).
 struct AuraPlayerMenuContainer<Content: View>: View {
@@ -552,11 +577,10 @@ struct AuraNavigationBackPill: View {
     var accessibilityId: String? = nil
     let action: () -> Void
 
-    @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button(action: action) {
+        AuraFocusableButton(action: action) { isFocused in
             HStack(spacing: 10) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 16, weight: .semibold))
@@ -583,6 +607,10 @@ struct AuraNavigationBackPill: View {
                 Capsule(style: .continuous)
                     .fill(isFocused ? Color.white : AuraColorSystem.charcoalCardSurface.opacity(0.92))
             )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(isFocused ? Color.clear : Color.white.opacity(0.06), lineWidth: 1)
+            )
             .scaleEffect(isFocused && !reduceMotion ? 1.04 : 1.0)
             .shadow(
                 color: isFocused ? Color.black.opacity(0.50) : .clear,
@@ -592,8 +620,6 @@ struct AuraNavigationBackPill: View {
             )
             .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
         }
-        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-        .focusEffectDisabled()
         .accessibilityLabel("Back to \(title)")
         .accessibilityIdentifier(accessibilityId ?? "nav-back-pill-\(title.lowercased())")
     }

@@ -1,18 +1,28 @@
 import SwiftUI
+import SwiftData
+import UIKit
 
-// MARK: - Search View (Unified Dark Charcoal Canvas + 1-Row Keyboard + 6-Column Portrait Poster Grid)
+// MARK: - Search View (Deep Charcoal #080A0E Canvas + Sleek Charcoal Search Field + 1-Row Keyboard + 6-Column Portrait Grid)
 
 struct SearchView: View {
     let viewModel: SearchViewModel
     var onOpenSidebar: (() -> Void)? = nil
 
+    @Query private var settingsList: [AppSettings]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var navMemory = AuraNavigationMemory.shared
     @State private var selectedDetailResult: TMDBSearchResult?
     @State private var lastSelectedResultKey: String?
     @State private var lastFocusedKeyId: String = "a"
+    @State private var isQueryFieldFocused: Bool = false
     @State private var keyboardMode: SearchKeyboardMode = .latin
     @FocusState private var focusedItem: SearchFocusTarget?
+
+    private var rootCanvasColor: Color {
+        settingsList.first?.backgroundStyle == AuraBackgroundStyle.oledBlack.rawValue
+            ? Color.black
+            : AuraColorSystem.charcoalCanvas
+    }
 
     private enum SearchKeyboardMode: Equatable {
         case latin
@@ -93,7 +103,7 @@ struct SearchView: View {
         )
 
         ZStack(alignment: .topLeading) {
-            AuraColorSystem.charcoalCanvas.ignoresSafeArea()
+            rootCanvasColor.ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 0) {
                 // Top-left '< Q Search' back pill synced with tvOS Menu
@@ -200,36 +210,57 @@ struct SearchView: View {
         }
     }
 
-    // MARK: - Top Native TextField Query Header (Restores iPhone Continuity Keyboard & Siri Dictation)
+    // MARK: - Compact Charcoal Native UITextField Query Header (iPhone Continuity Keyboard & Dictation, ZERO Giant White Bar)
 
     private var floatingQueryHeader: some View {
-        let isFieldFocused = focusedItem == .queryField
-        return HStack(spacing: 22) {
+        let isFieldFocused = isQueryFieldFocused || (focusedItem == .queryField)
+        let fieldShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+
+        return HStack(spacing: 16) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 34, weight: .medium))
-                .foregroundStyle(isFieldFocused ? Color.white.opacity(0.88) : Color.white.opacity(0.42))
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(isFieldFocused ? Color.white : Color.white.opacity(0.46))
                 .accessibilityHidden(true)
 
-            TextField(
-                "",
+            AuraCharcoalSearchTextField(
                 text: Binding(
                     get: { viewModel.query },
                     set: { viewModel.query = $0 }
                 ),
-                prompt: Text("Titles, networks, studios, franchises")
-                    .foregroundStyle(Color.white.opacity(0.28))
+                placeholder: "Titles, networks, studios, franchises",
+                accessibilityId: "search-query-display",
+                onFocusChanged: { focused in
+                    isQueryFieldFocused = focused
+                    if focused && focusedItem != .queryField {
+                        focusedItem = .queryField
+                    }
+                }
             )
-            .font(.system(size: 38, weight: .bold))
-            .foregroundStyle(Color.white.opacity(0.94))
-            .submitLabel(.search)
-            .autocorrectionDisabled(true)
-            .textInputAutocapitalization(.never)
             .focused($focusedItem, equals: .queryField)
-            .accessibilityIdentifier("search-query-display")
-            .accessibilityLabel("Search query")
-            .accessibilityValue(viewModel.query)
         }
-        .frame(height: 62, alignment: .leading)
+        .padding(.horizontal, 22)
+        .frame(maxWidth: 780, minHeight: 60, maxHeight: 60, alignment: .leading)
+        .background(
+            fieldShape.fill(
+                isFieldFocused
+                    ? Color(red: 31.0 / 255.0, green: 35.0 / 255.0, blue: 46.0 / 255.0)
+                    : AuraColorSystem.charcoalCardSurface
+            )
+        )
+        .overlay(
+            fieldShape.strokeBorder(
+                isFieldFocused ? Color.white.opacity(0.65) : Color.white.opacity(0.07),
+                lineWidth: isFieldFocused ? 1.5 : 1
+            )
+        )
+        .scaleEffect(isFieldFocused && !reduceMotion ? 1.015 : 1.0)
+        .shadow(
+            color: isFieldFocused ? Color.black.opacity(0.55) : .clear,
+            radius: isFieldFocused ? 18 : 0,
+            x: 0,
+            y: isFieldFocused ? 8 : 0
+        )
+        .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFieldFocused)
         .focusSection()
         .onMoveCommand { direction in
             if direction == .left {
@@ -541,10 +572,12 @@ struct SearchView: View {
                 if !allResults.isEmpty {
                     LazyVGrid(columns: gridColumns, spacing: 38) {
                         ForEach(allResults, id: \.uniqueKey) { result in
+                            let isResultFocused = focusedItem == .result(result.uniqueKey)
                             SearchPosterResultCard(
                                 result: result,
                                 posterSize: posterSize,
-                                metadataHeight: metadataHeight
+                                metadataHeight: metadataHeight,
+                                isExplicitlyFocused: isResultFocused
                             ) {
                                 viewModel.recordSelection(viewModel.query)
                                 lastSelectedResultKey = result.uniqueKey
@@ -552,6 +585,7 @@ struct SearchView: View {
                                 selectedDetailResult = result
                             }
                             .focused($focusedItem, equals: .result(result.uniqueKey))
+                            .zIndex(isResultFocused ? 10 : 0)
                             .id(result.uniqueKey)
                         }
                     }
@@ -642,17 +676,124 @@ struct SearchView: View {
     }
 }
 
-// MARK: - Leaf Keyboard Keys (Isolated @Environment(\.isFocused) for Zero-Hitch 60fps Navigation)
+// MARK: - Native Charcoal UITextField (Preserves iPhone Continuity Keyboard & Siri Dictation without White Bar)
+
+private struct AuraCharcoalSearchTextField: UIViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let accessibilityId: String
+    var onFocusChanged: (@MainActor (Bool) -> Void)? = nil
+
+    @MainActor
+    final class CharcoalUITextField: UITextField {
+        var onFocusChange: (@MainActor (Bool) -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            borderStyle = .none
+            backgroundColor = .clear
+            overrideUserInterfaceStyle = .dark
+            focusEffect = nil
+            textColor = UIColor.white.withAlphaComponent(0.95)
+            tintColor = .white
+            returnKeyType = .search
+            autocorrectionType = .no
+            autocapitalizationType = .none
+            spellCheckingType = .no
+            enablesReturnKeyAutomatically = false
+            font = UIFont.systemFont(ofSize: 28, weight: .semibold)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+            super.didUpdateFocus(in: context, with: coordinator)
+            let focused = (context.nextFocusedView === self)
+            backgroundColor = .clear
+            textColor = UIColor.white.withAlphaComponent(focused ? 0.98 : 0.92)
+            onFocusChange?(focused)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: AuraCharcoalSearchTextField
+        var isUpdatingFromSwiftUI: Bool = false
+
+        init(parent: AuraCharcoalSearchTextField) {
+            self.parent = parent
+        }
+
+        @objc func handleEditingChanged(_ sender: UITextField) {
+            guard !isUpdatingFromSwiftUI else { return }
+            let latest = sender.text ?? ""
+            if parent.text != latest {
+                parent.text = latest
+            }
+        }
+
+        func textFieldDidEndEditing(_ textField: UITextField) {
+            let latest = textField.text ?? ""
+            if parent.text != latest {
+                parent.text = latest
+            }
+        }
+
+        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            let latest = textField.text ?? ""
+            if parent.text != latest {
+                parent.text = latest
+            }
+            return true
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeUIView(context: Context) -> CharcoalUITextField {
+        let tf = CharcoalUITextField(frame: .zero)
+        tf.delegate = context.coordinator
+        tf.addTarget(context.coordinator, action: #selector(Coordinator.handleEditingChanged(_:)), for: .editingChanged)
+        tf.attributedPlaceholder = NSAttributedString(
+            string: placeholder,
+            attributes: [
+                .foregroundColor: UIColor.white.withAlphaComponent(0.32),
+                .font: UIFont.systemFont(ofSize: 26, weight: .medium)
+            ]
+        )
+        tf.accessibilityIdentifier = accessibilityId
+        tf.accessibilityLabel = "Search query"
+        tf.onFocusChange = onFocusChanged
+        tf.text = text
+        return tf
+    }
+
+    func updateUIView(_ uiView: CharcoalUITextField, context: Context) {
+        context.coordinator.parent = self
+        uiView.onFocusChange = onFocusChanged
+        if uiView.text != text {
+            context.coordinator.isUpdatingFromSwiftUI = true
+            uiView.text = text
+            context.coordinator.isUpdatingFromSwiftUI = false
+        }
+        uiView.accessibilityValue = text
+    }
+}
+
+// MARK: - Leaf Keyboard Keys (Inner Button Focus Reader for Zero-Hitch 60fps Navigation)
 
 private struct SearchKeyboardLetterKey: View {
     let character: String
     let action: () -> Void
 
-    @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button(action: action) {
+        AuraFocusableButton(action: action) { isFocused in
             Text(character)
                 .font(.system(size: 30, weight: isFocused ? .semibold : .regular))
                 .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk : Color.white.opacity(0.68))
@@ -663,8 +804,6 @@ private struct SearchKeyboardLetterKey: View {
                 )
                 .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
         }
-        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-        .focusEffectDisabled()
         .accessibilityLabel(character)
         .accessibilityIdentifier("search-key-\(character)")
     }
@@ -677,11 +816,10 @@ private struct SearchKeyboardPillKey: View {
     let accessibilityId: String
     let action: () -> Void
 
-    @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button(action: action) {
+        AuraFocusableButton(action: action) { isFocused in
             Text(title)
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(AuraColorSystem.focusedDarkInk)
@@ -693,8 +831,6 @@ private struct SearchKeyboardPillKey: View {
                 .scaleEffect(isFocused && !reduceMotion ? 1.08 : 1.0)
                 .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
         }
-        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-        .focusEffectDisabled()
         .accessibilityLabel(accessibilityLabel)
         .accessibilityIdentifier(accessibilityId)
     }
@@ -706,11 +842,10 @@ private struct SearchKeyboardSymbolKey: View {
     let accessibilityId: String
     let action: () -> Void
 
-    @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button(action: action) {
+        AuraFocusableButton(action: action) { isFocused in
             Image(systemName: systemImage)
                 .font(.system(size: 24, weight: .medium))
                 .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk : Color.white.opacity(0.66))
@@ -721,8 +856,6 @@ private struct SearchKeyboardSymbolKey: View {
                 )
                 .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
         }
-        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-        .focusEffectDisabled()
         .accessibilityLabel(accessibilityLabel)
         .accessibilityIdentifier(accessibilityId)
     }
@@ -734,11 +867,10 @@ private struct SearchCharcoalActionButton: View {
     var accessibilityId: String? = nil
     let action: () -> Void
 
-    @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button(action: action) {
+        AuraFocusableButton(action: action) { isFocused in
             HStack(spacing: 8) {
                 if let systemImage {
                     Image(systemName: systemImage)
@@ -764,22 +896,20 @@ private struct SearchCharcoalActionButton: View {
             )
             .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
         }
-        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-        .focusEffectDisabled()
         .accessibilityLabel(title)
         .accessibilityIdentifier(accessibilityId ?? "search-action-\(title.lowercased())")
     }
 }
 
-// MARK: - Leaf 6-Column Portrait Poster Result Card (Isolated Focus + Fixed-Height Left Metadata)
+// MARK: - Leaf 6-Column Portrait Poster Result Card (Crisp tvOS Elevation, Rim & Shadow Focus)
 
 private struct SearchPosterResultCard: View {
     let result: TMDBSearchResult
     let posterSize: CGSize
     let metadataHeight: CGFloat
+    var isExplicitlyFocused: Bool = false
     let onSelect: () -> Void
 
-    @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var posterURLs: [URL] {
@@ -801,9 +931,11 @@ private struct SearchPosterResultCard: View {
     var body: some View {
         let posterShape = RoundedRectangle(cornerRadius: AuraDesignMetrics.catalogPosterCornerRadius, style: .continuous)
 
-        Button(action: onSelect) {
+        AuraFocusableButton(action: onSelect) { isButtonFocused in
+            let isFocused = isExplicitlyFocused || isButtonFocused
+
             VStack(alignment: .leading, spacing: 12) {
-                // Portrait poster artwork (zero borders; focused scale + deep black shadow ONLY when focused)
+                // Portrait poster artwork: unmistakable tvOS elevation, crisp rim, and deep multi-layer shadow on focus
                 ZStack {
                     if let primaryURL = posterURLs.first {
                         AuraCachedImage(
@@ -828,39 +960,45 @@ private struct SearchPosterResultCard: View {
                 }
                 .frame(width: posterSize.width, height: posterSize.height)
                 .clipShape(posterShape)
-                .scaleEffect(isFocused && !reduceMotion ? 1.06 : 1.0)
+                .overlay(
+                    posterShape.strokeBorder(
+                        isFocused ? Color.white.opacity(0.45) : Color.clear,
+                        lineWidth: isFocused ? 2.5 : 0
+                    )
+                )
+                .scaleEffect(isFocused && !reduceMotion ? 1.08 : 1.0)
                 .shadow(
-                    color: isFocused ? Color.black.opacity(0.76) : .clear,
-                    radius: isFocused ? 26 : 0,
+                    color: isFocused ? Color.black.opacity(0.86) : .clear,
+                    radius: isFocused ? 32 : 0,
                     x: 0,
-                    y: isFocused ? 14 : 0
+                    y: isFocused ? 18 : 0
                 )
                 .shadow(
-                    color: isFocused ? Color.black.opacity(0.45) : .clear,
-                    radius: isFocused ? 10 : 0,
+                    color: isFocused ? Color.black.opacity(0.48) : .clear,
+                    radius: isFocused ? 12 : 0,
                     x: 0,
-                    y: isFocused ? 5 : 0
+                    y: isFocused ? 6 : 0
                 )
                 .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
 
-                // Fixed-height left-aligned metadata block so long titles never shift row alignment
+                // Fixed-height left-aligned metadata block shifts cleanly clear of the lifted poster on focus
                 VStack(alignment: .leading, spacing: 5) {
                     Text(result.displayTitle)
                         .font(.system(size: 21, weight: .bold))
-                        .foregroundStyle(isFocused ? .white : Color.white.opacity(0.90))
+                        .foregroundStyle(isFocused ? .white : Color.white.opacity(0.86))
                         .lineLimit(1)
                         .truncationMode(.tail)
 
                     Text(subtitleLine)
                         .font(.system(size: 18, weight: .medium).monospacedDigit())
-                        .foregroundStyle(isFocused ? Color.white.opacity(0.74) : AuraColorSystem.metadataGray)
+                        .foregroundStyle(isFocused ? Color.white.opacity(0.78) : AuraColorSystem.metadataGray)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
                     if let collection = result.collectionName, !collection.isEmpty {
                         Text(collection)
                             .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.72))
+                            .foregroundStyle(Color.white.opacity(0.74))
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .padding(.horizontal, 10)
@@ -875,11 +1013,11 @@ private struct SearchPosterResultCard: View {
                     Spacer(minLength: 0)
                 }
                 .frame(width: posterSize.width, height: metadataHeight, alignment: .topLeading)
+                .offset(y: isFocused && !reduceMotion ? 12 : 0)
+                .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
             }
             .frame(width: posterSize.width, alignment: .topLeading)
         }
-        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-        .focusEffectDisabled()
         .accessibilityIdentifier("card-search-\(result.mediaType ?? "m")-\(result.id)")
         .accessibilityLabel("\(result.displayTitle), \(subtitleLine)")
         .accessibilityHint("Opens details for \(result.displayTitle)")

@@ -387,11 +387,12 @@ struct ContentView: View {
                 .allowsHitTesting(!isSidebarExpanded)
 
             if isSidebarExpanded {
-                // Lightweight dimming veil behind floating sidebar
+                // Lightweight dimming veil behind floating sidebar with symmetric fade
                 Color.black.opacity(0.46)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
-                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                    .transition(.opacity)
+                    .zIndex(10)
 
                 AuraFloatingSidebarPanel(
                     selectedTab: selectedTab,
@@ -408,14 +409,13 @@ struct ContentView: View {
                 .focusSection()
                 .disabled(!isSidebarExpanded)
                 .allowsHitTesting(isSidebarExpanded)
+                .accessibilityHidden(!isSidebarExpanded)
                 .transition(
-                    .asymmetric(
-                        insertion: reduceMotion
-                            ? .opacity
-                            : .move(edge: .leading).combined(with: .opacity),
-                        removal: .identity
-                    )
+                    reduceMotion
+                        ? .opacity
+                        : .move(edge: .leading).combined(with: .opacity)
                 )
+                .zIndex(11)
             }
         }
     }
@@ -503,7 +503,7 @@ struct ContentView: View {
         if reduceMotion {
             isSidebarExpanded = true
         } else {
-            withAnimation(AuraMotion.panelSpring) {
+            withAnimation(AuraMotion.sidebarSpring) {
                 isSidebarExpanded = true
             }
         }
@@ -527,10 +527,12 @@ struct ContentView: View {
             AuraNavigationMemory.shared.armTabReturnFocusGuard(tab: tabKey)
         }
         focusedSidebarTab = nil
-        var dismissTx = Transaction()
-        dismissTx.disablesAnimations = true
-        withTransaction(dismissTx) {
+        if reduceMotion {
             isSidebarExpanded = false
+        } else {
+            withAnimation(AuraMotion.sidebarSpring) {
+                isSidebarExpanded = false
+            }
         }
         if restoreFocus {
             Task { @MainActor in
@@ -550,10 +552,12 @@ struct ContentView: View {
         selectedTab = tab
         lastSidebarFocusedTab = tab
         focusedSidebarTab = nil
-        var dismissTx = Transaction()
-        dismissTx.disablesAnimations = true
-        withTransaction(dismissTx) {
+        if reduceMotion {
             isSidebarExpanded = false
+        } else {
+            withAnimation(AuraMotion.sidebarSpring) {
+                isSidebarExpanded = false
+            }
         }
         Task { @MainActor in
             await Task.yield()
@@ -785,7 +789,7 @@ private struct AuraFloatingSidebarPanel: View {
         .onExitCommand {
             onDismissSidebar()
         }
-        .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: focusedTab.wrappedValue)
+        .animation(reduceMotion ? nil : AuraMotion.sidebarFocusGlideSpring, value: focusedTab.wrappedValue)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("aura-sidebar-panel")
     }
@@ -846,6 +850,7 @@ private struct AuraSidebarRowButton: View {
                     rowShape
                         .fill(Color.white)
                         .matchedGeometryEffect(id: "sidebarFocusPill", in: pillNamespace)
+                        .shadow(color: Color.black.opacity(0.42), radius: 14, x: 0, y: 6)
                 } else if isSelected {
                     rowShape
                         .fill(Color.white.opacity(0.14))
@@ -856,6 +861,8 @@ private struct AuraSidebarRowButton: View {
                 }
             }
             .contentShape(rowShape)
+            .scaleEffect(isFocused && !reduceMotion ? 1.015 : 1.0)
+            .animation(reduceMotion ? nil : AuraMotion.sidebarFocusGlideSpring, value: isFocused)
         }
         .buttonStyle(AuraTactilePlatterFreeButtonStyle())
         .focusEffectDisabled()

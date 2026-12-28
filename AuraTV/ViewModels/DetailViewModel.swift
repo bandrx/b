@@ -495,6 +495,7 @@ final class DetailViewModel {
         seasonLoadGeneration &+= 1
         let seasonGen = seasonLoadGeneration
         seasonLoadTask?.cancel()
+        self.selectedSeasonNumber = seasonNumber
         self.loadEpisodeImdbRatingsIfNeeded(seriesId: seriesId, seasonNumber: seasonNumber)
 
         let svc = service

@@ -205,21 +205,22 @@ final class PlayerRemoteTests: XCTestCase {
         settleArtwork(seconds: 0.8)
         attachScreenshot(named: "Phase08_07_SeriesDetail_SeasonFocused", in: app)
 
-        // Moving focus right highlights Season 2 without switching selected season or issuing redundant fetches.
+        // Apple TV Silo behavior: moving focus right to Season 2 automatically switches selected season
+        // and transitions episodes underneath WITHOUT requiring Select/OK.
         remote.press(.right)
-        if !waitForFocusResult(season2Pill, in: app, context: "SeriesDetail->Season2PillFocusOnly") {
+        if !waitForFocusResult(season2Pill, in: app, context: "SeriesDetail->Season2PillAutoSwitch") {
             XCTFail("Expected D-Pad right to move focus from Season 1 pill to Season 2 pill")
         }
-        XCTAssertEqual(season1Pill.value as? String, "Selected", "Moving focus must keep Season 1 selected until activated")
-        XCTAssertNotEqual(season2Pill.value as? String, "Selected")
-
-        // Selecting Season 2 loads Season 2 episodes beneath and preserves focus on Season 2 pill.
-        remote.press(.select)
         let updatedSeasonPredicate = NSPredicate { _, _ in
             (season2Pill.value as? String) == "Selected"
         }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: updatedSeasonPredicate, object: nil)], timeout: 10), .completed)
-        XCTAssertTrue(elementOrDescendantHasFocus(season2Pill), "Selecting Season 2 must keep focus on the Season 2 pill without stealing focus")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: updatedSeasonPredicate, object: nil)], timeout: 10), .completed, "Focusing Season 2 must automatically switch selected season without pressing OK")
+        XCTAssertNotEqual(season1Pill.value as? String, "Selected", "Season 1 must no longer remain selected once Season 2 is focused")
+        XCTAssertTrue(elementOrDescendantHasFocus(season2Pill), "Auto-switching to Season 2 must keep focus on the Season 2 pill")
+
+        // Pressing Select/OK on the already auto-switched Season 2 pill remains harmless and preserves focus.
+        remote.press(.select)
+        XCTAssertTrue(elementOrDescendantHasFocus(season2Pill), "Pressing Select on Season 2 must keep focus on the Season 2 pill without stealing focus")
 
         let s2Episode1 = app.buttons["episode-card-S2-E1"]
         XCTAssertTrue(s2Episode1.waitForExistence(timeout: 12), "Expected Season 2 episode 1 card to load after selecting Season 2")

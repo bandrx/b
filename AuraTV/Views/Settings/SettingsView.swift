@@ -215,10 +215,16 @@ struct SettingsView: View {
         return "\(shortVersion) (\(buildNumber))"
     }
 
+    private var rootCanvasColor: Color {
+        viewModel.backgroundStyle == AuraBackgroundStyle.oledBlack.rawValue
+            ? Color.black
+            : AuraColorSystem.charcoalCanvas
+    }
+
     var body: some View {
         NavigationStack(path: $navigationPath) {
             ZStack(alignment: .topLeading) {
-                AuraColorSystem.charcoalCanvas.ignoresSafeArea()
+                rootCanvasColor.ignoresSafeArea()
 
                 splitViewRootLayout
             }
@@ -370,7 +376,7 @@ struct SettingsView: View {
             PhoneQRSetupView(settingsViewModel: viewModel) {
                 viewModel.loadSettings(context: modelContext)
             }
-            .presentationBackground(AuraColorSystem.charcoalCanvas)
+            .presentationBackground(rootCanvasColor)
             .preferredColorScheme(.dark)
         }
         .onDisappear {
@@ -435,7 +441,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 26) {
             Text("Settings")
                 .font(.system(size: 46, weight: .bold))
-                .foregroundStyle(.white.opacity(activeDetailPaneMode ? 0.42 : 1.0))
+                .foregroundStyle(.white.opacity(activeDetailPaneMode ? 0.55 : 1.0))
                 .lineLimit(1)
                 .padding(.leading, 18)
                 .animation(reduceMotion ? nil : AuraMotion.panelSpring, value: activeDetailPaneMode)
@@ -479,7 +485,7 @@ struct SettingsView: View {
     // MARK: - Right Pane Container (Preview Mode vs Detail Mode)
 
     private var rightPaneContainer: some View {
-        let panelShape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        let panelShape = RoundedRectangle(cornerRadius: 30, style: .continuous)
 
         return ZStack(alignment: .topLeading) {
             panelShape
@@ -503,73 +509,92 @@ struct SettingsView: View {
         .accessibilityIdentifier("settings-detail-panel")
     }
 
-    // MARK: - Right Pane: Preview Mode (Matches Trakt Preview Reference)
+    // MARK: - Right Pane: Preview Mode (1:1 Reference Match with Atmospheric Header + 2x2 Summary Grid)
+
+    private struct PreviewSummaryTile: Identifiable {
+        let id: String
+        let label: String
+        let value: String
+    }
 
     private func rightPreviewPane(for category: SettingsCategory) -> some View {
-        let summary = livePreviewSummary(for: category)
+        let tiles = livePreviewTiles(for: category)
+        let gridColumns = [
+            GridItem(.flexible(), spacing: 18),
+            GridItem(.flexible(), spacing: 18)
+        ]
 
         return ZStack(alignment: .topLeading) {
-            // Subtle artistic top backdrop fading cleanly into #11141C
+            // Subtle dark moody atmospheric top backdrop fading cleanly into #101218
             previewHeaderArtwork
-                .frame(height: 390)
+                .frame(height: 410)
                 .allowsHitTesting(false)
 
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 18) {
                 Spacer()
-                    .frame(height: 120)
+                    .frame(height: 118)
 
-                // Large rounded-square section icon
+                // Monochrome category icon inside subtle dark rounded badge
                 ZStack {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(AuraColorSystem.charcoalCardSurface.opacity(0.92))
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Color(red: 12.0 / 255.0, green: 14.0 / 255.0, blue: 18.0 / 255.0).opacity(0.90))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
+                        )
                     Image(systemName: category.iconName)
                         .font(.system(size: 30, weight: .medium))
                         .foregroundStyle(.white)
                 }
-                .frame(width: 72, height: 72)
+                .frame(width: 68, height: 68)
 
                 Text(category.rawValue)
-                    .font(.system(size: 40, weight: .bold))
+                    .font(.system(size: 42, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
+                    .padding(.top, 8)
                     .accessibilityIdentifier("settings-detail-title")
 
                 Text(category.summarySubtitle)
-                    .font(.system(size: 22, weight: .regular))
+                    .font(.system(size: 21, weight: .regular))
                     .foregroundStyle(Color.white.opacity(0.56))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-detail-subtitle")
 
-                // Compact dark summary card bound to REAL live AuraTV state
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(summary.label)
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.46))
-                        .lineLimit(1)
+                // Clean 2x2 grid of 4 dark summary tiles (#161921, 16pt radius) bound to live AuraTV state
+                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 18) {
+                    ForEach(tiles) { tile in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(tile.label)
+                                .font(.system(size: 18, weight: .medium))
+                                .foregroundStyle(Color.white.opacity(0.46))
+                                .lineLimit(1)
 
-                    Text(summary.value)
-                        .font(.system(size: 24, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
-                .frame(width: 440, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(AuraColorSystem.charcoalCardSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
+                            Text(tile.value)
+                                .font(.system(size: 24, weight: .bold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 20)
+                        .frame(maxWidth: .infinity, minHeight: 108, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(AuraColorSystem.charcoalCardSurface)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .strokeBorder(Color.white.opacity(0.05), lineWidth: 1)
+                                )
                         )
-                )
-                .padding(.top, 10)
+                    }
+                }
+                .padding(.top, 14)
 
                 Spacer()
             }
-            .padding(.horizontal, 52)
+            .padding(.horizontal, 48)
             .id(category)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -581,16 +606,16 @@ struct SettingsView: View {
                 AuraCachedImage(
                     url: url,
                     role: .settingsBackdrop,
-                    targetSize: CGSize(width: 1120, height: 390),
+                    targetSize: CGSize(width: 1120, height: 410),
                     keepPreviousWhileLoading: true,
                     crossfadeDuration: reduceMotion ? 0.0 : 0.24
                 ) { image in
                     image
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(maxWidth: .infinity, maxHeight: 390, alignment: .top)
+                        .frame(maxWidth: .infinity, maxHeight: 410, alignment: .top)
                         .clipped()
-                        .opacity(0.36)
+                        .opacity(0.32)
                 } placeholder: {
                     previewFallbackBackdrop
                 }
@@ -600,8 +625,8 @@ struct SettingsView: View {
 
             LinearGradient(
                 stops: [
-                    .init(color: AuraColorSystem.charcoalCanvasElevated.opacity(0.18), location: 0.0),
-                    .init(color: AuraColorSystem.charcoalCanvasElevated.opacity(0.66), location: 0.56),
+                    .init(color: AuraColorSystem.charcoalCanvasElevated.opacity(0.16), location: 0.0),
+                    .init(color: AuraColorSystem.charcoalCanvasElevated.opacity(0.68), location: 0.58),
                     .init(color: AuraColorSystem.charcoalCanvasElevated, location: 1.0)
                 ],
                 startPoint: .top,
@@ -613,7 +638,7 @@ struct SettingsView: View {
     private var previewFallbackBackdrop: some View {
         LinearGradient(
             colors: [
-                Color(red: 28.0 / 255.0, green: 34.0 / 255.0, blue: 48.0 / 255.0),
+                Color(red: 22.0 / 255.0, green: 24.0 / 255.0, blue: 29.0 / 255.0),
                 AuraColorSystem.charcoalCanvasElevated
             ],
             startPoint: .top,
@@ -621,26 +646,73 @@ struct SettingsView: View {
         )
     }
 
-    private func livePreviewSummary(for category: SettingsCategory) -> (label: String, value: String) {
+    private func livePreviewTiles(for category: SettingsCategory) -> [PreviewSummaryTile] {
         switch category {
         case .playback:
-            return ("Player Engine", "\(viewModel.playerEngineName) · \(viewModel.preferredQuality)")
+            return [
+                PreviewSummaryTile(id: "resume", label: "Resume", value: viewModel.resumePlaybackBehavior),
+                PreviewSummaryTile(id: "next", label: "Next episode", value: viewModel.nextEpisodeBehavior),
+                PreviewSummaryTile(id: "engine", label: "Player engine", value: viewModel.playerEngineName),
+                PreviewSummaryTile(id: "audio", label: "Audio", value: viewModel.audioOutputMode)
+            ]
         case .subtitles:
-            return ("First Language", "\(viewModel.displayLanguageName(for: viewModel.subtitleLanguage)) · \(Int(viewModel.subtitleFontSize)) pt")
+            let firstLang = viewModel.displayLanguageName(for: viewModel.subtitleLanguage)
+            let secondLang = viewModel.displayLanguageName(for: viewModel.secondarySubtitleLanguage)
+            let languagesValue = secondLang == "None" || secondLang == firstLang ? firstLang : "\(firstLang), \(secondLang)"
+            return [
+                PreviewSummaryTile(id: "turnon", label: "Turn on", value: viewModel.subtitleAutoMode),
+                PreviewSummaryTile(id: "langs", label: "Languages", value: languagesValue),
+                PreviewSummaryTile(id: "font", label: "Font", value: viewModel.subtitleFontName),
+                PreviewSummaryTile(id: "size", label: "Size", value: "\(Int(viewModel.subtitleFontSize)) pt")
+            ]
         case .skipIntroCredits:
-            return ("Skip Intro", "\(viewModel.skipIntroMode) · \(viewModel.skipDelaySeconds) s")
+            return [
+                PreviewSummaryTile(id: "intro", label: "Skip Intro", value: viewModel.skipIntroMode),
+                PreviewSummaryTile(id: "recap", label: "Skip Recap", value: viewModel.skipRecapMode),
+                PreviewSummaryTile(id: "credits", label: "Skip Credits", value: viewModel.skipCreditsMode),
+                PreviewSummaryTile(id: "delay", label: "Automatic skip delay", value: "\(viewModel.skipDelaySeconds) s")
+            ]
         case .appearance:
-            return ("Home & Theme", "\(viewModel.homeHeroStyle) · \(viewModel.backgroundStyle)")
+            return [
+                PreviewSummaryTile(id: "hero", label: "Home Hero", value: viewModel.homeHeroStyle),
+                PreviewSummaryTile(id: "bg", label: "Background", value: viewModel.backgroundStyle),
+                PreviewSummaryTile(id: "lang", label: "Language", value: viewModel.displayLanguageName(for: viewModel.preferredLanguage)),
+                PreviewSummaryTile(id: "spoilers", label: "Episode spoilers", value: viewModel.blurUnwatchedEpisodeThumbnails ? "Protected" : "Visible")
+            ]
         case .library:
-            return ("Cache & Addons", "\(cacheService.formattedSize) · \(viewModel.installedAddons.filter(\.isEnabled).count) enabled")
+            let enabledCount = viewModel.installedAddons.filter(\.isEnabled).count
+            return [
+                PreviewSummaryTile(id: "cache", label: "Cache size", value: cacheService.formattedSize),
+                PreviewSummaryTile(id: "addons", label: "Active addons", value: "\(enabledCount) of \(viewModel.installedAddons.count)"),
+                PreviewSummaryTile(id: "shelves", label: "Home shelves", value: "\(layoutStore.rows.filter(\.isVisible).count) visible"),
+                PreviewSummaryTile(id: "history", label: "Watch history", value: "\(recentHistory.count) title\(recentHistory.count == 1 ? "" : "s")")
+            ]
         case .serversAccounts:
-            return ("Connected Addons", "\(viewModel.installedAddons.count) configured · \(viewModel.tmdbApiKey.isEmpty ? "TMDB Unset" : "TMDB Active")")
+            let subsActive = !viewModel.subdlApiKey.isEmpty || !viewModel.openSubtitlesApiKey.isEmpty
+            return [
+                PreviewSummaryTile(id: "manifests", label: "JSON addons", value: "\(viewModel.installedAddons.count) configured"),
+                PreviewSummaryTile(id: "tmdb", label: "TMDB API", value: viewModel.tmdbApiKey.isEmpty ? "Not Set" : "Active"),
+                PreviewSummaryTile(id: "mdblist", label: "MDBList", value: viewModel.mdblistApiKey.isEmpty ? "Optional" : "Active"),
+                PreviewSummaryTile(id: "subsapi", label: "Online subtitles", value: subsActive ? "Active" : "Embedded")
+            ]
         case .trakt:
-            return ("Account", "Not Configured")
+            return [
+                PreviewSummaryTile(id: "account", label: "Account", value: "Not Configured")
+            ]
         case .artworkMetadata:
-            return ("Custom Artwork", "\(artworkOverrides.count) title\(artworkOverrides.count == 1 ? "" : "s") · \(viewModel.preferredArtworkLanguage)")
+            return [
+                PreviewSummaryTile(id: "logos", label: "Home logos", value: viewModel.includeLogosInHome ? "Enabled" : "Off"),
+                PreviewSummaryTile(id: "logolang", label: "Logo language", value: viewModel.preferredArtworkLanguage),
+                PreviewSummaryTile(id: "autosync", label: "Subtitle auto-sync", value: viewModel.autoSyncSubtitles ? "On" : "Off"),
+                PreviewSummaryTile(id: "custom", label: "Custom artwork", value: "\(artworkOverrides.count) title\(artworkOverrides.count == 1 ? "" : "s")")
+            ]
         case .about:
-            return ("AuraTV Version", appVersionDisplay)
+            return [
+                PreviewSummaryTile(id: "version", label: "Version", value: appVersionDisplay),
+                PreviewSummaryTile(id: "platform", label: "Platform", value: "tvOS 27.2"),
+                PreviewSummaryTile(id: "engine", label: "Video engine", value: "AetherEngine"),
+                PreviewSummaryTile(id: "providers", label: "Metadata", value: "TMDB · AIOStreams")
+            ]
         }
     }
 
@@ -690,7 +762,7 @@ struct SettingsView: View {
                     viewModel.resumePlaybackBehavior = viewModel.nextValue(after: viewModel.resumePlaybackBehavior, in: SettingsViewModel.resumeOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("playback-resume"))
+                .auraDetailRowFocus($focusTarget, id: "playback-resume")
 
                 AuraSettingsPickerRow(
                     icon: "gobackward",
@@ -701,7 +773,7 @@ struct SettingsView: View {
                     viewModel.rewindOnResumeSeconds = viewModel.nextValue(after: viewModel.rewindOnResumeSeconds, in: SettingsViewModel.rewindOnResumeOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("playback-rewind"))
+                .auraDetailRowFocus($focusTarget, id: "playback-rewind")
 
                 AuraSettingsPickerRow(
                     icon: "forward.end",
@@ -712,7 +784,7 @@ struct SettingsView: View {
                     viewModel.nextEpisodeBehavior = viewModel.nextValue(after: viewModel.nextEpisodeBehavior, in: SettingsViewModel.nextEpisodeOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("playback-next"))
+                .auraDetailRowFocus($focusTarget, id: "playback-next")
 
                 AuraSettingsToggleRow(
                     icon: "sparkles",
@@ -720,7 +792,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.autoPlayBestStream),
                     accessibilityId: "settings-tile-playback-autoplay"
                 )
-                .focused($focusTarget, equals: .detailRow("playback-autoplay"))
+                .auraDetailRowFocus($focusTarget, id: "playback-autoplay")
 
                 AuraSettingsToggleRow(
                     icon: "bolt.fill",
@@ -728,7 +800,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.playAtOnce),
                     accessibilityId: "settings-tile-playback-playatonce"
                 )
-                .focused($focusTarget, equals: .detailRow("playback-playatonce"))
+                .auraDetailRowFocus($focusTarget, id: "playback-playatonce")
             }
 
             AuraSettingsGroupSection(
@@ -744,7 +816,7 @@ struct SettingsView: View {
                     viewModel.playerEngineName = viewModel.nextValue(after: viewModel.playerEngineName, in: SettingsViewModel.playerEngineOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("playback-engine"))
+                .auraDetailRowFocus($focusTarget, id: "playback-engine")
 
                 AuraSettingsPickerRow(
                     icon: "arrow.up.right.square",
@@ -755,7 +827,7 @@ struct SettingsView: View {
                     viewModel.externalPlayer = viewModel.nextValue(after: viewModel.externalPlayer, in: SettingsViewModel.externalPlayerOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("playback-external"))
+                .auraDetailRowFocus($focusTarget, id: "playback-external")
 
                 AuraSettingsPickerRow(
                     icon: "speaker.wave.3",
@@ -766,7 +838,7 @@ struct SettingsView: View {
                     viewModel.audioOutputMode = viewModel.nextValue(after: viewModel.audioOutputMode, in: SettingsViewModel.audioModeOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("playback-audio"))
+                .auraDetailRowFocus($focusTarget, id: "playback-audio")
 
                 AuraSettingsPickerRow(
                     icon: "4k.tv",
@@ -777,7 +849,7 @@ struct SettingsView: View {
                     viewModel.preferredQuality = viewModel.nextValue(after: viewModel.preferredQuality, in: SettingsViewModel.qualityOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("playback-quality"))
+                .auraDetailRowFocus($focusTarget, id: "playback-quality")
 
                 AuraSettingsToggleRow(
                     icon: "waveform",
@@ -785,7 +857,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.dialogueBoostEnabled),
                     accessibilityId: "settings-tile-playback-dialogue"
                 )
-                .focused($focusTarget, equals: .detailRow("playback-dialogue"))
+                .auraDetailRowFocus($focusTarget, id: "playback-dialogue")
 
                 AuraSettingsToggleRow(
                     icon: "hifispeaker.2",
@@ -793,7 +865,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.losslessMultichannelAudio),
                     accessibilityId: "settings-tile-playback-lossless"
                 )
-                .focused($focusTarget, equals: .detailRow("playback-lossless"))
+                .auraDetailRowFocus($focusTarget, id: "playback-lossless")
 
                 AuraSettingsToggleRow(
                     icon: "dot.radiowaves.left.and.right",
@@ -801,7 +873,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.objectAudioEnabled),
                     accessibilityId: "settings-tile-playback-objectaudio"
                 )
-                .focused($focusTarget, equals: .detailRow("playback-objectaudio"))
+                .auraDetailRowFocus($focusTarget, id: "playback-objectaudio")
             }
 
             AuraSettingsGroupSection(header: "Audio Sync Offset") {
@@ -814,7 +886,7 @@ struct SettingsView: View {
                     viewModel.adjustAudioSyncOffset(by: -25)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("playback-sync-earlier"))
+                .auraDetailRowFocus($focusTarget, id: "playback-sync-earlier")
 
                 AuraSettingsActionStatusRow(
                     icon: "arrow.counterclockwise",
@@ -825,7 +897,7 @@ struct SettingsView: View {
                     viewModel.audioSyncOffsetMs = 0
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("playback-sync-reset"))
+                .auraDetailRowFocus($focusTarget, id: "playback-sync-reset")
 
                 AuraSettingsActionStatusRow(
                     icon: "plus.circle",
@@ -836,7 +908,7 @@ struct SettingsView: View {
                     viewModel.adjustAudioSyncOffset(by: 25)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("playback-sync-later"))
+                .auraDetailRowFocus($focusTarget, id: "playback-sync-later")
             }
 
             AuraSettingsGroupSection(
@@ -849,7 +921,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.dolbyVisionEnabled),
                     accessibilityId: "settings-tile-playback-dv"
                 )
-                .focused($focusTarget, equals: .detailRow("playback-dv"))
+                .auraDetailRowFocus($focusTarget, id: "playback-dv")
 
                 AuraSettingsToggleRow(
                     icon: "tv.inset.filled",
@@ -857,7 +929,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.dolbyVisionP7ToHDR10Fallback),
                     accessibilityId: "settings-tile-playback-dvp7"
                 )
-                .focused($focusTarget, equals: .detailRow("playback-dvp7"))
+                .auraDetailRowFocus($focusTarget, id: "playback-dvp7")
 
                 AuraSettingsToggleRow(
                     icon: "sun.max",
@@ -865,7 +937,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.hdrEnabled),
                     accessibilityId: "settings-tile-playback-hdr"
                 )
-                .focused($focusTarget, equals: .detailRow("playback-hdr"))
+                .auraDetailRowFocus($focusTarget, id: "playback-hdr")
 
                 AuraSettingsToggleRow(
                     icon: "film",
@@ -873,7 +945,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.matchContentFrameRate),
                     accessibilityId: "settings-tile-playback-framerate"
                 )
-                .focused($focusTarget, equals: .detailRow("playback-framerate"))
+                .auraDetailRowFocus($focusTarget, id: "playback-framerate")
 
                 AuraSettingsToggleRow(
                     icon: "internaldrive",
@@ -881,7 +953,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.seekCacheEnabled),
                     accessibilityId: "settings-tile-playback-seekcache"
                 )
-                .focused($focusTarget, equals: .detailRow("playback-seekcache"))
+                .auraDetailRowFocus($focusTarget, id: "playback-seekcache")
 
                 AuraSettingsPickerRow(
                     icon: "gauge.with.dots.needle.67percent",
@@ -892,7 +964,7 @@ struct SettingsView: View {
                     viewModel.bufferAheadMode = viewModel.nextValue(after: viewModel.bufferAheadMode, in: SettingsViewModel.bufferAheadOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("playback-buffer"))
+                .auraDetailRowFocus($focusTarget, id: "playback-buffer")
 
                 AuraSettingsPickerRow(
                     icon: "externaldrive",
@@ -903,7 +975,7 @@ struct SettingsView: View {
                     viewModel.sessionCacheLimitGB = viewModel.nextValue(after: viewModel.sessionCacheLimitGB, in: SettingsViewModel.sessionCacheLimitOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("playback-cachelimit"))
+                .auraDetailRowFocus($focusTarget, id: "playback-cachelimit")
             }
 
         case .subtitles:
@@ -916,7 +988,7 @@ struct SettingsView: View {
                 ) {
                     pushRoute(.subtitleStyle)
                 }
-                .focused($focusTarget, equals: .detailRow("subtitles-style"))
+                .auraDetailRowFocus($focusTarget, id: "subtitles-style")
 
                 AuraSettingsNavigationRow(
                     iconText: "AA",
@@ -926,7 +998,7 @@ struct SettingsView: View {
                 ) {
                     pushRoute(.subtitleSize)
                 }
-                .focused($focusTarget, equals: .detailRow("subtitles-size"))
+                .auraDetailRowFocus($focusTarget, id: "subtitles-size")
 
                 AuraSettingsNavigationRow(
                     icon: "character.textbox",
@@ -936,7 +1008,7 @@ struct SettingsView: View {
                 ) {
                     pushRoute(.customFonts)
                 }
-                .focused($focusTarget, equals: .detailRow("subtitles-font"))
+                .auraDetailRowFocus($focusTarget, id: "subtitles-font")
             }
 
             AuraSettingsGroupSection(
@@ -951,7 +1023,7 @@ struct SettingsView: View {
                     viewModel.subtitleAutoMode = viewModel.nextValue(after: viewModel.subtitleAutoMode, in: SettingsViewModel.subtitleAutoOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("subtitles-mode"))
+                .auraDetailRowFocus($focusTarget, id: "subtitles-mode")
 
                 AuraSettingsPickerRow(
                     title: "First language",
@@ -960,7 +1032,7 @@ struct SettingsView: View {
                 ) {
                     pushRoute(.firstLanguage)
                 }
-                .focused($focusTarget, equals: .detailRow("subtitles-lang"))
+                .auraDetailRowFocus($focusTarget, id: "subtitles-lang")
 
                 AuraSettingsPickerRow(
                     title: "Second language",
@@ -969,7 +1041,7 @@ struct SettingsView: View {
                 ) {
                     pushRoute(.secondLanguage)
                 }
-                .focused($focusTarget, equals: .detailRow("subtitles-lang2"))
+                .auraDetailRowFocus($focusTarget, id: "subtitles-lang2")
             }
 
             AuraSettingsGroupSection(
@@ -982,7 +1054,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.fixArabicRTL),
                     accessibilityId: "settings-tile-subtitles-rtl"
                 )
-                .focused($focusTarget, equals: .detailRow("subtitles-rtl"))
+                .auraDetailRowFocus($focusTarget, id: "subtitles-rtl")
 
                 AuraSettingsToggleRow(
                     icon: "quote.opening",
@@ -990,7 +1062,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.fixReversedPunctuation),
                     accessibilityId: "settings-tile-subtitles-punct"
                 )
-                .focused($focusTarget, equals: .detailRow("subtitles-punct"))
+                .auraDetailRowFocus($focusTarget, id: "subtitles-punct")
 
                 AuraSettingsToggleRow(
                     icon: "translate",
@@ -998,7 +1070,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.aiTranslationEnabled),
                     accessibilityId: "settings-tile-subtitles-ai"
                 )
-                .focused($focusTarget, equals: .detailRow("subtitles-ai"))
+                .auraDetailRowFocus($focusTarget, id: "subtitles-ai")
 
                 AuraSettingsNavigationRow(
                     icon: "key",
@@ -1008,7 +1080,7 @@ struct SettingsView: View {
                 ) {
                     pushRoute(.aiTranslation)
                 }
-                .focused($focusTarget, equals: .detailRow("subtitles-ai-config"))
+                .auraDetailRowFocus($focusTarget, id: "subtitles-ai-config")
             }
 
         case .skipIntroCredits:
@@ -1025,7 +1097,7 @@ struct SettingsView: View {
                     viewModel.skipIntroMode = viewModel.nextValue(after: viewModel.skipIntroMode, in: SettingsViewModel.skipModeOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("skip-intro"))
+                .auraDetailRowFocus($focusTarget, id: "skip-intro")
 
                 AuraSettingsPickerRow(
                     icon: "arrow.uturn.forward",
@@ -1036,7 +1108,7 @@ struct SettingsView: View {
                     viewModel.skipRecapMode = viewModel.nextValue(after: viewModel.skipRecapMode, in: SettingsViewModel.skipModeOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("skip-recap"))
+                .auraDetailRowFocus($focusTarget, id: "skip-recap")
 
                 AuraSettingsPickerRow(
                     icon: "forward.end.fill",
@@ -1047,7 +1119,7 @@ struct SettingsView: View {
                     viewModel.skipCreditsMode = viewModel.nextValue(after: viewModel.skipCreditsMode, in: SettingsViewModel.skipModeOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("skip-credits"))
+                .auraDetailRowFocus($focusTarget, id: "skip-credits")
             }
 
             AuraSettingsGroupSection(
@@ -1062,7 +1134,7 @@ struct SettingsView: View {
                     viewModel.skipDelaySeconds = viewModel.nextValue(after: viewModel.skipDelaySeconds, in: SettingsViewModel.skipDelayOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("skip-delay"))
+                .auraDetailRowFocus($focusTarget, id: "skip-delay")
             }
 
         case .appearance:
@@ -1079,7 +1151,7 @@ struct SettingsView: View {
                     viewModel.homeHeroStyle = viewModel.nextValue(after: viewModel.homeHeroStyle, in: SettingsViewModel.homeLayoutOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("appearance-hero"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-hero")
 
                 AuraSettingsPickerRow(
                     icon: "circle.lefthalf.filled",
@@ -1090,7 +1162,7 @@ struct SettingsView: View {
                     viewModel.backgroundStyle = viewModel.nextValue(after: viewModel.backgroundStyle, in: SettingsViewModel.backgroundStyleOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("appearance-bg"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-bg")
 
                 AuraSettingsNavigationRow(
                     icon: "rectangle.3.group",
@@ -1100,7 +1172,7 @@ struct SettingsView: View {
                 ) {
                     pushRoute(.homeLayout)
                 }
-                .focused($focusTarget, equals: .detailRow("appearance-layout"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-layout")
 
                 AuraSettingsToggleRow(
                     icon: "tv",
@@ -1108,7 +1180,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.showHomeTVShowsRow),
                     accessibilityId: "settings-tile-appearance-tvrow"
                 )
-                .focused($focusTarget, equals: .detailRow("appearance-tvrow"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-tvrow")
 
                 AuraSettingsToggleRow(
                     icon: "film",
@@ -1116,7 +1188,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.showHomeMoviesRow),
                     accessibilityId: "settings-tile-appearance-movierow"
                 )
-                .focused($focusTarget, equals: .detailRow("appearance-movierow"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-movierow")
 
                 AuraSettingsToggleRow(
                     icon: "play.square.stack",
@@ -1124,7 +1196,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.autoPlayMutedTrailers),
                     accessibilityId: "settings-tile-appearance-trailers"
                 )
-                .focused($focusTarget, equals: .detailRow("appearance-trailers"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-trailers")
             }
 
             AuraSettingsGroupSection(header: "Catalogs & Language") {
@@ -1137,7 +1209,7 @@ struct SettingsView: View {
                     viewModel.moviesLayoutStyle = viewModel.nextValue(after: viewModel.moviesLayoutStyle, in: SettingsViewModel.moviesLayoutOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("appearance-movieslayout"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-movieslayout")
 
                 AuraSettingsPickerRow(
                     icon: "film.stack",
@@ -1147,7 +1219,7 @@ struct SettingsView: View {
                 ) {
                     catalogPrefs.moviesCategory = viewModel.nextValue(after: catalogPrefs.moviesCategory, in: MovieCategory.allCases)
                 }
-                .focused($focusTarget, equals: .detailRow("appearance-moviescat"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-moviescat")
 
                 AuraSettingsPickerRow(
                     icon: "tv.and.mediabox",
@@ -1157,7 +1229,7 @@ struct SettingsView: View {
                 ) {
                     catalogPrefs.seriesCategory = viewModel.nextValue(after: catalogPrefs.seriesCategory, in: SeriesCategory.allCases)
                 }
-                .focused($focusTarget, equals: .detailRow("appearance-seriescat"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-seriescat")
 
                 AuraSettingsPickerRow(
                     icon: "arrow.up.arrow.down",
@@ -1167,7 +1239,7 @@ struct SettingsView: View {
                 ) {
                     catalogPrefs.collectionsSortOrder = viewModel.nextValue(after: catalogPrefs.collectionsSortOrder, in: CollectionsSortOrder.allCases)
                 }
-                .focused($focusTarget, equals: .detailRow("appearance-sort"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-sort")
 
                 AuraSettingsPickerRow(
                     icon: "globe",
@@ -1179,7 +1251,7 @@ struct SettingsView: View {
                     viewModel.preferredLanguage = viewModel.nextValue(after: viewModel.preferredLanguage, in: codes)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("appearance-lang"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-lang")
             }
 
             AuraSettingsGroupSection(
@@ -1192,7 +1264,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.showWatchedIndicators),
                     accessibilityId: "settings-tile-appearance-watched"
                 )
-                .focused($focusTarget, equals: .detailRow("appearance-watched"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-watched")
 
                 AuraSettingsToggleRow(
                     icon: "eye.slash",
@@ -1200,7 +1272,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.blurUnwatchedEpisodeThumbnails),
                     accessibilityId: "settings-tile-appearance-spoilers"
                 )
-                .focused($focusTarget, equals: .detailRow("appearance-spoilers"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-spoilers")
 
                 AuraSettingsToggleRow(
                     icon: "text.badge.minus",
@@ -1208,7 +1280,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.hideUnwatchedEpisodeDescriptions),
                     accessibilityId: "settings-tile-appearance-spoilers-text"
                 )
-                .focused($focusTarget, equals: .detailRow("appearance-spoilers-text"))
+                .auraDetailRowFocus($focusTarget, id: "appearance-spoilers-text")
             }
 
         case .library:
@@ -1225,7 +1297,7 @@ struct SettingsView: View {
                 ) {
                     refreshCoordinator.requestRefresh()
                 }
-                .focused($focusTarget, equals: .detailRow("library-refresh"))
+                .auraDetailRowFocus($focusTarget, id: "library-refresh")
 
                 AuraSettingsNavigationRow(
                     icon: "puzzlepiece.extension",
@@ -1235,7 +1307,7 @@ struct SettingsView: View {
                 ) {
                     pushRoute(.addonsAndKeys)
                 }
-                .focused($focusTarget, equals: .detailRow("library-addons"))
+                .auraDetailRowFocus($focusTarget, id: "library-addons")
 
                 AuraSettingsNavigationRow(
                     icon: "arrow.up.arrow.down.circle",
@@ -1245,7 +1317,7 @@ struct SettingsView: View {
                 ) {
                     pushRoute(.backupRestore)
                 }
-                .focused($focusTarget, equals: .detailRow("library-backup"))
+                .auraDetailRowFocus($focusTarget, id: "library-backup")
             }
 
             AuraSettingsGroupSection(header: "Storage & Maintenance") {
@@ -1260,7 +1332,7 @@ struct SettingsView: View {
                     cacheService.clearStatusMessage()
                     showClearCacheConfirmation = true
                 }
-                .focused($focusTarget, equals: .detailRow("library-cache"))
+                .auraDetailRowFocus($focusTarget, id: "library-cache")
 
                 AuraSettingsActionStatusRow(
                     icon: "clock.arrow.circlepath",
@@ -1270,7 +1342,7 @@ struct SettingsView: View {
                 ) {
                     showClearHistoryConfirmation = true
                 }
-                .focused($focusTarget, equals: .detailRow("library-history"))
+                .auraDetailRowFocus($focusTarget, id: "library-history")
 
                 AuraSettingsActionStatusRow(
                     icon: "bookmark.slash",
@@ -1280,7 +1352,7 @@ struct SettingsView: View {
                 ) {
                     showClearWatchlistConfirmation = true
                 }
-                .focused($focusTarget, equals: .detailRow("library-watchlist"))
+                .auraDetailRowFocus($focusTarget, id: "library-watchlist")
             }
 
         case .serversAccounts:
@@ -1296,7 +1368,7 @@ struct SettingsView: View {
                 ) {
                     showPhoneQRSetup = true
                 }
-                .focused($focusTarget, equals: .detailRow("servers-qr"))
+                .auraDetailRowFocus($focusTarget, id: "servers-qr")
 
                 AuraSettingsNavigationRow(
                     icon: "list.bullet.rectangle",
@@ -1306,7 +1378,7 @@ struct SettingsView: View {
                 ) {
                     pushRoute(.addonsAndKeys)
                 }
-                .focused($focusTarget, equals: .detailRow("servers-addons"))
+                .auraDetailRowFocus($focusTarget, id: "servers-addons")
 
                 AuraSettingsActionStatusRow(
                     icon: "checkmark.shield",
@@ -1319,7 +1391,7 @@ struct SettingsView: View {
                         await viewModel.testAIOStreamsConnection()
                     }
                 }
-                .focused($focusTarget, equals: .detailRow("servers-validate"))
+                .auraDetailRowFocus($focusTarget, id: "servers-validate")
             }
 
         case .trakt:
@@ -1336,7 +1408,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.includeLogosInHome),
                     accessibilityId: "settings-tile-artwork-logos"
                 )
-                .focused($focusTarget, equals: .detailRow("artwork-logos"))
+                .auraDetailRowFocus($focusTarget, id: "artwork-logos")
 
                 AuraSettingsPickerRow(
                     icon: "globe",
@@ -1347,7 +1419,7 @@ struct SettingsView: View {
                     viewModel.preferredArtworkLanguage = viewModel.nextValue(after: viewModel.preferredArtworkLanguage, in: SettingsViewModel.artworkLanguageOptions)
                     viewModel.saveSettings(context: modelContext)
                 }
-                .focused($focusTarget, equals: .detailRow("artwork-lang"))
+                .auraDetailRowFocus($focusTarget, id: "artwork-lang")
 
                 AuraSettingsToggleRow(
                     icon: "waveform.and.magnifyingglass",
@@ -1355,7 +1427,7 @@ struct SettingsView: View {
                     isOn: persistedBinding(\.autoSyncSubtitles),
                     accessibilityId: "settings-tile-artwork-autosync"
                 )
-                .focused($focusTarget, equals: .detailRow("artwork-autosync"))
+                .auraDetailRowFocus($focusTarget, id: "artwork-autosync")
 
                 AuraSettingsActionStatusRow(
                     icon: "arrow.counterclockwise",
@@ -1366,7 +1438,7 @@ struct SettingsView: View {
                 ) {
                     showRestoreArtworkConfirmation = true
                 }
-                .focused($focusTarget, equals: .detailRow("artwork-restore"))
+                .auraDetailRowFocus($focusTarget, id: "artwork-restore")
             }
 
         case .about:
@@ -1377,7 +1449,7 @@ struct SettingsView: View {
                     trailingValue: appVersionDisplay,
                     accessibilityId: "settings-tile-about-app"
                 ) {}
-                .focused($focusTarget, equals: .detailRow("about-app"))
+                .auraDetailRowFocus($focusTarget, id: "about-app")
 
                 AuraSettingsActionStatusRow(
                     icon: "appletv",
@@ -1385,7 +1457,7 @@ struct SettingsView: View {
                     trailingValue: "Apple TV 4K · tvOS 27.2",
                     accessibilityId: "settings-tile-about-platform"
                 ) {}
-                .focused($focusTarget, equals: .detailRow("about-platform"))
+                .auraDetailRowFocus($focusTarget, id: "about-platform")
 
                 AuraSettingsActionStatusRow(
                     icon: "play.circle",
@@ -1393,7 +1465,7 @@ struct SettingsView: View {
                     trailingValue: "AetherEngine",
                     accessibilityId: "settings-tile-about-engine"
                 ) {}
-                .focused($focusTarget, equals: .detailRow("about-engine"))
+                .auraDetailRowFocus($focusTarget, id: "about-engine")
 
                 AuraSettingsActionStatusRow(
                     icon: "server.rack",
@@ -1401,7 +1473,7 @@ struct SettingsView: View {
                     trailingValue: "TMDB · AIOStreams",
                     accessibilityId: "settings-tile-about-providers"
                 ) {}
-                .focused($focusTarget, equals: .detailRow("about-providers"))
+                .auraDetailRowFocus($focusTarget, id: "about-providers")
             }
         }
     }
@@ -1574,7 +1646,7 @@ private struct SettingsSidebarCategoryRow: View, Equatable {
         case .selectedInactive:
             return .white
         case .idle:
-            return Color.white.opacity(isSidebarDimmed ? 0.50 : 0.70)
+            return Color.white.opacity(isSidebarDimmed ? 0.50 : 0.68)
         }
     }
 
@@ -1624,6 +1696,28 @@ private struct SettingsSidebarCategoryRow: View, Equatable {
     }
 }
 
+// MARK: - Explicit Detail-Row Focus Environment Bridge (Belt-and-Suspenders tvOS Focus Visibility)
+
+private struct AuraExplicitRowFocusedKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
+private extension EnvironmentValues {
+    var auraExplicitRowFocused: Bool {
+        get { self[AuraExplicitRowFocusedKey.self] }
+        set { self[AuraExplicitRowFocusedKey.self] = newValue }
+    }
+}
+
+private extension View {
+    func auraDetailRowFocus(_ binding: FocusState<SettingsFocusTarget?>.Binding, id: String) -> some View {
+        let target = SettingsFocusTarget.detailRow(id)
+        return self
+            .environment(\.auraExplicitRowFocused, binding.wrappedValue == target)
+            .focused(binding, equals: target)
+    }
+}
+
 // MARK: - Standardized Reusable Grouped Section & 4 Leaf Settings Row Styles
 
 private struct AuraSettingsGroupSection<Content: View>: View {
@@ -1640,7 +1734,7 @@ private struct AuraSettingsGroupSection<Content: View>: View {
                     .padding(.leading, 8)
             }
 
-            VStack(spacing: 2) {
+            VStack(spacing: 8) {
                 content()
             }
 
@@ -1658,13 +1752,15 @@ private struct AuraSettingsGroupSection<Content: View>: View {
 }
 
 /// Shared dark/white rounded row container used by all 4 standardized Settings row styles.
+/// Unfocused: `#161921` (`16pt` radius) with subtle hairline border.
+/// Focused: unmistakable pure `#FFFFFF` (`16pt` radius), `1.02` lift, deep elevation shadow.
 private struct AuraSettingsRowShell<Content: View>: View {
     let isFocused: Bool
     let reduceMotion: Bool
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
         content()
             .padding(.horizontal, 22)
@@ -1676,13 +1772,15 @@ private struct AuraSettingsRowShell<Content: View>: View {
             .overlay(
                 shape.strokeBorder(isFocused ? Color.clear : Color.white.opacity(0.05), lineWidth: 1)
             )
+            .contentShape(shape)
             .scaleEffect(isFocused && !reduceMotion ? 1.02 : 1.0)
             .shadow(
-                color: isFocused ? Color.black.opacity(0.55) : .clear,
-                radius: isFocused ? 18 : 0,
+                color: isFocused ? Color.black.opacity(0.58) : .clear,
+                radius: isFocused ? 20 : 0,
                 x: 0,
-                y: isFocused ? 8 : 0
+                y: isFocused ? 10 : 0
             )
+            .zIndex(isFocused ? 2 : 0)
             .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
     }
 }
@@ -1695,7 +1793,7 @@ private struct AuraSettingsRowIconBadge: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isFocused ? Color.black.opacity(0.08) : Color.white.opacity(0.08))
+                .fill(isFocused ? Color.black.opacity(0.07) : Color.white.opacity(0.07))
                 .frame(width: 44, height: 44)
 
             if let systemImage {
@@ -1720,11 +1818,12 @@ private struct AuraSettingsNavigationRow: View {
     let accessibilityId: String
     let action: () -> Void
 
-    @Environment(\.isFocused) private var isFocused
+    @Environment(\.auraExplicitRowFocused) private var isExplicitlyFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button(action: action) {
+        AuraFocusableButton(action: action) { isButtonFocused in
+            let isFocused = isExplicitlyFocused || isButtonFocused
             AuraSettingsRowShell(isFocused: isFocused, reduceMotion: reduceMotion) {
                 HStack(spacing: 18) {
                     if icon != nil || iconText != nil {
@@ -1740,7 +1839,7 @@ private struct AuraSettingsNavigationRow: View {
                         if let subtitle, !subtitle.isEmpty {
                             Text(subtitle)
                                 .font(.system(size: 18, weight: .regular).monospacedDigit())
-                                .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.62) : Color.white.opacity(0.48))
+                                .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.64) : Color.white.opacity(0.48))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }
@@ -1750,12 +1849,11 @@ private struct AuraSettingsNavigationRow: View {
 
                     Image(systemName: "chevron.right")
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.66) : Color.white.opacity(0.44))
+                        .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.70) : Color.white.opacity(0.44))
                 }
             }
         }
-        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-        .focusEffectDisabled()
+        .zIndex(isExplicitlyFocused ? 2 : 0)
         .accessibilityIdentifier(accessibilityId)
         .accessibilityLabel(subtitle.map { "\(title), \($0)" } ?? title)
     }
@@ -1769,11 +1867,12 @@ private struct AuraSettingsPickerRow: View {
     let accessibilityId: String
     let action: () -> Void
 
-    @Environment(\.isFocused) private var isFocused
+    @Environment(\.auraExplicitRowFocused) private var isExplicitlyFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button(action: action) {
+        AuraFocusableButton(action: action) { isButtonFocused in
+            let isFocused = isExplicitlyFocused || isButtonFocused
             AuraSettingsRowShell(isFocused: isFocused, reduceMotion: reduceMotion) {
                 HStack(spacing: 18) {
                     if let icon {
@@ -1790,37 +1889,37 @@ private struct AuraSettingsPickerRow: View {
                     HStack(spacing: 8) {
                         Text(value)
                             .font(.system(size: 21, weight: .medium).monospacedDigit())
-                            .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.76) : Color.white.opacity(0.62))
+                            .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.80) : Color.white.opacity(0.62))
                             .lineLimit(1)
 
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.58) : Color.white.opacity(0.46))
+                            .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.62) : Color.white.opacity(0.46))
                     }
                 }
             }
         }
-        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-        .focusEffectDisabled()
+        .zIndex(isExplicitlyFocused ? 2 : 0)
         .accessibilityIdentifier(accessibilityId)
         .accessibilityLabel("\(title), \(value)")
     }
 }
 
-/// 3. Toggle Row: Icon + title + clean monochrome dark/white pill toggle switch (zero loud accent colors).
+/// 3. Toggle Row: Icon + title + clean monochrome white/dark-gray pill toggle switch (zero loud accent colors).
 private struct AuraSettingsToggleRow: View {
     var icon: String? = nil
     let title: String
     @Binding var isOn: Bool
     let accessibilityId: String
 
-    @Environment(\.isFocused) private var isFocused
+    @Environment(\.auraExplicitRowFocused) private var isExplicitlyFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button {
+        AuraFocusableButton {
             isOn.toggle()
-        } label: {
+        } label: { isButtonFocused in
+            let isFocused = isExplicitlyFocused || isButtonFocused
             AuraSettingsRowShell(isFocused: isFocused, reduceMotion: reduceMotion) {
                 HStack(spacing: 18) {
                     if let icon {
@@ -1834,21 +1933,20 @@ private struct AuraSettingsToggleRow: View {
 
                     Spacer(minLength: 16)
 
-                    monochromeToggleSwitch
+                    monochromeToggleSwitch(isFocused: isFocused)
                 }
             }
         }
-        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-        .focusEffectDisabled()
+        .zIndex(isExplicitlyFocused ? 2 : 0)
         .accessibilityIdentifier(accessibilityId)
         .accessibilityLabel("\(title), \(isOn ? "On" : "Off")")
         .accessibilityValue(isOn ? "On" : "Off")
     }
 
-    private var monochromeToggleSwitch: some View {
+    private func monochromeToggleSwitch(isFocused: Bool) -> some View {
         let trackFill: Color = {
             if isFocused {
-                return isOn ? AuraColorSystem.focusedDarkInk : Color.black.opacity(0.20)
+                return isOn ? AuraColorSystem.focusedDarkInk : Color.black.opacity(0.18)
             } else {
                 return isOn ? Color.white : Color.white.opacity(0.18)
             }
@@ -1857,7 +1955,7 @@ private struct AuraSettingsToggleRow: View {
             if isFocused {
                 return .white
             } else {
-                return isOn ? AuraColorSystem.focusedDarkInk : Color.white.opacity(0.72)
+                return isOn ? AuraColorSystem.focusedDarkInk : Color.white.opacity(0.76)
             }
         }()
 
@@ -1885,16 +1983,17 @@ private struct AuraSettingsActionStatusRow: View {
     let accessibilityId: String
     let action: () -> Void
 
-    @Environment(\.isFocused) private var isFocused
+    @Environment(\.auraExplicitRowFocused) private var isExplicitlyFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let titleInk: Color = {
-            if isFocused { return isDestructive ? Color(red: 0.76, green: 0.14, blue: 0.14) : AuraColorSystem.focusedDarkInk }
-            return isDestructive ? AppPalette.errorInk : .white
-        }()
+        AuraFocusableButton(action: action) { isButtonFocused in
+            let isFocused = isExplicitlyFocused || isButtonFocused
+            let titleInk: Color = {
+                if isFocused { return isDestructive ? Color(red: 0.76, green: 0.14, blue: 0.14) : AuraColorSystem.focusedDarkInk }
+                return isDestructive ? AppPalette.errorInk : .white
+            }()
 
-        Button(action: action) {
             AuraSettingsRowShell(isFocused: isFocused, reduceMotion: reduceMotion) {
                 HStack(spacing: 18) {
                     if let icon {
@@ -1910,7 +2009,7 @@ private struct AuraSettingsActionStatusRow: View {
                         if let subtitle, !subtitle.isEmpty {
                             Text(subtitle)
                                 .font(.system(size: 18, weight: .regular).monospacedDigit())
-                                .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.62) : Color.white.opacity(0.48))
+                                .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.64) : Color.white.opacity(0.48))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }
@@ -1921,14 +2020,13 @@ private struct AuraSettingsActionStatusRow: View {
                     if let trailingValue, !trailingValue.isEmpty {
                         Text(trailingValue)
                             .font(.system(size: 21, weight: .medium).monospacedDigit())
-                            .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.76) : Color.white.opacity(0.60))
+                            .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk.opacity(0.80) : Color.white.opacity(0.60))
                             .lineLimit(1)
                     }
                 }
             }
         }
-        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-        .focusEffectDisabled()
+        .zIndex(isExplicitlyFocused ? 2 : 0)
         .accessibilityIdentifier(accessibilityId)
         .accessibilityLabel(trailingValue.map { "\(title), \($0)" } ?? title)
     }

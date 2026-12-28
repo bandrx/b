@@ -122,6 +122,7 @@ struct SeriesDetailView: View {
     @State private var restoreEpisodeToken: String? = nil
     @State private var restoreEpisodeTick: Int = 0
     @State private var lastLaunchFromEpisode: Bool = false
+    @State private var seasonTransitionDirection: Int = 1
 
     private var backgroundStyle: String {
         settingsList.first?.backgroundStyle ?? "Soft Glow"
@@ -589,6 +590,8 @@ struct SeriesDetailView: View {
                         isSpoilerToggleFocused: $isSpoilerToggleFocused,
                         onSelectSeason: { newSeason in
                             guard newSeason != viewModel.selectedSeasonNumber else { return }
+                            let direction = newSeason >= viewModel.selectedSeasonNumber ? 1 : -1
+                            seasonTransitionDirection = direction
                             Task {
                                 await viewModel.loadSeasonDetail(
                                     seriesId: tmdbId,
@@ -672,10 +675,19 @@ struct SeriesDetailView: View {
                         .id("season_row_\(viewModel.selectedSeasonNumber)")
                         .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
                         .padding(.vertical, 14)
+                        .transition(
+                            reduceMotion
+                                ? .opacity
+                                : .asymmetric(
+                                    insertion: .move(edge: seasonTransitionDirection >= 0 ? .trailing : .leading)
+                                        .combined(with: .opacity),
+                                    removal: .opacity
+                                )
+                        )
                     }
                     .scrollClipDisabled()
                     .focusSection()
-                    .animation(.easeInOut(duration: 0.22), value: viewModel.selectedSeasonNumber)
+                    .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: viewModel.selectedSeasonNumber)
                 }
             }
         }
