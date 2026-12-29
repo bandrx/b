@@ -581,9 +581,15 @@ final class SearchViewModel {
     @MainActor
     func prefetchResults(_ results: [TMDBSearchResult]) {
         let urls = results.prefix(8).compactMap {
-            AuraArtworkURLBuilder.primaryURL(path: $0.backdropPath ?? $0.posterPath, role: .catalogCard)
+            AuraArtworkURLBuilder.primaryURL(path: $0.posterPath ?? $0.backdropPath, role: .posterCard)
         }
-        imageCache.prefetchBatch(scope: "search", key: "search_results", urls: urls, role: .catalogCard)
+        imageCache.prefetchBatch(
+            scope: "search",
+            key: "search_results",
+            urls: urls,
+            role: .posterCard,
+            logicalSize: AuraDesignMetrics.posterCardSize
+        )
     }
 
     @MainActor

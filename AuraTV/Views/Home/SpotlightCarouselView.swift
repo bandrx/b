@@ -57,7 +57,6 @@ struct SpotlightCarouselView: View {
 
     @State private var currentIndex: Int = 0
     @State private var heroControlFocused: Bool = false
-    @State private var kenBurnsExpanded: Bool = false
     @State private var metadataVisible: Bool = true
     @State private var metadataRevealTask: Task<Void, Never>? = nil
     @State private var heroNavigationTarget: AuraHeroNavDestination? = nil
@@ -181,14 +180,12 @@ struct SpotlightCarouselView: View {
                 if !items.isEmpty {
                     updateHeroAmbientTheme(for: currentItem)
                 }
-                triggerKenBurnsCycle()
             }
             .onDisappear {
                 metadataRevealTask?.cancel()
             }
             .onChange(of: currentIndex) { _, _ in
                 metadataRevealTask?.cancel()
-                triggerKenBurnsCycle()
                 if reduceMotion {
                     metadataVisible = true
                     return
@@ -201,22 +198,6 @@ struct SpotlightCarouselView: View {
                         metadataVisible = true
                     }
                 }
-            }
-        }
-    }
-
-    private func triggerKenBurnsCycle() {
-        var resetTx = Transaction()
-        resetTx.disablesAnimations = true
-        withTransaction(resetTx) {
-            kenBurnsExpanded = false
-        }
-        guard !reduceMotion else { return }
-        let expectedIndex = currentIndex
-        DispatchQueue.main.async {
-            guard currentIndex == expectedIndex, !reduceMotion else { return }
-            withAnimation(.linear(duration: 18.0)) {
-                kenBurnsExpanded = true
             }
         }
     }

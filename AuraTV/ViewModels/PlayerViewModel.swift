@@ -889,12 +889,13 @@ final class PlayerViewModel {
     var showSubtitlePicker: Bool = false
     var showOptionsMenu: Bool = false
     var showInfoPanel: Bool = false
+    var isNativeMenuInteractionActive: Bool = false
     var requestedHUDFocusControl: HUDFocusTarget?
     var focusRestoreNonce: UInt = 0
     @ObservationIgnored var lastOpenedModalControl: HUDFocusTarget?
 
     var hasActiveModalOverlay: Bool {
-        showAudioPicker || showSubtitlePicker || showOptionsMenu || showInfoPanel || showSubtitleSyncSheet || showSubtitleStyleSheet || showSyncToLineSheet || showStreamPicker || showPostMovieOverlay
+        showAudioPicker || showSubtitlePicker || showOptionsMenu || showInfoPanel || isNativeMenuInteractionActive || showSubtitleSyncSheet || showSubtitleStyleSheet || showSyncToLineSheet || showStreamPicker || showPostMovieOverlay
     }
 
     @MainActor
@@ -2716,6 +2717,7 @@ final class PlayerViewModel {
         if showSubtitlePicker { showSubtitlePicker = false }
         if showOptionsMenu { showOptionsMenu = false }
         if showInfoPanel { showInfoPanel = false }
+        if isNativeMenuInteractionActive { isNativeMenuInteractionActive = false }
         refreshSubtitleHUDShift()
     }
 
@@ -3410,7 +3412,8 @@ final class PlayerViewModel {
                 var refreshed = current
                 refreshed.text = freshText
                 refreshed.isArabic = SubtitleProcessor.containsArabicCharacters(freshText)
-                self.subtitleState.updateCue(refreshed)
+                refreshed.processedText = nil
+                self.subtitleState.updateCue(self.prepareCueForDisplay(refreshed))
             } else if !self.activeCues.isEmpty {
                 let offset = self.subtitleSyncSettings.manualOffset
                 if let match = self.activeCues.first(where: { $0.isActive(at: self.currentTime, offset: offset) }) {

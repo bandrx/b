@@ -48,6 +48,7 @@ final class TMDBService: Sendable {
 
     private struct State: Sendable {
         var apiKey: String = ""
+        var preferredArtworkLanguage: String = "English"
         var logoCache: [String: String] = [:]
         var noLogoKeys: Set<String> = []
         var inFlightLogoTasks: [String: Task<String?, Never>] = [:]
@@ -60,6 +61,46 @@ final class TMDBService: Sendable {
     var apiKey: String {
         get { state.withLock { $0.apiKey } }
         set { state.withLock { $0.apiKey = newValue.trimmingCharacters(in: .whitespacesAndNewlines) } }
+    }
+
+    /// User-configured preferred artwork/logo language (`"English"`, `"Arabic"`, or `"Original / Any"`).
+    /// Changing this preference invalidates cached logo selections so subsequent loads honor it.
+    var preferredArtworkLanguage: String {
+        get { state.withLock { $0.preferredArtworkLanguage } }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let normalized = trimmed.isEmpty ? "English" : trimmed
+            let changed: Bool = state.withLock { state in
+                guard state.preferredArtworkLanguage != normalized else { return false }
+                state.preferredArtworkLanguage = normalized
+                return true
+            }
+            if changed {
+                clearLogoCache()
+            }
+        }
+    }
+
+    private var preferredLogoISO6391: String? {
+        switch preferredArtworkLanguage.lowercased() {
+        case "arabic", "ar":
+            return "ar"
+        case "english", "en":
+            return "en"
+        default:
+            return nil
+        }
+    }
+
+    private var includeImageLanguageQueryValue: String {
+        switch preferredLogoISO6391 {
+        case "ar":
+            return "ar,en,null"
+        case "en":
+            return "en,null"
+        default:
+            return "en,ar,null"
+        }
     }
 
     // MARK: Private
@@ -274,7 +315,7 @@ final class TMDBService: Sendable {
         let normalizedType = mediaType == "series" ? "tv" : mediaType
         return try await request(
             endpoint: "\(normalizedType)/\(id)/images",
-            queryItems: [.init(name: "include_image_language", value: "en,null")]
+            queryItems: [.init(name: "include_image_language", value: includeImageLanguageQueryValue)]
         )
     }
 
@@ -356,9 +397,16 @@ final class TMDBService: Sendable {
                         return !lower.hasSuffix(".svg")
                     }
 
-                    // Order preferred English landscape logos first, then neutral raster logos
+                    // Order preferred language landscape logos first, then English/neutral raster logos
+                    let preferredISO = self.preferredLogoISO6391
                     var ordered: [TMDBImageAsset] = []
-                    ordered.append(contentsOf: candidates.filter { $0.iso6391 == "en" && ($0.aspectRatio ?? 2.0) >= 1.1 })
+                    if let preferredISO {
+                        ordered.append(contentsOf: candidates.filter { $0.iso6391 == preferredISO && ($0.aspectRatio ?? 2.0) >= 1.1 })
+                        ordered.append(contentsOf: candidates.filter { $0.iso6391 == preferredISO && !ordered.contains(where: { existing in existing.filePath == $0.filePath }) })
+                    }
+                    if preferredISO != "en" {
+                        ordered.append(contentsOf: candidates.filter { $0.iso6391 == "en" && ($0.aspectRatio ?? 2.0) >= 1.1 && !ordered.contains(where: { existing in existing.filePath == $0.filePath }) })
+                    }
                     for asset in candidates where !ordered.contains(where: { $0.filePath == asset.filePath }) {
                         ordered.append(asset)
                     }

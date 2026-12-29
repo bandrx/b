@@ -54,7 +54,6 @@
 		1017 /* BadgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2017 /* BadgeView.swift */; };
 		1018 /* CastCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2018 /* CastCardView.swift */; };
 		1019 /* EpisodeCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2019 /* EpisodeCardView.swift */; };
-		1020 /* MediaRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2020 /* MediaRowView.swift */; };
 		1021 /* PosterCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2021 /* PosterCardView.swift */; };
 		1022 /* SeriesCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2022 /* SeriesCardView.swift */; };
 		1023 /* CollectionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2023 /* CollectionsView.swift */; };
@@ -177,7 +176,6 @@
 		2017 /* BadgeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BadgeView.swift; sourceTree = "<group>"; };
 		2018 /* CastCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CastCardView.swift; sourceTree = "<group>"; };
 		2019 /* EpisodeCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpisodeCardView.swift; sourceTree = "<group>"; };
-		2020 /* MediaRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaRowView.swift; sourceTree = "<group>"; };
 		2021 /* PosterCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosterCardView.swift; sourceTree = "<group>"; };
 		2022 /* SeriesCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeriesCardView.swift; sourceTree = "<group>"; };
 		2023 /* CollectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionsView.swift; sourceTree = "<group>"; };
@@ -315,7 +313,6 @@
 				2017 /* BadgeView.swift */,
 				2018 /* CastCardView.swift */,
 				2019 /* EpisodeCardView.swift */,
-				2020 /* MediaRowView.swift */,
 				2021 /* PosterCardView.swift */,
 				2022 /* SeriesCardView.swift */,
 				2048 /* TitleLogoView.swift */,
@@ -684,7 +681,6 @@
 				1017 /* BadgeView.swift in Sources */,
 				1018 /* CastCardView.swift in Sources */,
 				1019 /* EpisodeCardView.swift in Sources */,
-				1020 /* MediaRowView.swift in Sources */,
 				1021 /* PosterCardView.swift in Sources */,
 				1022 /* SeriesCardView.swift in Sources */,
 				1023 /* CollectionsView.swift in Sources */,

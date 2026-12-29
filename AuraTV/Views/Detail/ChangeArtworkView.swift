@@ -455,8 +455,23 @@ struct ChangeArtworkView: View {
 
     enum ArtworkFocus: Hashable {
         case back
+        case tab(ArtworkTab)
         case apply
         case asset(String)
+    }
+
+    private var availableTabs: [ArtworkTab] {
+        var tabs: [ArtworkTab] = [.backdrops]
+        if !posters.isEmpty {
+            tabs.append(.posters)
+        }
+        if mediaType == "series", !seasonPosters.isEmpty {
+            tabs.append(.seasonPosters)
+        }
+        if !logos.isEmpty {
+            tabs.append(.logos)
+        }
+        return tabs
     }
 
     private var artworkHarmony: AuraArtworkColorHarmony {
@@ -776,6 +791,46 @@ struct ChangeArtworkView: View {
             .focused($focusTarget, equals: .back)
             .accessibilityIdentifier("artwork-back-button")
             .accessibilityLabel("Back without saving")
+
+            Spacer()
+
+            if availableTabs.count > 1 {
+                HStack(spacing: 12) {
+                    ForEach(availableTabs) { tab in
+                        let isSelected = (selectedTab == tab)
+                        let isFocused = (focusTarget == .tab(tab))
+                        AuraFocusableButton {
+                            guard selectedTab != tab else { return }
+                            selectedTab = tab
+                        } label: { isBtnFocused in
+                            let activeFocus = isFocused || isBtnFocused
+                            Text(tab.rawValue)
+                                .font(.caption2.weight((activeFocus || isSelected) ? .bold : .medium))
+                                .foregroundStyle(
+                                    activeFocus
+                                        ? AuraColorSystem.focusedDarkInk
+                                        : (isSelected ? Color.white : Color.white.opacity(0.66))
+                                )
+                                .lineLimit(1)
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 8)
+                                .background {
+                                    if activeFocus {
+                                        Capsule(style: .continuous).fill(Color.white)
+                                    } else if isSelected {
+                                        Capsule(style: .continuous).fill(Color.white.opacity(0.16))
+                                    } else {
+                                        Capsule(style: .continuous).fill(Color.white.opacity(0.001))
+                                    }
+                                }
+                        }
+                        .focused($focusTarget, equals: .tab(tab))
+                        .accessibilityIdentifier("artwork-tab-\(tab.rawValue.lowercased().replacingOccurrences(of: " ", with: "-"))")
+                        .accessibilityLabel(tab.rawValue)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+            }
 
             Spacer()
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 // MARK: - Settings Categories (Reference Hierarchy — Only Real Implemented Sections Shown)
 
@@ -653,30 +654,28 @@ struct SettingsView: View {
                 PreviewSummaryTile(id: "resume", label: "Resume", value: viewModel.resumePlaybackBehavior),
                 PreviewSummaryTile(id: "next", label: "Next episode", value: viewModel.nextEpisodeBehavior),
                 PreviewSummaryTile(id: "engine", label: "Player engine", value: viewModel.playerEngineName),
-                PreviewSummaryTile(id: "audio", label: "Audio", value: viewModel.audioOutputMode)
+                PreviewSummaryTile(id: "quality", label: "Preferred quality", value: viewModel.preferredQuality)
             ]
         case .subtitles:
             let firstLang = viewModel.displayLanguageName(for: viewModel.subtitleLanguage)
-            let secondLang = viewModel.displayLanguageName(for: viewModel.secondarySubtitleLanguage)
-            let languagesValue = secondLang == "None" || secondLang == firstLang ? firstLang : "\(firstLang), \(secondLang)"
             return [
                 PreviewSummaryTile(id: "turnon", label: "Turn on", value: viewModel.subtitleAutoMode),
-                PreviewSummaryTile(id: "langs", label: "Languages", value: languagesValue),
+                PreviewSummaryTile(id: "langs", label: "Language", value: firstLang),
                 PreviewSummaryTile(id: "font", label: "Font", value: viewModel.subtitleFontName),
                 PreviewSummaryTile(id: "size", label: "Size", value: "\(Int(viewModel.subtitleFontSize)) pt")
             ]
         case .skipIntroCredits:
             return [
                 PreviewSummaryTile(id: "intro", label: "Skip Intro", value: viewModel.skipIntroMode),
-                PreviewSummaryTile(id: "recap", label: "Skip Recap", value: viewModel.skipRecapMode),
                 PreviewSummaryTile(id: "credits", label: "Skip Credits", value: viewModel.skipCreditsMode),
-                PreviewSummaryTile(id: "delay", label: "Automatic skip delay", value: "\(viewModel.skipDelaySeconds) s")
+                PreviewSummaryTile(id: "next", label: "Next episode", value: viewModel.nextEpisodeBehavior),
+                PreviewSummaryTile(id: "markers", label: "Markers", value: "Stream chapters")
             ]
         case .appearance:
             return [
                 PreviewSummaryTile(id: "hero", label: "Home Hero", value: viewModel.homeHeroStyle),
                 PreviewSummaryTile(id: "bg", label: "Background", value: viewModel.backgroundStyle),
-                PreviewSummaryTile(id: "lang", label: "Language", value: viewModel.displayLanguageName(for: viewModel.preferredLanguage)),
+                PreviewSummaryTile(id: "lang", label: "Audio language", value: viewModel.displayLanguageName(for: viewModel.preferredLanguage)),
                 PreviewSummaryTile(id: "spoilers", label: "Episode spoilers", value: viewModel.blurUnwatchedEpisodeThumbnails ? "Protected" : "Visible")
             ]
         case .library:
@@ -707,10 +706,11 @@ struct SettingsView: View {
                 PreviewSummaryTile(id: "custom", label: "Custom artwork", value: "\(artworkOverrides.count) title\(artworkOverrides.count == 1 ? "" : "s")")
             ]
         case .about:
+            let tvOSVersion = UIDevice.current.systemVersion
             return [
                 PreviewSummaryTile(id: "version", label: "Version", value: appVersionDisplay),
-                PreviewSummaryTile(id: "platform", label: "Platform", value: "tvOS 27.2"),
-                PreviewSummaryTile(id: "engine", label: "Video engine", value: "AetherEngine"),
+                PreviewSummaryTile(id: "platform", label: "Platform", value: "tvOS \(tvOSVersion)"),
+                PreviewSummaryTile(id: "engine", label: "Video engine", value: viewModel.playerEngineName),
                 PreviewSummaryTile(id: "providers", label: "Metadata", value: "TMDB · AIOStreams")
             ]
         }
@@ -828,17 +828,6 @@ struct SettingsView: View {
                     viewModel.saveSettings(context: modelContext)
                 }
                 .auraDetailRowFocus($focusTarget, id: "playback-external")
-
-                AuraSettingsPickerRow(
-                    icon: "speaker.wave.3",
-                    title: "Audio Output",
-                    value: viewModel.audioOutputMode,
-                    accessibilityId: "settings-tile-playback-audio"
-                ) {
-                    viewModel.audioOutputMode = viewModel.nextValue(after: viewModel.audioOutputMode, in: SettingsViewModel.audioModeOptions)
-                    viewModel.saveSettings(context: modelContext)
-                }
-                .auraDetailRowFocus($focusTarget, id: "playback-audio")
 
                 AuraSettingsPickerRow(
                     icon: "4k.tv",
@@ -1026,22 +1015,13 @@ struct SettingsView: View {
                 .auraDetailRowFocus($focusTarget, id: "subtitles-mode")
 
                 AuraSettingsPickerRow(
-                    title: "First language",
+                    title: "Preferred language",
                     value: viewModel.displayLanguageName(for: viewModel.subtitleLanguage),
                     accessibilityId: "settings-tile-subtitles-lang"
                 ) {
                     pushRoute(.firstLanguage)
                 }
                 .auraDetailRowFocus($focusTarget, id: "subtitles-lang")
-
-                AuraSettingsPickerRow(
-                    title: "Second language",
-                    value: viewModel.displayLanguageName(for: viewModel.secondarySubtitleLanguage),
-                    accessibilityId: "settings-tile-subtitles-lang2"
-                ) {
-                    pushRoute(.secondLanguage)
-                }
-                .auraDetailRowFocus($focusTarget, id: "subtitles-lang2")
             }
 
             AuraSettingsGroupSection(
@@ -1100,17 +1080,6 @@ struct SettingsView: View {
                 .auraDetailRowFocus($focusTarget, id: "skip-intro")
 
                 AuraSettingsPickerRow(
-                    icon: "arrow.uturn.forward",
-                    title: "Skip Recap",
-                    value: viewModel.skipRecapMode,
-                    accessibilityId: "settings-tile-skip-recap"
-                ) {
-                    viewModel.skipRecapMode = viewModel.nextValue(after: viewModel.skipRecapMode, in: SettingsViewModel.skipModeOptions)
-                    viewModel.saveSettings(context: modelContext)
-                }
-                .auraDetailRowFocus($focusTarget, id: "skip-recap")
-
-                AuraSettingsPickerRow(
                     icon: "forward.end.fill",
                     title: "Skip Credits",
                     value: viewModel.skipCreditsMode,
@@ -1120,21 +1089,6 @@ struct SettingsView: View {
                     viewModel.saveSettings(context: modelContext)
                 }
                 .auraDetailRowFocus($focusTarget, id: "skip-credits")
-            }
-
-            AuraSettingsGroupSection(
-                header: "Automatic Skip",
-                footer: "With Skip After Delay a countdown appears with a cancel option."
-            ) {
-                AuraSettingsPickerRow(
-                    title: "Delay before automatic skip",
-                    value: "\(viewModel.skipDelaySeconds) s",
-                    accessibilityId: "settings-tile-skip-delay"
-                ) {
-                    viewModel.skipDelaySeconds = viewModel.nextValue(after: viewModel.skipDelaySeconds, in: SettingsViewModel.skipDelayOptions)
-                    viewModel.saveSettings(context: modelContext)
-                }
-                .auraDetailRowFocus($focusTarget, id: "skip-delay")
             }
 
         case .appearance:
@@ -1243,7 +1197,7 @@ struct SettingsView: View {
 
                 AuraSettingsPickerRow(
                     icon: "globe",
-                    title: "Interface Language",
+                    title: "Preferred Audio Language",
                     value: viewModel.displayLanguageName(for: viewModel.preferredLanguage),
                     accessibilityId: "settings-tile-appearance-lang"
                 ) {
@@ -1442,6 +1396,7 @@ struct SettingsView: View {
             }
 
         case .about:
+            let tvOSVersion = UIDevice.current.systemVersion
             AuraSettingsGroupSection(header: "Application") {
                 AuraSettingsActionStatusRow(
                     icon: "app.badge",
@@ -1454,7 +1409,7 @@ struct SettingsView: View {
                 AuraSettingsActionStatusRow(
                     icon: "appletv",
                     title: "Target Platform",
-                    trailingValue: "Apple TV 4K · tvOS 27.2",
+                    trailingValue: "Apple TV · tvOS \(tvOSVersion)",
                     accessibilityId: "settings-tile-about-platform"
                 ) {}
                 .auraDetailRowFocus($focusTarget, id: "about-platform")
@@ -1462,7 +1417,7 @@ struct SettingsView: View {
                 AuraSettingsActionStatusRow(
                     icon: "play.circle",
                     title: "Video Engine",
-                    trailingValue: "AetherEngine",
+                    trailingValue: viewModel.playerEngineName,
                     accessibilityId: "settings-tile-about-engine"
                 ) {}
                 .auraDetailRowFocus($focusTarget, id: "about-engine")

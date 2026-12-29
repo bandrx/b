@@ -59,15 +59,37 @@ struct PlayerHUDView: View {
         .onAppear {
             applyRequestedHUDFocus(fallback: .subtitles)
         }
-        .onChange(of: focusedControl) { _, control in
-            if control != nil && !viewModel.hasActiveModalOverlay {
-                viewModel.resetHUDTimer()
+        .onChange(of: focusedControl) { oldControl, control in
+            let wasOnNativeMenuTrigger = (oldControl == .subtitles || oldControl == .audio || oldControl == .chapters)
+            let hasCustomModal = viewModel.showSubtitlePicker || viewModel.showInfoPanel || viewModel.showSubtitleSyncSheet || viewModel.showSubtitleStyleSheet || viewModel.showSyncToLineSheet || viewModel.showStreamPicker || viewModel.showPostMovieOverlay
+            if control == nil && wasOnNativeMenuTrigger && viewModel.isHUDVisible && !hasCustomModal {
+                // Native tvOS Menu moved focus out of the HUD bar into UIKit's presented menu sheet:
+                // keep HUD alive so the 6-second auto-hide timer never collapses the open menu.
+                viewModel.isNativeMenuInteractionActive = true
+                viewModel.pauseHUDTimer()
+            } else if let control {
+                if viewModel.isNativeMenuInteractionActive {
+                    viewModel.isNativeMenuInteractionActive = false
+                }
+                if !viewModel.hasActiveModalOverlay {
+                    if control == .subtitles || control == .audio || control == .chapters {
+                        // Keep timer fresh while navigating across native menu triggers
+                        viewModel.resetHUDTimer()
+                    } else {
+                        viewModel.resetHUDTimer()
+                    }
+                }
             }
+        }
+        .onDisappear {
+            viewModel.isNativeMenuInteractionActive = false
         }
         .onChange(of: viewModel.hasActiveModalOverlay) { _, isModalOpen in
             if isModalOpen {
                 viewModel.pauseHUDTimer()
-                focusedControl = nil
+                if !viewModel.isNativeMenuInteractionActive {
+                    focusedControl = nil
+                }
             } else {
                 applyRequestedHUDFocus(fallback: viewModel.lastOpenedModalControl ?? .subtitles)
             }

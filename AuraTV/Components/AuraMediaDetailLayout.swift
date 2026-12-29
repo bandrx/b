@@ -103,6 +103,7 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
     @State private var heroRevealStage: Int
     @State private var revealTask: Task<Void, Never>?
     @State private var resolvedBackdropState: AuraArtworkResolvedState?
+    private let initialWarmBackdrop: UIImage?
 
     init(
         title: String,
@@ -138,8 +139,9 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
         self.heroLayoutStyle = heroLayoutStyle
         self.heroContent = heroContent
         self.sectionsContent = sectionsContent
-        let hasWarmArtwork = AuraImageCache.shared.warmestCachedUIImage(forPaths: [backdropPath, posterPath]) != nil
-        _heroRevealStage = State(initialValue: (reduceMotion || hasWarmArtwork) ? 3 : 0)
+        let warmArtwork = AuraImageCache.shared.warmestCachedUIImage(forPaths: [backdropPath, posterPath])
+        self.initialWarmBackdrop = warmArtwork
+        _heroRevealStage = State(initialValue: (reduceMotion || warmArtwork != nil) ? 3 : 0)
     }
 
     private var backdropPresentationIdentity: String {
@@ -218,7 +220,7 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
         }
         .ignoresSafeArea()
         .onAppear {
-            if AuraImageCache.shared.warmestCachedUIImage(forPaths: [backdropPath, posterPath]) != nil {
+            if initialWarmBackdrop != nil {
                 heroRevealStage = 3
             } else {
                 startStaggeredHeroReveal()
@@ -275,10 +277,6 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
         let dynamicBlur: CGFloat = reduceMotion ? 0 : scroll * 28
         let scrimTint = localizedScrimTint
 
-        let instantWarmBackdrop = AuraImageCache.shared.warmestCachedUIImage(
-            forPaths: [backdropPath, posterPath]
-        )
-
         ZStack(alignment: .top) {
             if let primaryURL = backdropCandidateURLs.first {
                 AuraCachedImage(
@@ -289,7 +287,7 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
                     crossfadeDuration: 0.15,
                     fallbackURLs: Array(backdropCandidateURLs.dropFirst()),
                     presentationIdentity: backdropPresentationIdentity,
-                    initialProvisionalImage: instantWarmBackdrop,
+                    initialProvisionalImage: initialWarmBackdrop,
                     onPresentationResolved: { state in
                         if resolvedBackdropState != state {
                             resolvedBackdropState = state

@@ -68,8 +68,8 @@ struct SearchView: View {
             return ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
                     "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"]
         case .arabic:
-            return ["ا", "ب", "ت", "ث", "ج", "ح", "خ", "د", "ذ", "ر", "ز", "س", "ش",
-                    "ص", "ض", "ط", "ظ", "ع", "غ", "ف", "ق", "ك", "ل", "م", "ن", "ه", "و", "ي"]
+            return ["ا", "أ", "إ", "آ", "ب", "ت", "ث", "ج", "ح", "خ", "د", "ذ", "ر", "ز", "س", "ش",
+                    "ص", "ض", "ط", "ظ", "ع", "غ", "ف", "ق", "ك", "ل", "م", "ن", "ه", "ة", "و", "ؤ", "ي", "ى", "ئ", "ء"]
         case .numbers:
             return ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", ":", "&", "'", ".", "+", "/", "?", "!"]
         }
@@ -987,7 +987,7 @@ private struct SearchPosterResultCard: View {
     private var posterURLs: [URL] {
         AuraArtworkURLBuilder.candidateURLs(
             paths: [result.posterPath, result.backdropPath],
-            role: .catalogCard
+            role: .posterCard
         )
     }
 
@@ -1012,7 +1012,7 @@ private struct SearchPosterResultCard: View {
                     if let primaryURL = posterURLs.first {
                         AuraCachedImage(
                             url: primaryURL,
-                            role: .catalogCard,
+                            role: .posterCard,
                             targetSize: posterSize,
                             keepPreviousWhileLoading: true,
                             crossfadeDuration: reduceMotion ? 0.0 : 0.15,

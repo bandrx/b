@@ -296,6 +296,7 @@ final class SettingsViewModel {
                 autoPlayMutedTrailers = settings.autoPlayMutedTrailers
                 includeLogosInHome = settings.includeLogosInHome
                 preferredArtworkLanguage = settings.preferredArtworkLanguage
+                TMDBService.shared.preferredArtworkLanguage = settings.preferredArtworkLanguage
                 traktUsername = settings.traktUsername
                 traktScrobbleEnabled = settings.traktScrobbleEnabled
 
@@ -443,6 +444,7 @@ final class SettingsViewModel {
             try context.save()
 
             TMDBService.shared.apiKey = credentials.tmdbApiKey
+            TMDBService.shared.preferredArtworkLanguage = preferredArtworkLanguage
             AIOStreamsService.shared.manifestURL = settings.aioStreamsUrl
             AIOStreamsService.shared.additionalManifestURLs = settings.aioStreamsAdditionalUrls
             MDBListService.shared.apiKey = credentials.mdblistApiKey

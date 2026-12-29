@@ -559,11 +559,6 @@ struct HomeView: View {
                         )
                     }
                 }
-                .background {
-                    TvOSPlayLongPressBridge(isEnabled: true) {
-                        handleHomeLongPress()
-                    }
-                }
             }
         }
         .onAppear {
@@ -1243,96 +1238,6 @@ struct HomeView: View {
             scheduleHeroFocusFailsafe()
         }
         homeFocusRequestTick &+= 1
-    }
-
-    private func handleHomeLongPress() {
-        guard let focusedId = scrollStateBox.activeHomeCardId ?? focusedHomeItem else { return }
-        if focusedId == "home_hero" {
-            if autoPlayTrailersOnFocus, let preview = HeroTrailerPreviewStore.shared.heroTrailerPreview {
-                launchPlaybackForPreview(preview, forcePicker: true)
-            } else if let movie = viewModel.spotlightItems.first {
-                launchPlayback(
-                    HomePlaybackRequest(
-                        tmdbId: movie.id,
-                        mediaType: "movie",
-                        title: movie.title,
-                        overview: movie.overview ?? "",
-                        posterPath: movie.posterPath,
-                        backdropPath: customMovieBackdrops[movie.id] ?? movie.backdropPath,
-                        logoPath: includeLogos ? (customMovieLogos[movie.id] ?? viewModel.spotlightLogos[movie.id]) : nil,
-                        seasonNumber: nil,
-                        episodeNumber: nil,
-                        episodeTitle: nil,
-                        episodeStillPath: nil,
-                        resumeFrom: 0
-                    ),
-                    forcePicker: true
-                )
-            }
-        } else if focusedId.hasPrefix("cw_"),
-                  let historyItem = viewModel.continueWatching.first(where: { "cw_\($0.mediaType)_\($0.tmdbId)" == focusedId }) {
-            let artworkKey = CustomArtwork.makeKey(tmdbId: historyItem.tmdbId, mediaType: historyItem.mediaType)
-            let logoOverride = historyItem.mediaType == "series"
-                ? (customSeriesLogos[historyItem.tmdbId] ?? viewModel.rowLogos["series_\(historyItem.tmdbId)"])
-                : (customMovieLogos[historyItem.tmdbId] ?? viewModel.rowLogos["movie_\(historyItem.tmdbId)"])
-            launchPlayback(
-                HomePlaybackRequest(
-                    tmdbId: historyItem.tmdbId,
-                    mediaType: historyItem.mediaType,
-                    title: historyItem.title,
-                    overview: "",
-                    posterPath: historyItem.posterPath,
-                    backdropPath: customContinueBackdrops[artworkKey] ?? historyItem.backdropPath,
-                    logoPath: includeLogos ? logoOverride : nil,
-                    seasonNumber: historyItem.seasonNumber,
-                    episodeNumber: historyItem.episodeNumber,
-                    episodeTitle: historyItem.episodeTitle,
-                    episodeStillPath: historyItem.episodeStillPath,
-                    resumeFrom: historyItem.currentTime
-                ),
-                forcePicker: true
-            )
-        } else if focusedId.hasPrefix("home_movie_"),
-                  let tmdbId = Int(focusedId.dropFirst("home_movie_".count)),
-                  let selectedMovie = viewModel.trendingMovies.first(where: { $0.id == tmdbId }) {
-            launchPlayback(
-                HomePlaybackRequest(
-                    tmdbId: selectedMovie.id,
-                    mediaType: "movie",
-                    title: selectedMovie.title,
-                    overview: selectedMovie.overview ?? "",
-                    posterPath: selectedMovie.posterPath,
-                    backdropPath: customMovieBackdrops[selectedMovie.id] ?? selectedMovie.backdropPath,
-                    logoPath: includeLogos ? (customMovieLogos[selectedMovie.id] ?? viewModel.rowLogos["movie_\(selectedMovie.id)"] ?? viewModel.spotlightLogos[selectedMovie.id]) : nil,
-                    seasonNumber: nil,
-                    episodeNumber: nil,
-                    episodeTitle: nil,
-                    episodeStillPath: nil,
-                    resumeFrom: 0
-                ),
-                forcePicker: true
-            )
-        } else if focusedId.hasPrefix("home_series_"),
-                  let tmdbId = Int(focusedId.dropFirst("home_series_".count)),
-                  let selectedSeries = viewModel.trendingSeries.first(where: { $0.id == tmdbId }) {
-            launchPlayback(
-                HomePlaybackRequest(
-                    tmdbId: selectedSeries.id,
-                    mediaType: "series",
-                    title: selectedSeries.name,
-                    overview: selectedSeries.overview ?? "",
-                    posterPath: selectedSeries.posterPath,
-                    backdropPath: customSeriesBackdrops[selectedSeries.id] ?? selectedSeries.backdropPath,
-                    logoPath: includeLogos ? (customSeriesLogos[selectedSeries.id] ?? viewModel.rowLogos["series_\(selectedSeries.id)"]) : nil,
-                    seasonNumber: nil,
-                    episodeNumber: nil,
-                    episodeTitle: nil,
-                    episodeStillPath: nil,
-                    resumeFrom: 0
-                ),
-                forcePicker: true
-            )
-        }
     }
 
     private func launchPlaybackForPreview(_ preview: HomeFocusedTrailerPreview, forcePicker: Bool) {

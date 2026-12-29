@@ -90,9 +90,9 @@ struct AuraTVApp: App {
         do {
             return try ModelContainer(for: schema, configurations: [persistentConfig])
         } catch {
-            logger.error("Initial ModelContainer open failed: \(error.localizedDescription, privacy: .public). Attempting store recovery...")
+            logger.error("Initial ModelContainer open failed: \(error.localizedDescription, privacy: .public). Archiving store artifacts before recovery...")
             if !inMemory {
-                removeCorruptStoreArtifacts(at: persistentConfig.url)
+                archiveCorruptStoreArtifacts(at: persistentConfig.url)
             }
 
             do {
@@ -119,7 +119,9 @@ struct AuraTVApp: App {
         }
     }
 
-    private nonisolated static func removeCorruptStoreArtifacts(at storeURL: URL) {
+    /// Moves existing SQLite/WAL/SHM/journal store files into a timestamped backup directory
+    /// before recreating the store so user Watch History and Watchlist are preserved on transient errors.
+    private nonisolated static func archiveCorruptStoreArtifacts(at storeURL: URL) {
         let fm = FileManager.default
         let basePath = storeURL.path
         let candidates = [
@@ -128,10 +130,34 @@ struct AuraTVApp: App {
             URL(fileURLWithPath: basePath + "-wal"),
             URL(fileURLWithPath: basePath + "-journal")
         ]
-        for candidate in candidates {
-            if fm.fileExists(atPath: candidate.path) {
-                try? fm.removeItem(at: candidate)
+        let existing = candidates.filter { fm.fileExists(atPath: $0.path) }
+        guard !existing.isEmpty else { return }
+
+        let stamp = Int(Date().timeIntervalSince1970)
+        let backupDir = storeURL
+            .deletingLastPathComponent()
+            .appendingPathComponent("StoreBackups", isDirectory: true)
+            .appendingPathComponent("backup-\(stamp)", isDirectory: true)
+
+        var createdBackupDir = false
+        do {
+            try fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
+            createdBackupDir = true
+        } catch {
+            logger.error("Failed to create SwiftData backup directory: \(error.localizedDescription, privacy: .public)")
+        }
+
+        for candidate in existing {
+            if createdBackupDir {
+                let destination = backupDir.appendingPathComponent(candidate.lastPathComponent)
+                do {
+                    try fm.moveItem(at: candidate, to: destination)
+                    continue
+                } catch {
+                    logger.error("Failed to archive store artifact \(candidate.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                }
             }
+            try? fm.removeItem(at: candidate)
         }
     }
 
@@ -206,6 +232,7 @@ struct AuraTVApp: App {
                 }
                 let credentials = AuraKeychainStore.loadCredentials(for: settings)
                 TMDBService.shared.apiKey = credentials.tmdbApiKey
+                TMDBService.shared.preferredArtworkLanguage = settings.preferredArtworkLanguage
                 AIOStreamsService.shared.manifestURL = settings.aioStreamsUrl
                 AIOStreamsService.shared.additionalManifestURLs = settings.aioStreamsAdditionalUrls
                 AIOStreamsService.shared.migrateLegacyManifestsIfNeeded(
@@ -227,6 +254,7 @@ struct AuraTVApp: App {
                 try? context.save()
                 let credentials = AuraKeychainStore.loadCredentials(for: defaults)
                 TMDBService.shared.apiKey = credentials.tmdbApiKey
+                TMDBService.shared.preferredArtworkLanguage = defaults.preferredArtworkLanguage
                 MDBListService.shared.apiKey = credentials.mdblistApiKey
                 OMDbSeasonRatingsService.shared.apiKey = credentials.omdbApiKey
                 SubtitleService.shared.subdlApiKey = credentials.subdlApiKey

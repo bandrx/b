@@ -748,6 +748,7 @@ final class DetailViewModel {
                 isInWatchlist = true
             }
             try context.save()
+            NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
         } catch {
             self.error = error.localizedDescription
         }
@@ -808,6 +809,7 @@ final class DetailViewModel {
                 watchProgress = history
             }
             try context.save()
+            NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
         } catch {
             self.error = error.localizedDescription
         }
@@ -884,6 +886,7 @@ final class DetailViewModel {
             try context.save()
             isWatched = true
             watchProgress?.isCompleted = true
+            NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
         } catch {
             self.error = error.localizedDescription
         }
@@ -954,6 +957,7 @@ final class DetailViewModel {
             try context.save()
             watchProgress = history
             isWatched = history.isCompleted
+            NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
         } catch {
             self.error = error.localizedDescription
         }

@@ -749,6 +749,7 @@ final class LocalConfigServer {
         let sensitiveValues = [
             settings.tmdbApiKey,
             settings.mdblistApiKey,
+            settings.omdbApiKey,
             settings.subdlApiKey,
             settings.openSubtitlesApiKey,
             settings.aiTranslationApiKey,

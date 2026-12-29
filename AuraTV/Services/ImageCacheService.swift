@@ -956,11 +956,42 @@ final class AuraBoundedHTTPDownloader: NSObject, URLSessionDataDelegate, @unchec
         super.init()
     }
 
+    private final class WeakURLSessionDelegateProxy: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        weak var target: AuraBoundedHTTPDownloader?
+
+        init(target: AuraBoundedHTTPDownloader) {
+            self.target = target
+            super.init()
+        }
+
+        func urlSession(
+            _ session: URLSession,
+            dataTask: URLSessionDataTask,
+            didReceive response: URLResponse,
+            completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+        ) {
+            guard let target else {
+                completionHandler(.cancel)
+                return
+            }
+            target.urlSession(session, dataTask: dataTask, didReceive: response, completionHandler: completionHandler)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            target?.urlSession(session, dataTask: dataTask, didReceive: data)
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            target?.urlSession(session, task: task, didCompleteWithError: error)
+        }
+    }
+
     private func getSession() -> URLSession {
         if let existing = sessionLock.withLock({ $0 }) {
             return existing
         }
-        let created = URLSession(configuration: urlSessionConfiguration, delegate: self, delegateQueue: nil)
+        let proxy = WeakURLSessionDelegateProxy(target: self)
+        let created = URLSession(configuration: urlSessionConfiguration, delegate: proxy, delegateQueue: nil)
         let resolved: URLSession = sessionLock.withLock { current in
             if let current { return current }
             current = created
@@ -2049,7 +2080,6 @@ final class AuraImageCache {
         let bareURLKey: String
     }
 
-    let pipeline: ImagePipeline
     private let nukeDiskCacheDir: URL?
     private let nukeDataCache: DataCache?
     private let legacyDownsampledCacheDir: URL?
@@ -2178,21 +2208,11 @@ final class AuraImageCache {
         self.legacyDownsampledCacheDir = legacyCleanupDirectory
         self.httpDownloader = AuraBoundedHTTPDownloader(configuration: urlSessionConfiguration)
 
-        var config = ImagePipeline.Configuration()
-        // Disable Nuke's secondary ImageCache so AuraBoundedImageMemoryCache is the single
-        // authoritative decoded memory cache (`0 B` duplicate storage in `ImageCache.shared`).
-        config.imageCache = nil
-        config.dataLoader = DataLoader(configuration: httpDownloader.urlSessionConfiguration)
-        config.dataCachePolicy = .storeOriginalData
-        config.isDecompressionEnabled = true
-        config.isUsingPrepareForDisplay = true
-
         if let diskCacheDirectory {
             try? FileManager.default.createDirectory(at: diskCacheDirectory, withIntermediateDirectories: true)
             let dc = try? DataCache(path: diskCacheDirectory)
             if let dc {
                 dc.sizeLimit = diskSizeLimit
-                config.dataCache = dc
             }
             self.nukeDiskCacheDir = diskCacheDirectory
             self.nukeDataCache = dc
@@ -2200,8 +2220,6 @@ final class AuraImageCache {
             self.nukeDiskCacheDir = nil
             self.nukeDataCache = nil
         }
-
-        self.pipeline = ImagePipeline(configuration: config)
 
         if observeMemoryWarnings {
             let token = NotificationCenter.default.addObserver(
