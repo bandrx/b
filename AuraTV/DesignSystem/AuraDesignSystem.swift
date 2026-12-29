@@ -3141,7 +3141,57 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
     }
 }
 
+/// Orthogonal horizontal shelf section hosted natively inside `AuraCompositionalGridView`
+/// below the primary 4-column catalog grid (preserves 60fps prefetching, focus memory, and Menu-to-Top).
+struct AuraCatalogExtraShelfSection: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let items: [AuraParallaxCardItem]
+}
+
+@MainActor
+private final class AuraCatalogShelfHeaderView: UICollectionReusableView {
+    static let reuseIdentifier = "AuraCatalogShelfHeaderView"
+    static let elementKind = UICollectionView.elementKindSectionHeader
+
+    private let titleLabel = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        clipsToBounds = false
+        isUserInteractionEnabled = false
+
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(
+            for: UIFont.systemFont(ofSize: 25, weight: .bold)
+        )
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.textColor = .white
+        titleLabel.numberOfLines = 1
+        addSubview(titleLabel)
+
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            titleLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(title: String) {
+        if titleLabel.text != title {
+            titleLabel.text = title
+        }
+    }
+}
+
 /// Genuine UIKit 4-column `UICollectionView` (`UICollectionViewCompositionalLayout`) grid with
+/// optional unified orthogonal horizontal extra shelves (Addon catalogs),
 /// `remembersLastFocusedIndexPath = true`, `UICollectionViewDataSourcePrefetching`, pagination,
 /// and throttled scroll-offset reporting (zero SwiftUI `GeometryReader` / O(N) focus storms).
 struct AuraCompositionalGridView: UIViewRepresentable {
@@ -3159,6 +3209,8 @@ struct AuraCompositionalGridView: UIViewRepresentable {
     var preferredFocusItemId: String? = nil
     var focusRequestTick: Int = 0
     var scrollToTopTick: Int = 0
+    var extraShelfSections: [AuraCatalogExtraShelfSection] = []
+    var extraShelfCardSize: CGSize = AuraDesignMetrics.landscapeCardSize
     let onSelect: (AuraParallaxCardItem) -> Void
     var onPlayPause: ((AuraParallaxCardItem) -> Void)? = nil
     var onFocusItem: ((AuraParallaxCardItem) -> Void)? = nil
@@ -3168,6 +3220,8 @@ struct AuraCompositionalGridView: UIViewRepresentable {
     var onScrollOffsetChanged: ((CGFloat) -> Void)? = nil
 
     @Environment(\.displayScale) private var displayScale
+
+    private static let gridSectionID = "catalog_primary_grid"
 
     var intrinsicGridHeight: CGFloat {
         let safeCols = max(columns, 1)
@@ -3179,9 +3233,19 @@ struct AuraCompositionalGridView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
         var items: [AuraParallaxCardItem] = []
+        var extraShelves: [AuraCatalogExtraShelfSection] = []
+        var extraShelvesById: [String: AuraCatalogExtraShelfSection] = [:]
+        var orderedSectionIds: [String] = []
         var itemsById: [String: AuraParallaxCardItem] = [:]
+        var columns: Int = 4
         var cardSize: CGSize = AuraDesignMetrics.homeShelfCardSize
+        var extraShelfCardSize: CGSize = AuraDesignMetrics.landscapeCardSize
         var cornerRadius: CGFloat = AuraDesignMetrics.cardCornerRadius
+        var horizontalSpacing: CGFloat = AuraDesignMetrics.catalogGridSpacing
+        var verticalSpacing: CGFloat = AuraDesignMetrics.catalogRowVerticalSpacing
+        var horizontalInset: CGFloat = AuraDesignMetrics.screenHorizontalInset
+        var topInset: CGFloat = 32
+        var bottomInset: CGFloat = 96
         var displayScale: CGFloat = 2.0
         var onSelect: (AuraParallaxCardItem) -> Void = { _ in }
         var onPlayPause: ((AuraParallaxCardItem) -> Void)?
@@ -3190,16 +3254,16 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         var onResolvedArtworkState: ((AuraParallaxCardItem, AuraArtworkResolvedState) -> Void)?
         var onLoadMore: (() -> Void)?
         var onScrollOffsetChanged: ((CGFloat) -> Void)?
-        var dataSource: UICollectionViewDiffableDataSource<Int, String>?
+        var dataSource: UICollectionViewDiffableDataSource<String, String>?
         var requestedFocusIndexPath: IndexPath?
         var lastFocusTick: Int = -1
         var lastScrollToTopTick: Int = 0
-        var lastSnapshotIds: [String] = []
+        var lastSnapshotSignature: String = ""
         var lastLayoutSignature: String = ""
         var lastPublishedScrollStep: Int = -1
 
-        func makeDataSource(for collectionView: UICollectionView) -> UICollectionViewDiffableDataSource<Int, String> {
-            let ds = UICollectionViewDiffableDataSource<Int, String>(collectionView: collectionView) { [weak self] cv, indexPath, itemId in
+        func makeDataSource(for collectionView: UICollectionView) -> UICollectionViewDiffableDataSource<String, String> {
+            let ds = UICollectionViewDiffableDataSource<String, String>(collectionView: collectionView) { [weak self] cv, indexPath, itemId in
                 guard let cell = cv.dequeueReusableCell(
                     withReuseIdentifier: AuraCompositionalCardCell.reuseIdentifier,
                     for: indexPath
@@ -3208,17 +3272,36 @@ struct AuraCompositionalGridView: UIViewRepresentable {
                       let item = self.itemsById[itemId] else {
                     return UICollectionViewCell()
                 }
-                self.configure(cell: cell, with: item)
+                let size = indexPath.section == 0 ? self.cardSize : self.extraShelfCardSize
+                self.configure(cell: cell, with: item, targetCardSize: size)
                 return cell
             }
+
+            ds.supplementaryViewProvider = { [weak self] cv, kind, indexPath in
+                guard kind == AuraCatalogShelfHeaderView.elementKind,
+                      let header = cv.dequeueReusableSupplementaryView(
+                        ofKind: kind,
+                        withReuseIdentifier: AuraCatalogShelfHeaderView.reuseIdentifier,
+                        for: indexPath
+                      ) as? AuraCatalogShelfHeaderView,
+                      let self,
+                      self.orderedSectionIds.indices.contains(indexPath.section) else {
+                    return UICollectionReusableView()
+                }
+                let secId = self.orderedSectionIds[indexPath.section]
+                let title = self.extraShelvesById[secId]?.title ?? ""
+                header.configure(title: title)
+                return header
+            }
+
             self.dataSource = ds
             return ds
         }
 
-        func configure(cell: AuraCompositionalCardCell, with item: AuraParallaxCardItem) {
+        func configure(cell: AuraCompositionalCardCell, with item: AuraParallaxCardItem, targetCardSize: CGSize) {
             cell.hostView.configure(
                 item: item,
-                cardSize: cardSize,
+                cardSize: targetCardSize,
                 cornerRadius: cornerRadius,
                 displayScale: displayScale,
                 onSelect: { [weak self] in
@@ -3241,14 +3324,39 @@ struct AuraCompositionalGridView: UIViewRepresentable {
             )
         }
 
+        func item(at indexPath: IndexPath) -> (item: AuraParallaxCardItem, size: CGSize)? {
+            if indexPath.section == 0 {
+                guard items.indices.contains(indexPath.item) else { return nil }
+                return (items[indexPath.item], cardSize)
+            }
+            let shelfIdx = indexPath.section - 1
+            guard extraShelves.indices.contains(shelfIdx),
+                  extraShelves[shelfIdx].items.indices.contains(indexPath.item) else {
+                return nil
+            }
+            return (extraShelves[shelfIdx].items[indexPath.item], extraShelfCardSize)
+        }
+
+        func indexPath(forItemId targetId: String) -> IndexPath? {
+            if let idx = items.firstIndex(where: { $0.id == targetId }) {
+                return IndexPath(item: idx, section: 0)
+            }
+            for (sIdx, shelf) in extraShelves.enumerated() {
+                if let itemIdx = shelf.items.firstIndex(where: { $0.id == targetId }) {
+                    return IndexPath(item: itemIdx, section: sIdx + 1)
+                }
+            }
+            return nil
+        }
+
         func collectionView(_ collectionView: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
             false
         }
 
         func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? {
             if let requested = requestedFocusIndexPath,
-               requested.section == 0,
-               requested.item < items.count {
+               requested.section < orderedSectionIds.count,
+               item(at: requested) != nil {
                 requestedFocusIndexPath = nil
                 return requested
             }
@@ -3256,36 +3364,48 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         }
 
         func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
-            if indexPath.item >= max(0, items.count - 8) {
+            if indexPath.section == 0 && indexPath.item >= max(0, items.count - 8) {
                 onLoadMore?()
             }
         }
 
         func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
             guard !indexPaths.isEmpty else { return }
-            var urlsByRole: [AuraArtworkRole: [URL]] = [:]
-            for ip in indexPaths where ip.item < items.count {
-                let item = items[ip.item]
-                if let url = item.candidateURLs.first {
-                    urlsByRole[item.role, default: []].append(url)
+            var gridURLsByRole: [AuraArtworkRole: [URL]] = [:]
+            var shelfURLsByRole: [AuraArtworkRole: [URL]] = [:]
+            for ip in indexPaths {
+                guard let resolved = item(at: ip), let url = resolved.item.candidateURLs.first else { continue }
+                if ip.section == 0 {
+                    gridURLsByRole[resolved.item.role, default: []].append(url)
+                } else {
+                    shelfURLsByRole[resolved.item.role, default: []].append(url)
                 }
             }
-            for (role, urls) in urlsByRole {
+            for (role, urls) in gridURLsByRole {
                 AuraImageCache.shared.prefetch(urls: urls, role: role, logicalSize: cardSize, limit: urls.count)
+            }
+            for (role, urls) in shelfURLsByRole {
+                AuraImageCache.shared.prefetch(urls: urls, role: role, logicalSize: extraShelfCardSize, limit: urls.count)
             }
         }
 
         func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
             guard !indexPaths.isEmpty else { return }
-            var urlsByRole: [AuraArtworkRole: [URL]] = [:]
-            for ip in indexPaths where ip.item < items.count {
-                let item = items[ip.item]
-                if let url = item.candidateURLs.first {
-                    urlsByRole[item.role, default: []].append(url)
+            var gridURLsByRole: [AuraArtworkRole: [URL]] = [:]
+            var shelfURLsByRole: [AuraArtworkRole: [URL]] = [:]
+            for ip in indexPaths {
+                guard let resolved = item(at: ip), let url = resolved.item.candidateURLs.first else { continue }
+                if ip.section == 0 {
+                    gridURLsByRole[resolved.item.role, default: []].append(url)
+                } else {
+                    shelfURLsByRole[resolved.item.role, default: []].append(url)
                 }
             }
-            for (role, urls) in urlsByRole {
+            for (role, urls) in gridURLsByRole {
                 AuraImageCache.shared.cancelPrefetch(urls: urls, role: role, logicalSize: cardSize)
+            }
+            for (role, urls) in shelfURLsByRole {
+                AuraImageCache.shared.cancelPrefetch(urls: urls, role: role, logicalSize: extraShelfCardSize)
             }
         }
 
@@ -3303,34 +3423,83 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         Coordinator()
     }
 
-    private func makeLayout() -> UICollectionViewCompositionalLayout {
-        let safeCols = max(columns, 1)
-        let cellHeight = AuraFocusableParallaxCardView.totalHeight(for: cardSize, hasCaption: true)
-        let itemSize = NSCollectionLayoutSize(
-            widthDimension: .absolute(cardSize.width),
-            heightDimension: .absolute(cellHeight)
-        )
-        let item = NSCollectionLayoutItem(layoutSize: itemSize)
-        let groupWidth = CGFloat(safeCols) * cardSize.width + CGFloat(max(safeCols - 1, 0)) * horizontalSpacing
-        let groupSize = NSCollectionLayoutSize(
-            widthDimension: .absolute(groupWidth),
-            heightDimension: .absolute(cellHeight)
-        )
-        let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, repeatingSubitem: item, count: safeCols)
-        group.interItemSpacing = .fixed(horizontalSpacing)
-        let section = NSCollectionLayoutSection(group: group)
-        section.interGroupSpacing = verticalSpacing
-        section.contentInsets = NSDirectionalEdgeInsets(
-            top: topInset,
-            leading: horizontalInset,
-            bottom: bottomInset,
-            trailing: horizontalInset
-        )
-        return UICollectionViewCompositionalLayout(section: section)
+    private func makeLayout(coordinator: Coordinator) -> UICollectionViewCompositionalLayout {
+        let config = UICollectionViewCompositionalLayoutConfiguration()
+        config.interSectionSpacing = 0
+
+        return UICollectionViewCompositionalLayout(sectionProvider: { [weak coordinator] sectionIndex, _ in
+            guard let coordinator else { return nil }
+            if sectionIndex == 0 {
+                let safeCols = max(coordinator.columns, 1)
+                let cellHeight = AuraFocusableParallaxCardView.totalHeight(for: coordinator.cardSize, hasCaption: true)
+                let itemSize = NSCollectionLayoutSize(
+                    widthDimension: .absolute(coordinator.cardSize.width),
+                    heightDimension: .absolute(cellHeight)
+                )
+                let item = NSCollectionLayoutItem(layoutSize: itemSize)
+                let groupWidth = CGFloat(safeCols) * coordinator.cardSize.width + CGFloat(max(safeCols - 1, 0)) * coordinator.horizontalSpacing
+                let groupSize = NSCollectionLayoutSize(
+                    widthDimension: .absolute(groupWidth),
+                    heightDimension: .absolute(cellHeight)
+                )
+                let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, repeatingSubitem: item, count: safeCols)
+                group.interItemSpacing = .fixed(coordinator.horizontalSpacing)
+                let section = NSCollectionLayoutSection(group: group)
+                section.interGroupSpacing = coordinator.verticalSpacing
+                section.contentInsets = NSDirectionalEdgeInsets(
+                    top: coordinator.topInset,
+                    leading: coordinator.horizontalInset,
+                    bottom: coordinator.extraShelves.isEmpty ? coordinator.bottomInset : 36,
+                    trailing: coordinator.horizontalInset
+                )
+                return section
+            }
+
+            let shelfCardSize = coordinator.extraShelfCardSize
+            let cellHeight = AuraFocusableParallaxCardView.totalHeight(for: shelfCardSize, hasCaption: true)
+            let itemSize = NSCollectionLayoutSize(
+                widthDimension: .absolute(shelfCardSize.width),
+                heightDimension: .absolute(cellHeight)
+            )
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
+            let section = NSCollectionLayoutSection(group: group)
+            section.orthogonalScrollingBehavior = .continuous
+            section.interGroupSpacing = AuraDesignMetrics.homeShelfCardSpacing
+            let isLastSection = sectionIndex == max(coordinator.orderedSectionIds.count - 1, 0)
+            section.contentInsets = NSDirectionalEdgeInsets(
+                top: 14,
+                leading: coordinator.horizontalInset,
+                bottom: isLastSection ? coordinator.bottomInset : 28,
+                trailing: coordinator.horizontalInset
+            )
+
+            let headerSize = NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0),
+                heightDimension: .absolute(42)
+            )
+            let header = NSCollectionLayoutBoundarySupplementaryItem(
+                layoutSize: headerSize,
+                elementKind: AuraCatalogShelfHeaderView.elementKind,
+                alignment: .top
+            )
+            section.boundarySupplementaryItems = [header]
+            return section
+        }, configuration: config)
     }
 
     func makeUIView(context: Context) -> AuraFocusCollectionView {
-        let collectionView = AuraFocusCollectionView(frame: .zero, collectionViewLayout: makeLayout())
+        let coord = context.coordinator
+        coord.columns = columns
+        coord.cardSize = cardSize
+        coord.extraShelfCardSize = extraShelfCardSize
+        coord.horizontalSpacing = horizontalSpacing
+        coord.verticalSpacing = verticalSpacing
+        coord.horizontalInset = horizontalInset
+        coord.topInset = topInset
+        coord.bottomInset = bottomInset
+
+        let collectionView = AuraFocusCollectionView(frame: .zero, collectionViewLayout: makeLayout(coordinator: coord))
         collectionView.backgroundColor = .clear
         collectionView.clipsToBounds = false
         collectionView.showsVerticalScrollIndicator = false
@@ -3344,26 +3513,60 @@ struct AuraCompositionalGridView: UIViewRepresentable {
             AuraCompositionalCardCell.self,
             forCellWithReuseIdentifier: AuraCompositionalCardCell.reuseIdentifier
         )
-        collectionView.delegate = context.coordinator
-        collectionView.prefetchDataSource = context.coordinator
-        _ = context.coordinator.makeDataSource(for: collectionView)
-        context.coordinator.lastLayoutSignature = layoutSignature
+        collectionView.register(
+            AuraCatalogShelfHeaderView.self,
+            forSupplementaryViewOfKind: AuraCatalogShelfHeaderView.elementKind,
+            withReuseIdentifier: AuraCatalogShelfHeaderView.reuseIdentifier
+        )
+        collectionView.delegate = coord
+        collectionView.prefetchDataSource = coord
+        _ = coord.makeDataSource(for: collectionView)
+        coord.lastLayoutSignature = layoutSignature
         return collectionView
     }
 
     private var layoutSignature: String {
-        "\(columns)|\(Int(cardSize.width))x\(Int(cardSize.height))|\(Int(horizontalSpacing))|\(Int(verticalSpacing))|\(Int(topInset))|\(Int(horizontalInset))"
+        "\(columns)|\(Int(cardSize.width))x\(Int(cardSize.height))|\(Int(extraShelfCardSize.width))x\(Int(extraShelfCardSize.height))|\(Int(horizontalSpacing))|\(Int(verticalSpacing))|\(Int(topInset))|\(Int(horizontalInset))|\(extraShelfSections.count)"
     }
 
     func updateUIView(_ collectionView: AuraFocusCollectionView, context: Context) {
         let coord = context.coordinator
         let previousById = coord.itemsById
+
         var seenIds = Set<String>()
         let uniqueItems = items.filter { seenIds.insert($0.id).inserted }
+
+        var cleanShelves: [AuraCatalogExtraShelfSection] = []
+        var shelvesById: [String: AuraCatalogExtraShelfSection] = [:]
+        var allItemsById: [String: AuraParallaxCardItem] = Dictionary(uniqueKeysWithValues: uniqueItems.map { ($0.id, $0) })
+
+        for shelf in extraShelfSections {
+            let uniqueShelfItems = shelf.items.filter { seenIds.insert($0.id).inserted }
+            guard !uniqueShelfItems.isEmpty else { continue }
+            let clean = AuraCatalogExtraShelfSection(id: shelf.id, title: shelf.title, items: uniqueShelfItems)
+            cleanShelves.append(clean)
+            shelvesById[clean.id] = clean
+            for item in uniqueShelfItems {
+                allItemsById[item.id] = item
+            }
+        }
+
+        let orderedSectionIds = [Self.gridSectionID] + cleanShelves.map(\.id)
+
         coord.items = uniqueItems
-        coord.itemsById = Dictionary(uniqueKeysWithValues: uniqueItems.map { ($0.id, $0) })
+        coord.extraShelves = cleanShelves
+        coord.extraShelvesById = shelvesById
+        coord.orderedSectionIds = orderedSectionIds
+        coord.itemsById = allItemsById
+        coord.columns = columns
         coord.cardSize = cardSize
+        coord.extraShelfCardSize = extraShelfCardSize
         coord.cornerRadius = cornerRadius
+        coord.horizontalSpacing = horizontalSpacing
+        coord.verticalSpacing = verticalSpacing
+        coord.horizontalInset = horizontalInset
+        coord.topInset = topInset
+        coord.bottomInset = bottomInset
         coord.displayScale = displayScale
         coord.onSelect = onSelect
         coord.onPlayPause = onPlayPause
@@ -3387,25 +3590,34 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         let sig = layoutSignature
         if coord.lastLayoutSignature != sig {
             coord.lastLayoutSignature = sig
-            collectionView.setCollectionViewLayout(makeLayout(), animated: false)
+            collectionView.collectionViewLayout.invalidateLayout()
         }
 
-        let newIds = uniqueItems.map(\.id)
+        let snapshotSignature = orderedSectionIds.map { secId in
+            if secId == Self.gridSectionID {
+                return "\(secId):\(uniqueItems.map(\.id).joined(separator: ","))"
+            }
+            let ids = shelvesById[secId]?.items.map(\.id).joined(separator: ",") ?? ""
+            return "\(secId):\(ids)"
+        }.joined(separator: "|")
+
         if let ds = coord.dataSource {
-            if newIds != coord.lastSnapshotIds {
-                coord.lastSnapshotIds = newIds
-                var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
-                snapshot.appendSections([0])
-                snapshot.appendItems(newIds, toSection: 0)
+            if snapshotSignature != coord.lastSnapshotSignature {
+                coord.lastSnapshotSignature = snapshotSignature
+                var snapshot = NSDiffableDataSourceSnapshot<String, String>()
+                snapshot.appendSections(orderedSectionIds)
+                snapshot.appendItems(uniqueItems.map(\.id), toSection: Self.gridSectionID)
+                for shelf in cleanShelves {
+                    snapshot.appendItems(shelf.items.map(\.id), toSection: shelf.id)
+                }
                 ds.apply(snapshot, animatingDifferences: false)
             } else {
                 for visibleCell in collectionView.visibleCells {
                     guard let cardCell = visibleCell as? AuraCompositionalCardCell,
                           let ip = collectionView.indexPath(for: cardCell),
-                          ip.item < uniqueItems.count else { continue }
-                    let current = uniqueItems[ip.item]
-                    if previousById[current.id] != current {
-                        coord.configure(cell: cardCell, with: current)
+                          let resolved = coord.item(at: ip) else { continue }
+                    if previousById[resolved.item.id] != resolved.item {
+                        coord.configure(cell: cardCell, with: resolved.item, targetCardSize: resolved.size)
                     }
                 }
             }
@@ -3414,9 +3626,8 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         if let targetId = preferredFocusItemId,
            context.environment.isEnabled,
            focusRequestTick != coord.lastFocusTick,
-           let idx = uniqueItems.firstIndex(where: { $0.id == targetId }) {
+           let ip = coord.indexPath(forItemId: targetId) {
             coord.lastFocusTick = focusRequestTick
-            let ip = IndexPath(item: idx, section: 0)
             coord.requestedFocusIndexPath = ip
             collectionView.pendingPreferredFocusIndexPath = ip
             collectionView.layoutIfNeeded()

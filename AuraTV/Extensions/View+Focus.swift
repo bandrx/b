@@ -2,6 +2,10 @@ import SwiftUI
 import UIKit
 import Observation
 
+extension Notification.Name {
+    static let auraLibraryStateDidChange = Notification.Name("auraLibraryStateDidChange")
+}
+
 // MARK: - Smart Navigation, Focus & Scroll Memory (Zero Re-render During Scrolling)
 
 struct AuraContextNavigationTarget: Identifiable, Hashable {

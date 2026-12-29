@@ -3518,7 +3518,8 @@ final class AuraImageCache {
     }
 
     /// Synchronously returns the highest-resolution already-decoded `UIImage` in memory for any of `paths`
-    /// across hero/card roles so Detail view transitions show warm artwork on frame 0 with zero black flash.
+    /// across hero/card/poster roles (including fallback URL tiers and Search poster bucket sizes)
+    /// so Detail view transitions show warm artwork on frame 0 with zero black flash.
     func warmestCachedUIImage(forPaths paths: [String?]) -> UIImage? {
         let candidateRoles: [AuraArtworkRole] = [
             .detailBackdrop,
@@ -3533,10 +3534,16 @@ final class AuraImageCache {
                 continue
             }
             for role in candidateRoles {
-                if let url = AuraArtworkURLBuilder.primaryURL(path: path, role: role) {
-                    let req = makeRequest(url: url, role: role, logicalSize: nil, priority: .normal)
-                    if let hit = cachedUIImage(for: req, markPresentationAccess: false) {
-                        return hit
+                let candidateSizes: [CGSize?] = role == .posterCard
+                    ? [AuraDesignMetrics.posterCardSize, nil]
+                    : [nil]
+                let candidateURLs = AuraArtworkURLBuilder.candidateURLs(paths: [path], role: role)
+                for url in candidateURLs {
+                    for logicalSize in candidateSizes {
+                        let req = makeRequest(url: url, role: role, logicalSize: logicalSize, priority: .normal)
+                        if let hit = cachedUIImage(for: req, markPresentationAccess: false) {
+                            return hit
+                        }
                     }
                 }
             }

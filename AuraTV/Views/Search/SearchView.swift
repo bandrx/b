@@ -8,7 +8,10 @@ struct SearchView: View {
     let viewModel: SearchViewModel
     var onOpenSidebar: (() -> Void)? = nil
 
+    @Environment(\.modelContext) private var modelContext
     @Query private var settingsList: [AppSettings]
+    @Query private var watchlistItems: [WatchlistItem]
+    @Query private var watchHistoryItems: [WatchHistory]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var navMemory = AuraNavigationMemory.shared
     @State private var selectedDetailResult: TMDBSearchResult?
@@ -557,6 +560,8 @@ struct SearchView: View {
                                 posterSize: posterSize,
                                 metadataHeight: metadataHeight,
                                 isExplicitlyFocused: isResultFocused,
+                                isInWatchlist: isSearchResultInWatchlist(result),
+                                isWatched: isSearchResultWatched(result),
                                 onPlayPause: {
                                     AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
                                         tmdbId: result.id,
@@ -566,6 +571,12 @@ struct SearchView: View {
                                         posterPath: result.posterPath,
                                         backdropPath: result.backdropPath
                                     )
+                                },
+                                onToggleWatchlist: {
+                                    toggleSearchResultWatchlist(result)
+                                },
+                                onToggleWatched: {
+                                    toggleSearchResultWatched(result)
                                 }
                             ) {
                                 viewModel.recordSelection(viewModel.query)
@@ -611,6 +622,72 @@ struct SearchView: View {
         } else {
             onOpenSidebar?()
         }
+    }
+
+    private func isSearchResultInWatchlist(_ result: TMDBSearchResult) -> Bool {
+        let type = result.isMovie ? "movie" : "series"
+        return watchlistItems.contains { $0.tmdbId == result.id && $0.mediaType == type }
+    }
+
+    private func isSearchResultWatched(_ result: TMDBSearchResult) -> Bool {
+        let type = result.isMovie ? "movie" : "series"
+        return watchHistoryItems.contains { $0.tmdbId == result.id && $0.mediaType == type && $0.isCompleted }
+    }
+
+    private func toggleSearchResultWatchlist(_ result: TMDBSearchResult) {
+        let targetId = result.id
+        let targetType = result.isMovie ? "movie" : "series"
+        let descriptor = FetchDescriptor<WatchlistItem>(
+            predicate: #Predicate<WatchlistItem> { item in
+                item.tmdbId == targetId && item.mediaType == targetType
+            }
+        )
+        if let existing = try? modelContext.fetch(descriptor), !existing.isEmpty {
+            for row in existing { modelContext.delete(row) }
+        } else {
+            modelContext.insert(WatchlistItem(
+                tmdbId: targetId,
+                mediaType: targetType,
+                title: result.displayTitle,
+                posterPath: result.posterPath,
+                backdropPath: result.backdropPath
+            ))
+        }
+        try? modelContext.save()
+        NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
+    }
+
+    private func toggleSearchResultWatched(_ result: TMDBSearchResult) {
+        let targetId = result.id
+        let targetType = result.isMovie ? "movie" : "series"
+        let descriptor = FetchDescriptor<WatchHistory>(
+            predicate: #Predicate<WatchHistory> { item in
+                item.tmdbId == targetId && item.mediaType == targetType
+            }
+        )
+        let existing = (try? modelContext.fetch(descriptor)) ?? []
+        if existing.contains(where: \.isCompleted) {
+            for row in existing {
+                row.isCompleted = false
+                if row.currentTime == 0 { modelContext.delete(row) }
+            }
+        } else if let first = existing.first {
+            first.isCompleted = true
+            first.lastWatched = Date()
+        } else {
+            modelContext.insert(WatchHistory(
+                tmdbId: targetId,
+                mediaType: targetType,
+                title: result.displayTitle,
+                posterPath: result.posterPath,
+                backdropPath: result.backdropPath,
+                currentTime: 0,
+                totalDuration: 0,
+                isCompleted: true
+            ))
+        }
+        try? modelContext.save()
+        NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
     }
 
     private func handleMenuExit() {
@@ -898,7 +975,11 @@ private struct SearchPosterResultCard: View {
     let posterSize: CGSize
     let metadataHeight: CGFloat
     var isExplicitlyFocused: Bool = false
+    var isInWatchlist: Bool = false
+    var isWatched: Bool = false
     var onPlayPause: (() -> Void)? = nil
+    var onToggleWatchlist: (() -> Void)? = nil
+    var onToggleWatched: (() -> Void)? = nil
     let onSelect: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1011,6 +1092,35 @@ private struct SearchPosterResultCard: View {
         }
         .onPlayPauseCommand {
             onPlayPause?()
+        }
+        .contextMenu {
+            if let onPlayPause {
+                Button {
+                    onPlayPause()
+                } label: {
+                    Label("Play Best Stream", systemImage: "play.fill")
+                }
+            }
+            if let onToggleWatchlist {
+                Button {
+                    onToggleWatchlist()
+                } label: {
+                    Label(
+                        isInWatchlist ? "Remove from Watchlist" : "Add to Watchlist",
+                        systemImage: isInWatchlist ? "bookmark.slash" : "bookmark"
+                    )
+                }
+            }
+            if let onToggleWatched {
+                Button {
+                    onToggleWatched()
+                } label: {
+                    Label(
+                        isWatched ? "Mark as Unwatched" : "Mark as Watched",
+                        systemImage: isWatched ? "circle" : "checkmark.circle"
+                    )
+                }
+            }
         }
         .accessibilityIdentifier("card-search-\(result.mediaType ?? "m")-\(result.id)")
         .accessibilityLabel("\(result.displayTitle), \(subtitleLine)")

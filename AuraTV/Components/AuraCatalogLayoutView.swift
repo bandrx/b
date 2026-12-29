@@ -318,6 +318,7 @@ struct AuraCatalogLayoutView<
     let backgroundStyle: String
     var useListMode: Bool = false
     var hasExtraSections: Bool = false
+    var addonCatalogs: [LoadedAddonCatalog] = []
     var onSelectItem: (AuraCatalogCardModel) -> Void
     var onLoadMore: (() -> Void)? = nil
     var onContextMenuActions: ((AuraCatalogCardModel) -> [AuraCardMenuAction])? = nil
@@ -338,6 +339,54 @@ struct AuraCatalogLayoutView<
     @State private var heroUpdateTask: Task<Void, Never>?
     @State private var didApplyInitialFocus: Bool = false
     @State private var localFocusRequestTick: Int = 0
+    @State private var selectedAddonItem: StremioMetaPreview? = nil
+
+    private func buildAddonShelfSections() -> (sections: [AuraCatalogExtraShelfSection], itemsById: [String: StremioMetaPreview]) {
+        guard !addonCatalogs.isEmpty else { return ([], [:]) }
+        var sections: [AuraCatalogExtraShelfSection] = []
+        var map: [String: StremioMetaPreview] = [:]
+        for catalog in addonCatalogs where !catalog.items.isEmpty {
+            let cards: [AuraParallaxCardItem] = catalog.items.map { item in
+                let cardId = "addon_\(catalog.id)_\(item.id)"
+                map[cardId] = item
+                let cardYear = item.releaseInfo ?? item.year
+                let cardRating = item.imdbRating.flatMap(Double.init)
+                let cardGenre = item.genres?.first
+                let typeLabel = item.normalizedMediaType == "series" ? "Series" : "Movie"
+                let subtitle = AuraMediaMetadataLineView.accessibleText(
+                    year: cardYear,
+                    rating: cardRating,
+                    genre: cardGenre,
+                    fallbackText: typeLabel,
+                    placement: .afterYear
+                )
+                let addonURLs = AuraArtworkURLBuilder.candidateURLs(
+                    paths: [item.background, item.poster],
+                    role: .shelfCard
+                )
+                return AuraParallaxCardItem(
+                    id: cardId,
+                    accessibilityId: "card-addon-\(catalog.id)-\(item.id)",
+                    accessibilityLabel: "\(item.displayName), \(subtitle)",
+                    accessibilityHint: "Opens details",
+                    candidateURLs: addonURLs,
+                    role: .shelfCard,
+                    cropAlignment: .top,
+                    placeholderIcon: item.normalizedMediaType == "series" ? "tv" : "film",
+                    title: item.displayName,
+                    subtitle: subtitle
+                )
+            }
+            sections.append(
+                AuraCatalogExtraShelfSection(
+                    id: "addon_shelf_\(catalog.id)",
+                    title: catalog.catalogName,
+                    items: cards
+                )
+            )
+        }
+        return (sections, map)
+    }
 
     private static var debugCatalogFocusArgument: String? {
         #if DEBUG
@@ -350,9 +399,15 @@ struct AuraCatalogLayoutView<
     }
 
     private var resolvedDefaultFocusId: String? {
-        if let remembered = AuraNavigationMemory.shared.lastFocusedId(for: tabKey),
-           items.contains(where: { $0.id == remembered }) {
-            return remembered
+        if let remembered = AuraNavigationMemory.shared.lastFocusedId(for: tabKey) {
+            if items.contains(where: { $0.id == remembered }) {
+                return remembered
+            }
+            for catalog in addonCatalogs {
+                if catalog.items.contains(where: { "addon_\(catalog.id)_\($0.id)" == remembered }) {
+                    return remembered
+                }
+            }
         }
         #if DEBUG
         if Self.debugCatalogFocusArgument == "second", items.indices.contains(1) {
@@ -427,6 +482,9 @@ struct AuraCatalogLayoutView<
     var body: some View {
         let modelsById = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let parallaxItems = buildParallaxItems(from: items)
+        let builtAddonShelves = buildAddonShelfSections()
+        let addonShelfSections = builtAddonShelves.sections
+        let addonItemsById = builtAddonShelves.itemsById
 
         GeometryReader { geometry in
             let horizontalInset = AuraDesignMetrics.screenHorizontalInset
@@ -459,28 +517,43 @@ struct AuraCatalogLayoutView<
                 preferredFocusItemId: resolvedDefaultFocusId,
                 focusRequestTick: localFocusRequestTick &+ navMemory.restoreTick(for: tabKey),
                 scrollToTopTick: navMemory.scrollToTopTick(for: tabKey),
+                extraShelfSections: addonShelfSections,
+                extraShelfCardSize: AuraDesignMetrics.landscapeCardSize,
                 onSelect: { cardItem in
                     if let matched = modelsById[cardItem.id] {
                         onSelectItem(matched)
+                    } else if let addonItem = addonItemsById[cardItem.id] {
+                        selectedAddonItem = addonItem
                     }
                 },
                 onPlayPause: { cardItem in
-                    guard let matched = modelsById[cardItem.id],
-                          matched.mediaType == "movie" || matched.mediaType == "series" else { return }
-                    AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
-                        tmdbId: matched.tmdbId,
-                        mediaType: matched.mediaType,
-                        title: matched.title,
-                        posterPath: matched.posterPath,
-                        backdropPath: matched.backdropPath,
-                        logoPath: matched.logoPath
-                    )
+                    if let matched = modelsById[cardItem.id],
+                       matched.mediaType == "movie" || matched.mediaType == "series" {
+                        AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
+                            tmdbId: matched.tmdbId,
+                            mediaType: matched.mediaType,
+                            title: matched.title,
+                            posterPath: matched.posterPath,
+                            backdropPath: matched.backdropPath,
+                            logoPath: matched.logoPath
+                        )
+                    } else if let addonItem = addonItemsById[cardItem.id],
+                              let tmdbId = addonItem.tmdbIdIfAvailable {
+                        AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
+                            tmdbId: tmdbId,
+                            mediaType: addonItem.normalizedMediaType,
+                            title: addonItem.displayName,
+                            overview: addonItem.description ?? "",
+                            posterPath: addonItem.poster,
+                            backdropPath: addonItem.background ?? addonItem.poster
+                        )
+                    }
                 },
                 onFocusItem: { cardItem in
                     reportedFocusedItemId = cardItem.id
                     focusedItemId = cardItem.id
+                    AuraNavigationMemory.shared.recordFocus(tab: tabKey, itemId: cardItem.id, scrollId: cardItem.id)
                     if let matched = modelsById[cardItem.id] {
-                        AuraNavigationMemory.shared.recordFocus(tab: tabKey, itemId: cardItem.id, scrollId: cardItem.id)
                         if let state = resolvedCardStatesById[cardItem.id] {
                             resolvedHeroState = state
                         }
@@ -488,34 +561,61 @@ struct AuraCatalogLayoutView<
                     }
                 },
                 onContextMenu: { cardItem in
-                    guard let model = modelsById[cardItem.id] else { return [] }
-                    var actions: [AuraCardMenuAction] = [
-                        AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
-                            AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
-                                tmdbId: model.tmdbId,
-                                mediaType: model.mediaType,
-                                title: model.title,
-                                posterPath: model.posterPath,
-                                backdropPath: model.backdropPath,
-                                logoPath: model.logoPath
-                            )
-                        },
-                        AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
-                            AuraNavigationMemory.shared.pendingContextNavigation = AuraContextNavigationTarget(
-                                tmdbId: model.tmdbId,
-                                mediaType: model.mediaType,
-                                autoPlay: true,
-                                forcePicker: true,
-                                title: model.title,
-                                posterPath: model.posterPath,
-                                backdropPath: model.backdropPath
-                            )
+                    if let model = modelsById[cardItem.id] {
+                        var actions: [AuraCardMenuAction] = [
+                            AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                                AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
+                                    tmdbId: model.tmdbId,
+                                    mediaType: model.mediaType,
+                                    title: model.title,
+                                    posterPath: model.posterPath,
+                                    backdropPath: model.backdropPath,
+                                    logoPath: model.logoPath
+                                )
+                            },
+                            AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                                AuraNavigationMemory.shared.pendingContextNavigation = AuraContextNavigationTarget(
+                                    tmdbId: model.tmdbId,
+                                    mediaType: model.mediaType,
+                                    autoPlay: true,
+                                    forcePicker: true,
+                                    title: model.title,
+                                    posterPath: model.posterPath,
+                                    backdropPath: model.backdropPath
+                                )
+                            }
+                        ]
+                        if let extra = onContextMenuActions?(model) {
+                            actions.append(contentsOf: extra)
                         }
-                    ]
-                    if let extra = onContextMenuActions?(model) {
-                        actions.append(contentsOf: extra)
+                        return actions
                     }
-                    return actions
+                    if let addonItem = addonItemsById[cardItem.id], let tmdbId = addonItem.tmdbIdIfAvailable {
+                        return [
+                            AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
+                                AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
+                                    tmdbId: tmdbId,
+                                    mediaType: addonItem.normalizedMediaType,
+                                    title: addonItem.displayName,
+                                    overview: addonItem.description ?? "",
+                                    posterPath: addonItem.poster,
+                                    backdropPath: addonItem.background ?? addonItem.poster
+                                )
+                            },
+                            AuraCardMenuAction(title: "Choose Stream Source...", systemImage: "list.bullet.rectangle") {
+                                AuraNavigationMemory.shared.pendingContextNavigation = AuraContextNavigationTarget(
+                                    tmdbId: tmdbId,
+                                    mediaType: addonItem.normalizedMediaType,
+                                    autoPlay: true,
+                                    forcePicker: true,
+                                    title: addonItem.displayName,
+                                    posterPath: addonItem.poster,
+                                    backdropPath: addonItem.background ?? addonItem.poster
+                                )
+                            }
+                        ]
+                    }
+                    return []
                 },
                 onResolvedArtworkState: { cardItem, state in
                     resolvedCardStatesById[cardItem.id] = state
@@ -549,6 +649,11 @@ struct AuraCatalogLayoutView<
                             }
                         }
                         .scrollClipDisabled()
+                        .onScrollGeometryChange(for: Bool.self) { scrollGeo in
+                            (scrollGeo.contentOffset.y + scrollGeo.contentInsets.top) > 24
+                        } action: { _, scrolledDown in
+                            AuraNavigationMemory.shared.setTabScrolledDown(scrolledDown, for: tabKey)
+                        }
                         .onChange(of: navMemory.restoreTick(for: tabKey)) { _, _ in
                             if let scrollTarget = AuraNavigationMemory.shared.lastScrollId(for: tabKey) {
                                 scrollProxy.scrollTo(scrollTarget, anchor: .center)
@@ -558,15 +663,39 @@ struct AuraCatalogLayoutView<
                                 focusedItemId = focusTarget
                             }
                         }
-                    }
-                } else if hasExtraSections {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 36) {
-                            gridView
-                            extraSectionsBuilder()
+                        .onChange(of: navMemory.scrollToTopTick(for: tabKey)) { _, _ in
+                            if let firstId = items.first?.id {
+                                withAnimation(.easeOut(duration: 0.25)) {
+                                    scrollProxy.scrollTo(firstId, anchor: .top)
+                                }
+                                focusedItemId = firstId
+                            }
                         }
                     }
-                    .scrollClipDisabled()
+                } else if hasExtraSections {
+                    ScrollViewReader { scrollProxy in
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 36) {
+                                Color.clear
+                                    .frame(height: 1)
+                                    .id("catalog_scroll_top_anchor")
+                                gridView
+                                extraSectionsBuilder()
+                            }
+                        }
+                        .scrollClipDisabled()
+                        .onScrollGeometryChange(for: Bool.self) { scrollGeo in
+                            (scrollGeo.contentOffset.y + scrollGeo.contentInsets.top) > 24
+                        } action: { _, scrolledDown in
+                            AuraNavigationMemory.shared.setTabScrolledDown(scrolledDown, for: tabKey)
+                        }
+                        .onChange(of: navMemory.scrollToTopTick(for: tabKey)) { _, _ in
+                            withAnimation(.easeOut(duration: 0.25)) {
+                                scrollProxy.scrollTo("catalog_scroll_top_anchor", anchor: .top)
+                            }
+                            localFocusRequestTick &+= 1
+                        }
+                    }
                 } else {
                     gridView
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -599,6 +728,9 @@ struct AuraCatalogLayoutView<
         .onDisappear {
             heroUpdateTask?.cancel()
             heroUpdateTask = nil
+        }
+        .navigationDestination(item: $selectedAddonItem) { item in
+            CatalogItemDestinationView(item: item)
         }
         .overlay(alignment: .topLeading) {
             AuraUITestArtworkProbeView(

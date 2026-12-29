@@ -50,6 +50,7 @@ struct SeriesView: View {
             ))
         }
         try? modelContext.save()
+        NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
     }
 
     private func toggleSeriesWatched(_ model: AuraCatalogCardModel) {
@@ -81,6 +82,7 @@ struct SeriesView: View {
             ))
         }
         try? modelContext.save()
+        NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
     }
 
     private var showWatchedIndicators: Bool {
@@ -145,7 +147,7 @@ struct SeriesView: View {
             accessibilityId: "series-catalog-grid",
             items: models,
             backgroundStyle: backgroundStyle,
-            hasExtraSections: !viewModel.addonSeriesCatalogs.isEmpty,
+            addonCatalogs: viewModel.addonSeriesCatalogs,
             onSelectItem: { model in
                 selectedSeriesModel = model
             },

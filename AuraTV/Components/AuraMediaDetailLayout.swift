@@ -100,9 +100,47 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var themeCoordinator = AppThemeCoordinator.shared
     @State private var scrollBackdropProgress: CGFloat = 0
-    @State private var heroRevealStage: Int = 0
+    @State private var heroRevealStage: Int
     @State private var revealTask: Task<Void, Never>?
     @State private var resolvedBackdropState: AuraArtworkResolvedState?
+
+    init(
+        title: String,
+        mediaType: String,
+        tmdbId: Int,
+        logoPath: String?,
+        yearText: String?,
+        rating: Double?,
+        ratingScale: AuraRatingScale = .ten,
+        backdropPath: String?,
+        posterPath: String?,
+        ambientGlowColor: Color?,
+        backgroundStyle: String,
+        detailEntered: Bool,
+        reduceMotion: Bool,
+        heroLayoutStyle: AuraDetailHeroLayoutStyle = .fullViewportBottomAnchored,
+        @ViewBuilder heroContent: @escaping () -> HeroContent,
+        @ViewBuilder sectionsContent: @escaping () -> SectionsContent
+    ) {
+        self.title = title
+        self.mediaType = mediaType
+        self.tmdbId = tmdbId
+        self.logoPath = logoPath
+        self.yearText = yearText
+        self.rating = rating
+        self.ratingScale = ratingScale
+        self.backdropPath = backdropPath
+        self.posterPath = posterPath
+        self.ambientGlowColor = ambientGlowColor
+        self.backgroundStyle = backgroundStyle
+        self.detailEntered = detailEntered
+        self.reduceMotion = reduceMotion
+        self.heroLayoutStyle = heroLayoutStyle
+        self.heroContent = heroContent
+        self.sectionsContent = sectionsContent
+        let hasWarmArtwork = AuraImageCache.shared.warmestCachedUIImage(forPaths: [backdropPath, posterPath]) != nil
+        _heroRevealStage = State(initialValue: (reduceMotion || hasWarmArtwork) ? 3 : 0)
+    }
 
     private var backdropPresentationIdentity: String {
         "detail:\(mediaType.lowercased()):\(tmdbId):\(backdropPath ?? posterPath ?? "none")"

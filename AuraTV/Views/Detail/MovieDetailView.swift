@@ -53,6 +53,10 @@ struct MovieDetailView: View {
     @State private var recommendedMovieTarget: TMDBMovie?
     @State private var selectedCollectionPart: TMDBMovie?
     @State private var selectedSimilarMovie: TMDBMovie?
+    @State private var lastFocusedCollectionPartId: String?
+    @State private var collectionShelfFocusTick: Int = 0
+    @State private var lastFocusedSimilarMovieId: String?
+    @State private var similarShelfFocusTick: Int = 0
 
     private var customArtwork: CustomArtwork? {
         let key = CustomArtwork.makeKey(tmdbId: tmdbId, mediaType: "movie")
@@ -179,7 +183,7 @@ struct MovieDetailView: View {
         }
         .defaultFocus(
             $focusedButton,
-            (didApplyInitialFocus || lastFocusedCastMemberId != nil) ? nil : Self.initialDetailFocusFromArguments
+            (didApplyInitialFocus || lastFocusedCastMemberId != nil || lastFocusedCollectionPartId != nil || lastFocusedSimilarMovieId != nil) ? nil : Self.initialDetailFocusFromArguments
         )
     }
 
@@ -208,6 +212,8 @@ struct MovieDetailView: View {
             .onChange(of: focusedButton) { _, newValue in
                 if newValue != nil && didApplyInitialFocus {
                     lastFocusedCastMemberId = nil
+                    lastFocusedCollectionPartId = nil
+                    lastFocusedSimilarMovieId = nil
                 }
             }
             .onChange(of: focusedCastMemberId) { _, newValue in
@@ -222,6 +228,20 @@ struct MovieDetailView: View {
                 if oldValue != nil, newValue == nil, let castId = lastFocusedCastMemberId {
                     didApplyInitialFocus = true
                     restoreCastFocusAfterNavigationPop(castId: castId)
+                }
+            }
+            .onChange(of: selectedCollectionPart) { oldValue, newValue in
+                if oldValue != nil, newValue == nil, lastFocusedCollectionPartId != nil {
+                    didApplyInitialFocus = true
+                    focusedButton = nil
+                    collectionShelfFocusTick &+= 1
+                }
+            }
+            .onChange(of: selectedSimilarMovie) { oldValue, newValue in
+                if oldValue != nil, newValue == nil, lastFocusedSimilarMovieId != nil {
+                    didApplyInitialFocus = true
+                    focusedButton = nil
+                    similarShelfFocusTick &+= 1
                 }
             }
             .onDisappear {
@@ -634,10 +654,16 @@ struct MovieDetailView: View {
                     topInset: 18,
                     bottomInset: 24,
                     hasExternalCaption: true,
+                    preferredFocusItemId: lastFocusedCollectionPartId,
+                    focusRequestTick: collectionShelfFocusTick,
                     onSelect: { cardItem in
                         if let part = partsById[cardItem.id], part.id != tmdbId {
+                            lastFocusedCollectionPartId = cardItem.id
                             selectedCollectionPart = part
                         }
+                    },
+                    onFocusItem: { cardItem in
+                        lastFocusedCollectionPartId = cardItem.id
                     }
                 )
             }
@@ -715,10 +741,16 @@ struct MovieDetailView: View {
                     topInset: 18,
                     bottomInset: 24,
                     hasExternalCaption: true,
+                    preferredFocusItemId: lastFocusedSimilarMovieId,
+                    focusRequestTick: similarShelfFocusTick,
                     onSelect: { cardItem in
                         if let item = similarById[cardItem.id] {
+                            lastFocusedSimilarMovieId = cardItem.id
                             selectedSimilarMovie = item
                         }
+                    },
+                    onFocusItem: { cardItem in
+                        lastFocusedSimilarMovieId = cardItem.id
                     }
                 )
             }

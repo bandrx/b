@@ -50,6 +50,7 @@ struct MoviesView: View {
             ))
         }
         try? modelContext.save()
+        NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
     }
 
     private func toggleMovieWatched(_ model: AuraCatalogCardModel) {
@@ -81,6 +82,7 @@ struct MoviesView: View {
             ))
         }
         try? modelContext.save()
+        NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
     }
 
     private var showWatchedIndicators: Bool {
@@ -159,7 +161,7 @@ struct MoviesView: View {
             items: models,
             backgroundStyle: backgroundStyle,
             useListMode: useListLayout,
-            hasExtraSections: !viewModel.addonMovieCatalogs.isEmpty,
+            addonCatalogs: viewModel.addonMovieCatalogs,
             onSelectItem: { model in
                 selectedMovieModel = model
             },
@@ -408,6 +410,16 @@ private struct MovieListRowView<ExtraMenu: View>: View {
         .buttonStyle(.card)
         .buttonBorderShape(.roundedRectangle(radius: 18))
         .focused(focusedItem, equals: focusId)
+        .onPlayPauseCommand {
+            AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
+                tmdbId: movie.id,
+                mediaType: "movie",
+                title: movie.title,
+                overview: movie.overview ?? "",
+                posterPath: overridePosterPath ?? movie.posterPath,
+                backdropPath: overrideBackdropPath ?? movie.backdropPath
+            )
+        }
         .accessibilityIdentifier("card-movie-\(movie.id)")
         .accessibilityLabel(movie.title)
         .accessibilityHint("Opens movie details")

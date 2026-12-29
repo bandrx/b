@@ -55,6 +55,8 @@ struct SeriesDetailView: View {
     @State private var pendingEpisodeStillPath: String?
     @State private var seriesImdbId: String?
     @State private var selectedSimilarSeries: TMDBSeries?
+    @State private var lastFocusedSimilarSeriesId: String?
+    @State private var similarShelfFocusTick: Int = 0
 
     private var customArtwork: CustomArtwork? {
         let key = CustomArtwork.makeKey(tmdbId: tmdbId, mediaType: "series")
@@ -192,7 +194,7 @@ struct SeriesDetailView: View {
         }
         .defaultFocus(
             $focusedButton,
-            (didApplyInitialFocus || lastFocusedCastMemberId != nil) ? nil : (Self.initialDetailFocusFromArguments ?? .play)
+            (didApplyInitialFocus || lastFocusedCastMemberId != nil || lastFocusedSimilarSeriesId != nil) ? nil : (Self.initialDetailFocusFromArguments ?? .play)
         )
         .onAppear {
             AuraNavigationMemory.shared.pushDetail(id: detailToken) { dismiss() }
@@ -217,6 +219,7 @@ struct SeriesDetailView: View {
         .onChange(of: focusedButton) { _, newValue in
             if newValue != nil && didApplyInitialFocus {
                 lastFocusedCastMemberId = nil
+                lastFocusedSimilarSeriesId = nil
             }
         }
         .onChange(of: focusedSeasonNumber) { _, newValue in
@@ -227,6 +230,13 @@ struct SeriesDetailView: View {
         .onChange(of: focusedCastMemberId) { _, newValue in
             if let newValue {
                 lastFocusedCastMemberId = newValue
+            }
+        }
+        .onChange(of: selectedSimilarSeries) { oldValue, newValue in
+            if oldValue != nil, newValue == nil, lastFocusedSimilarSeriesId != nil {
+                didApplyInitialFocus = true
+                focusedButton = nil
+                similarShelfFocusTick &+= 1
             }
         }
         .onChange(of: selectedCastMember) { oldValue, newValue in
@@ -811,10 +821,16 @@ struct SeriesDetailView: View {
                     topInset: 18,
                     bottomInset: 24,
                     hasExternalCaption: true,
+                    preferredFocusItemId: lastFocusedSimilarSeriesId,
+                    focusRequestTick: similarShelfFocusTick,
                     onSelect: { cardItem in
                         if let item = similarById[cardItem.id] {
+                            lastFocusedSimilarSeriesId = cardItem.id
                             selectedSimilarSeries = item
                         }
+                    },
+                    onFocusItem: { cardItem in
+                        lastFocusedSimilarSeriesId = cardItem.id
                     }
                 )
             }

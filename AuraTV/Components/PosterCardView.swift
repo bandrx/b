@@ -333,6 +333,7 @@ struct MediaPosterContextMenuModifier<ExtraMenu: View>: ViewModifier {
                 isWatchedLocal = true
             }
             try txContext.save()
+            NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
         } catch {
             txContext.rollback()
             isWatchedLocal = previousWatched
@@ -370,6 +371,7 @@ struct MediaPosterContextMenuModifier<ExtraMenu: View>: ViewModifier {
                 isFavoriteLocal = true
             }
             try txContext.save()
+            NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
         } catch {
             txContext.rollback()
             isFavoriteLocal = previousFavorite

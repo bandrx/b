@@ -59,7 +59,6 @@ struct HomeView: View {
     @State private var requestedHomeCardId: String? = HomeView.initialRequestedCardIdFromArguments
     @State private var homeFocusRequestTick: Int = 0
     @State private var homeDownFromHeroTick: Int = 0
-    @State private var activeHomeCardId: String? = nil
     @State private var heroFocusFailsafeTask: Task<Void, Never>? = nil
     @State private var scrollStateBox = AuraHomeScrollStateBox()
 
@@ -309,7 +308,7 @@ struct HomeView: View {
                     focusedItem: $focusedHomeItem,
                     onHeroFocusChanged: { focused in
                         if focused {
-                            activeHomeCardId = "home_hero"
+                            scrollStateBox.activeHomeCardId = "home_hero"
                             AuraNavigationMemory.shared.setTabScrolledDown(false, for: "Home")
                             if let currentHero = viewModel.spotlightItems.first {
                                 AppThemeCoordinator.shared.updateFocusedArtwork(
@@ -386,8 +385,8 @@ struct HomeView: View {
                             )
                         },
                         onFocusCard: { cardItem, sectionId in
-                            let prevId = activeHomeCardId
-                            activeHomeCardId = cardItem.id
+                            let prevId = scrollStateBox.activeHomeCardId
+                            scrollStateBox.activeHomeCardId = cardItem.id
                             releaseHeroFocusSuppression()
                             AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: cardItem.id, scrollId: sectionId)
                             AuraNavigationMemory.shared.setTabScrolledDown(true, for: "Home")
@@ -473,9 +472,14 @@ struct HomeView: View {
                 .onChange(of: navMemory.scrollToTopTick(for: "Home")) { _, _ in
                     suppressHeroFocus = false
                     requestedHomeCardId = "home_hero"
-                    activeHomeCardId = "home_hero"
+                    scrollStateBox.activeHomeCardId = "home_hero"
                     AuraNavigationMemory.shared.recordFocus(tab: "Home", itemId: "home_hero", scrollId: "home_top_anchor", force: true)
                     AuraNavigationMemory.shared.setTabScrolledDown(false, for: "Home")
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .auraLibraryStateDidChange)) { _ in
+                    viewModel.loadWatchlistState(context: modelContext)
+                    viewModel.loadWatchedState(context: modelContext)
+                    viewModel.loadContinueWatching(context: modelContext)
                 }
                 .navigationDestination(item: $selectedHomeMovie) { movie in
                     MovieDetailView(
@@ -1242,7 +1246,7 @@ struct HomeView: View {
     }
 
     private func handleHomeLongPress() {
-        guard let focusedId = activeHomeCardId ?? focusedHomeItem else { return }
+        guard let focusedId = scrollStateBox.activeHomeCardId ?? focusedHomeItem else { return }
         if focusedId == "home_hero" {
             if autoPlayTrailersOnFocus, let preview = HeroTrailerPreviewStore.shared.heroTrailerPreview {
                 launchPlaybackForPreview(preview, forcePicker: true)
@@ -1361,12 +1365,22 @@ struct HomeView: View {
 
     private func launchPlayback(_ request: HomePlaybackRequest, forcePicker: Bool) {
         let externalName = settingsList.first?.externalPlayer ?? "Built-in AetherEngine"
+        let targetId = request.tmdbId
+        let targetType = request.mediaType
+        let historyDescriptor = FetchDescriptor<WatchHistory>(
+            predicate: #Predicate<WatchHistory> { row in
+                row.tmdbId == targetId && row.mediaType == targetType
+            },
+            sortBy: [SortDescriptor(\.lastWatched, order: .reverse)]
+        )
+        let fetchedHistory = try? modelContext.fetch(historyDescriptor).first
         let historyMatch = viewModel.continueWatching.first(where: {
-            $0.tmdbId == request.tmdbId && $0.mediaType == request.mediaType
-        })
-        let resolvedSeason = request.mediaType == "series" ? (request.seasonNumber ?? historyMatch?.seasonNumber ?? 1) : nil
-        let resolvedEpisode = request.mediaType == "series" ? (request.episodeNumber ?? historyMatch?.episodeNumber ?? 1) : nil
-        let resolvedResume = request.resumeFrom > 0 ? request.resumeFrom : (historyMatch?.currentTime ?? 0)
+            $0.tmdbId == targetId && $0.mediaType == targetType
+        }) ?? fetchedHistory
+        let usableResumeHistory = (historyMatch != nil && !(historyMatch!.isCompleted) && historyMatch!.progress < 0.90) ? historyMatch : nil
+        let resolvedSeason = targetType == "series" ? (request.seasonNumber ?? historyMatch?.seasonNumber ?? 1) : nil
+        let resolvedEpisode = targetType == "series" ? (request.episodeNumber ?? historyMatch?.episodeNumber ?? 1) : nil
+        let resolvedResume = request.resumeFrom > 0 ? request.resumeFrom : (usableResumeHistory?.currentTime ?? 0)
         let resolvedEpisodeTitle = request.episodeTitle ?? historyMatch?.episodeTitle
         let resolvedStillPath = request.episodeStillPath ?? historyMatch?.episodeStillPath
 
@@ -1670,6 +1684,7 @@ struct HomeView: View {
 @MainActor
 final class AuraHomeScrollStateBox {
     var isScrolledBelowHero: Bool = false
+    var activeHomeCardId: String? = nil
 }
 
 struct AuraHomeShelfSection: Identifiable, Equatable {
@@ -1737,9 +1752,9 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
-        clipsToBounds = false
+        clipsToBounds = true
         contentView.backgroundColor = .clear
-        contentView.clipsToBounds = false
+        contentView.clipsToBounds = true
         isAccessibilityElement = false
 
         parallaxContainer.translatesAutoresizingMaskIntoConstraints = false
@@ -1793,8 +1808,8 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
 
     func applyScrollParallax(offset: CGFloat) {
         let clamped = max(0, offset)
-        let progress = min(clamped / 460.0, 1.0)
-        charcoalDimOverlay.alpha = progress * 0.88
+        let progress = min(clamped / 380.0, 1.0)
+        charcoalDimOverlay.alpha = progress
         if UIAccessibility.isReduceMotionEnabled {
             parallaxContainer.transform = .identity
         } else {
