@@ -402,10 +402,14 @@ final class TMDBService: Sendable {
                     var ordered: [TMDBImageAsset] = []
                     if let preferredISO {
                         ordered.append(contentsOf: candidates.filter { $0.iso6391 == preferredISO && ($0.aspectRatio ?? 2.0) >= 1.1 })
-                        ordered.append(contentsOf: candidates.filter { $0.iso6391 == preferredISO && !ordered.contains(where: { existing in existing.filePath == $0.filePath }) })
+                        ordered.append(contentsOf: candidates.filter { asset in
+                            asset.iso6391 == preferredISO && !ordered.contains(where: { existing in existing.filePath == asset.filePath })
+                        })
                     }
                     if preferredISO != "en" {
-                        ordered.append(contentsOf: candidates.filter { $0.iso6391 == "en" && ($0.aspectRatio ?? 2.0) >= 1.1 && !ordered.contains(where: { existing in existing.filePath == $0.filePath }) })
+                        ordered.append(contentsOf: candidates.filter { asset in
+                            asset.iso6391 == "en" && (asset.aspectRatio ?? 2.0) >= 1.1 && !ordered.contains(where: { existing in existing.filePath == asset.filePath })
+                        })
                     }
                     for asset in candidates where !ordered.contains(where: { $0.filePath == asset.filePath }) {
                         ordered.append(asset)
