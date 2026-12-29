@@ -821,16 +821,13 @@ struct SeriesDetailView: View {
                     topInset: 18,
                     bottomInset: 24,
                     hasExternalCaption: true,
-                    preferredFocusItemId: lastFocusedSimilarSeriesId,
+                    preferredFocusItemId: similarShelfFocusTick > 0 ? lastFocusedSimilarSeriesId : nil,
                     focusRequestTick: similarShelfFocusTick,
                     onSelect: { cardItem in
                         if let item = similarById[cardItem.id] {
                             lastFocusedSimilarSeriesId = cardItem.id
                             selectedSimilarSeries = item
                         }
-                    },
-                    onFocusItem: { cardItem in
-                        lastFocusedSimilarSeriesId = cardItem.id
                     }
                 )
             }

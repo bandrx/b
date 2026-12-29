@@ -3116,6 +3116,10 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
            let idx = uniqueItems.firstIndex(where: { $0.id == targetId }) {
             coord.lastFocusTick = focusRequestTick
             let ip = IndexPath(item: idx, section: 0)
+            if let existingCell = collectionView.cellForItem(at: ip) as? AuraCompositionalCardCell,
+               existingCell.hostView.cardControl.isFocused {
+                return
+            }
             coord.requestedFocusIndexPath = ip
             collectionView.pendingPreferredFocusIndexPath = ip
             collectionView.layoutIfNeeded()

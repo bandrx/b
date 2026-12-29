@@ -654,16 +654,13 @@ struct MovieDetailView: View {
                     topInset: 18,
                     bottomInset: 24,
                     hasExternalCaption: true,
-                    preferredFocusItemId: lastFocusedCollectionPartId,
+                    preferredFocusItemId: collectionShelfFocusTick > 0 ? lastFocusedCollectionPartId : nil,
                     focusRequestTick: collectionShelfFocusTick,
                     onSelect: { cardItem in
                         if let part = partsById[cardItem.id], part.id != tmdbId {
                             lastFocusedCollectionPartId = cardItem.id
                             selectedCollectionPart = part
                         }
-                    },
-                    onFocusItem: { cardItem in
-                        lastFocusedCollectionPartId = cardItem.id
                     }
                 )
             }
@@ -741,16 +738,13 @@ struct MovieDetailView: View {
                     topInset: 18,
                     bottomInset: 24,
                     hasExternalCaption: true,
-                    preferredFocusItemId: lastFocusedSimilarMovieId,
+                    preferredFocusItemId: similarShelfFocusTick > 0 ? lastFocusedSimilarMovieId : nil,
                     focusRequestTick: similarShelfFocusTick,
                     onSelect: { cardItem in
                         if let item = similarById[cardItem.id] {
                             lastFocusedSimilarMovieId = cardItem.id
                             selectedSimilarMovie = item
                         }
-                    },
-                    onFocusItem: { cardItem in
-                        lastFocusedSimilarMovieId = cardItem.id
                     }
                 )
             }
