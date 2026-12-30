@@ -1632,17 +1632,23 @@ struct AuraCardMenuAction {
     let title: String
     let systemImage: String
     let isDestructive: Bool
+    let isSelected: Bool
+    let children: [AuraCardMenuAction]?
     let handler: @MainActor () -> Void
 
     init(
         title: String,
         systemImage: String,
         isDestructive: Bool = false,
-        handler: @escaping @MainActor () -> Void
+        isSelected: Bool = false,
+        children: [AuraCardMenuAction]? = nil,
+        handler: @escaping @MainActor () -> Void = {}
     ) {
         self.title = title
         self.systemImage = systemImage
         self.isDestructive = isDestructive
+        self.isSelected = isSelected
+        self.children = children
         self.handler = handler
     }
 }
@@ -2118,16 +2124,25 @@ final class AuraParallaxCardControl: UIButton {
     ) -> UIContextMenuConfiguration? {
         guard let actions = onContextMenuActions?(), !actions.isEmpty else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
-            let uiActions = actions.map { action in
-                UIAction(
+            func makeElement(from action: AuraCardMenuAction) -> UIMenuElement {
+                let icon = action.systemImage.isEmpty ? nil : UIImage(systemName: action.systemImage)
+                if let children = action.children, !children.isEmpty {
+                    return UIMenu(
+                        title: action.title,
+                        image: icon,
+                        children: children.map { child in makeElement(from: child) }
+                    )
+                }
+                return UIAction(
                     title: action.title,
-                    image: UIImage(systemName: action.systemImage),
-                    attributes: action.isDestructive ? .destructive : []
+                    image: icon,
+                    attributes: action.isDestructive ? .destructive : [],
+                    state: action.isSelected ? .on : .off
                 ) { _ in
                     action.handler()
                 }
             }
-            return UIMenu(title: "", children: uiActions)
+            return UIMenu(title: "", children: actions.map { action in makeElement(from: action) })
         }
     }
 

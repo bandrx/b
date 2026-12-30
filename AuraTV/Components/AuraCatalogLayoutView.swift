@@ -602,10 +602,27 @@ struct AuraCatalogLayoutView<
                         if let extra = onContextMenuActions?(model) {
                             actions.append(contentsOf: extra)
                         }
+                        if let filterMenu, !filterMenu.options.isEmpty {
+                            actions.append(
+                                AuraCardMenuAction(
+                                    title: filterMenu.title,
+                                    systemImage: filterMenu.icon,
+                                    children: filterMenu.options.map { option in
+                                        AuraCardMenuAction(
+                                            title: option.title,
+                                            systemImage: "",
+                                            isSelected: option.isSelected
+                                        ) {
+                                            filterMenu.onSelect(option.id)
+                                        }
+                                    }
+                                )
+                            )
+                        }
                         return actions
                     }
                     if let addonItem = addonItemsById[cardItem.id], let tmdbId = addonItem.tmdbIdIfAvailable {
-                        return [
+                        var actions: [AuraCardMenuAction] = [
                             AuraCardMenuAction(title: "Play Best Stream", systemImage: "play.fill") {
                                 AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
                                     tmdbId: tmdbId,
@@ -628,6 +645,24 @@ struct AuraCatalogLayoutView<
                                 )
                             }
                         ]
+                        if let filterMenu, !filterMenu.options.isEmpty {
+                            actions.append(
+                                AuraCardMenuAction(
+                                    title: filterMenu.title,
+                                    systemImage: filterMenu.icon,
+                                    children: filterMenu.options.map { option in
+                                        AuraCardMenuAction(
+                                            title: option.title,
+                                            systemImage: "",
+                                            isSelected: option.isSelected
+                                        ) {
+                                            filterMenu.onSelect(option.id)
+                                        }
+                                    }
+                                )
+                            )
+                        }
+                        return actions
                     }
                     return []
                 },
@@ -714,52 +749,6 @@ struct AuraCatalogLayoutView<
                     gridView
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .prefersDefaultFocus(true, in: catalogFocusNamespace)
-                }
-
-                if let filterMenu, !items.isEmpty {
-                    HStack {
-                        Spacer()
-                        Menu {
-                            ForEach(filterMenu.options) { option in
-                                Button {
-                                    filterMenu.onSelect(option.id)
-                                } label: {
-                                    if option.isSelected {
-                                        Label(option.title, systemImage: "checkmark")
-                                    } else {
-                                        Text(option.title)
-                                    }
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: filterMenu.icon)
-                                    .font(.system(size: 16, weight: .semibold))
-                                Text(filterMenu.title)
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .lineLimit(1)
-                            }
-                            .foregroundStyle(.white.opacity(0.86))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 6)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(AuraColorSystem.charcoalCardSurface.opacity(0.86))
-                            )
-                            .overlay(
-                                Capsule(style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-                            )
-                        }
-                        .menuStyle(.button)
-                        .buttonStyle(.plain)
-                        .buttonBorderShape(.capsule)
-                        .prefersDefaultFocus(false, in: catalogFocusNamespace)
-                        .accessibilityIdentifier("catalog-filter-menu-\(tabKey.lowercased())")
-                        .accessibilityLabel("Filter or sort \(tabKey)")
-                    }
-                    .padding(.top, 10)
-                    .padding(.trailing, horizontalInset)
                 }
             }
         }

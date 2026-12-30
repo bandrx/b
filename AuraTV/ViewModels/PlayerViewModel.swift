@@ -896,7 +896,14 @@ final class PlayerViewModel {
     @ObservationIgnored var lastOpenedModalControl: HUDFocusTarget?
 
     var hasActiveModalOverlay: Bool {
-        showAudioPicker || showSubtitlePicker || showOptionsMenu || showInfoPanel || showAirPlayPicker || isNativeMenuInteractionActive || showSubtitleSyncSheet || showSubtitleStyleSheet || showSyncToLineSheet || showStreamPicker || showPostMovieOverlay
+        showAudioPicker || showSubtitlePicker || showOptionsMenu || showInfoPanel || showAirPlayPicker || showSubtitleSyncSheet || showSubtitleStyleSheet || showSyncToLineSheet || showStreamPicker || showPostMovieOverlay
+    }
+
+    /// True whenever the 6-second HUD auto-hide timer must pause (custom modal OR native tvOS Menu).
+    /// Kept separate from `hasActiveModalOverlay` so `PlayerHUDBottomBar` is never `.disabled(true)`
+    /// while a native SwiftUI `Menu` hosted inside it is open and interacting.
+    var shouldSuppressHUDAutoHide: Bool {
+        hasActiveModalOverlay || isNativeMenuInteractionActive
     }
 
     @MainActor
@@ -2726,7 +2733,7 @@ final class PlayerViewModel {
         }
         refreshSubtitleHUDShift()
         syncClockSnapshot(force: true)
-        if hasActiveModalOverlay {
+        if shouldSuppressHUDAutoHide {
             pauseHUDTimer()
         } else {
             resetHUDTimer()
@@ -2735,7 +2742,8 @@ final class PlayerViewModel {
 
     @MainActor
     func hideHUD(allowInPreview: Bool = false) {
-        guard !hasActiveModalOverlay && (allowInPreview || !isPreviewMode) else { return }
+        let blockedByOverlay = allowInPreview ? hasActiveModalOverlay : shouldSuppressHUDAutoHide
+        guard !blockedByOverlay && (allowInPreview || !isPreviewMode) else { return }
         pauseHUDTimer()
         if isHUDVisible {
             isHUDVisible = false
@@ -2759,11 +2767,11 @@ final class PlayerViewModel {
     func resetHUDTimer() {
         hudHideTimer?.invalidate()
         hudHideTimer = nil
-        guard !hasActiveModalOverlay else { return }
+        guard !shouldSuppressHUDAutoHide else { return }
         guard !isPreviewMode && isPlaying && isHUDVisible else { return }
         hudHideTimer = Timer.scheduledTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.isPlaying, self.isHUDVisible, !self.hasActiveModalOverlay else { return }
+                guard let self, self.isPlaying, self.isHUDVisible, !self.shouldSuppressHUDAutoHide else { return }
                 self.hideHUD()
             }
         }
@@ -2976,7 +2984,7 @@ final class PlayerViewModel {
         if mediaType == "movie" {
             schedulePostMovieRecommendationsPrefetch(delayed: true)
         }
-        if !hasActiveModalOverlay && isPlaying {
+        if !shouldSuppressHUDAutoHide && isPlaying {
             resetHUDTimer()
         }
         return true

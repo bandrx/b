@@ -1,7 +1,6 @@
 import SwiftUI
 import AVKit
 import UIKit
-import UIKit
 
 // MARK: - Player HUD View (Zero-Blast-Radius 10-Foot tvOS HUD + Isolated Timeline & Menus)
 
@@ -94,9 +93,7 @@ struct PlayerHUDView: View {
         .onChange(of: viewModel.hasActiveModalOverlay) { _, isModalOpen in
             if isModalOpen {
                 viewModel.pauseHUDTimer()
-                if !viewModel.isNativeMenuInteractionActive {
-                    focusedControl = nil
-                }
+                focusedControl = nil
             } else {
                 applyRequestedHUDFocus(fallback: viewModel.lastOpenedModalControl ?? .subtitles)
             }
