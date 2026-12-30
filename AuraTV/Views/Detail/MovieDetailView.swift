@@ -79,6 +79,10 @@ struct MovieDetailView: View {
         settingsList.first?.preferredQuality ?? "4K"
     }
 
+    private var dolbyVisionEnabled: Bool {
+        settingsList.first?.dolbyVisionEnabled ?? true
+    }
+
     private var playAtOnceEnabled: Bool {
         settingsList.first?.playAtOnce ?? false
     }
@@ -351,7 +355,12 @@ struct MovieDetailView: View {
             }) {
                 StreamPickerSheet(
                     title: resolvedTitle ?? "Movie",
-                    streams: StreamAutoSelector.rankedCandidates(from: availableStreams, includeIncompatibleDVFallback: true),
+                    streams: StreamAutoSelector.rankedCandidates(
+                        from: availableStreams,
+                        includeIncompatibleDVFallback: true,
+                        allowDolbyVisionOnly: dolbyVisionEnabled,
+                        preferredQuality: preferredQuality
+                    ),
                     selectedStream: selectedStream,
                     isLoadingMore: isLoadingMoreStreams || isLoadingStreams,
                     mediaType: "movie",
@@ -661,6 +670,18 @@ struct MovieDetailView: View {
                             lastFocusedCollectionPartId = cardItem.id
                             selectedCollectionPart = part
                         }
+                    },
+                    onPlayPause: { cardItem in
+                        if let part = partsById[cardItem.id] {
+                            AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
+                                tmdbId: part.id,
+                                mediaType: "movie",
+                                title: part.title,
+                                overview: part.overview ?? "",
+                                posterPath: part.posterPath,
+                                backdropPath: part.backdropPath
+                            )
+                        }
                     }
                 )
             }
@@ -744,6 +765,18 @@ struct MovieDetailView: View {
                         if let item = similarById[cardItem.id] {
                             lastFocusedSimilarMovieId = cardItem.id
                             selectedSimilarMovie = item
+                        }
+                    },
+                    onPlayPause: { cardItem in
+                        if let item = similarById[cardItem.id] {
+                            AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
+                                tmdbId: item.id,
+                                mediaType: "movie",
+                                title: item.title,
+                                overview: item.overview ?? "",
+                                posterPath: item.posterPath,
+                                backdropPath: item.backdropPath
+                            )
                         }
                     }
                 )
@@ -911,7 +944,11 @@ struct MovieDetailView: View {
                     isLoadingMoreStreams = stillLoading
                     isLoadingStreams = false
                     guard !didOpenOrLaunch,
-                          let best = StreamAutoSelector.selectBestStream(from: partialStreams)
+                          let best = StreamAutoSelector.selectBestStream(
+                            from: partialStreams,
+                            allowDolbyVisionOnly: dolbyVisionEnabled,
+                            preferredQuality: preferredQuality
+                          )
                             ?? partialStreams.first(where: { $0.url != nil && !($0.url?.isEmpty ?? true) })
                             ?? partialStreams.first else {
                         return
@@ -934,7 +971,11 @@ struct MovieDetailView: View {
                 isLoadingMoreStreams = false
                 availableStreams = streams
                 if !didOpenOrLaunch {
-                    let best = StreamAutoSelector.selectBestStream(from: streams)
+                    let best = StreamAutoSelector.selectBestStream(
+                        from: streams,
+                        allowDolbyVisionOnly: dolbyVisionEnabled,
+                        preferredQuality: preferredQuality
+                    )
                         ?? streams.first(where: { $0.url != nil && !($0.url?.isEmpty ?? true) })
                         ?? streams.first
                     selectedStream = best

@@ -79,6 +79,10 @@ struct SeriesDetailView: View {
         settingsList.first?.preferredQuality ?? "4K"
     }
 
+    private var dolbyVisionEnabled: Bool {
+        settingsList.first?.dolbyVisionEnabled ?? true
+    }
+
     private var playAtOnceEnabled: Bool {
         settingsList.first?.playAtOnce ?? false
     }
@@ -299,6 +303,7 @@ struct SeriesDetailView: View {
             startBackgroundEpisodePrefetch()
             #if DEBUG
             if let target = AuraDetailFocusButton.launchFocusArgument {
+                didApplyInitialFocus = true
                 if target == "season" {
                     await Task.yield()
                     focusedSeasonNumber = viewModel.selectedSeasonNumber
@@ -312,11 +317,13 @@ struct SeriesDetailView: View {
                 } else if focusedButton == nil {
                     focusedButton = Self.initialDetailFocusFromArguments ?? .play
                 }
-            } else if focusedButton == nil {
+            } else if !didApplyInitialFocus && focusedButton == nil && focusedCastMemberId == nil && lastFocusedCastMemberId == nil && lastFocusedSimilarSeriesId == nil {
+                didApplyInitialFocus = true
                 focusedButton = .play
             }
             #else
-            if focusedButton == nil {
+            if !didApplyInitialFocus && focusedButton == nil && focusedCastMemberId == nil && lastFocusedCastMemberId == nil && lastFocusedSimilarSeriesId == nil {
+                didApplyInitialFocus = true
                 focusedButton = .play
             }
             #endif
@@ -362,7 +369,12 @@ struct SeriesDetailView: View {
         }) {
             StreamPickerSheet(
                 title: resolvedTitle ?? "Series",
-                streams: StreamAutoSelector.rankedCandidates(from: availableStreams, includeIncompatibleDVFallback: true),
+                streams: StreamAutoSelector.rankedCandidates(
+                    from: availableStreams,
+                    includeIncompatibleDVFallback: true,
+                    allowDolbyVisionOnly: dolbyVisionEnabled,
+                    preferredQuality: preferredQuality
+                ),
                 selectedStream: selectedStream,
                 isLoadingMore: isLoadingMoreStreams || isLoadingStreams,
                 subtitle: streamPickerTitle,
@@ -828,6 +840,18 @@ struct SeriesDetailView: View {
                             lastFocusedSimilarSeriesId = cardItem.id
                             selectedSimilarSeries = item
                         }
+                    },
+                    onPlayPause: { cardItem in
+                        if let item = similarById[cardItem.id] {
+                            AuraNavigationMemory.shared.pendingDirectPlayback = AuraDirectPlaybackRequest(
+                                tmdbId: item.id,
+                                mediaType: "series",
+                                title: item.name,
+                                overview: item.overview ?? "",
+                                posterPath: item.posterPath,
+                                backdropPath: item.backdropPath
+                            )
+                        }
                     }
                 )
             }
@@ -1074,7 +1098,11 @@ struct SeriesDetailView: View {
                     isLoadingMoreStreams = stillLoading
                     isLoadingStreams = false
                     guard !didOpenOrLaunch,
-                          let best = StreamAutoSelector.selectBestStream(from: partialStreams)
+                          let best = StreamAutoSelector.selectBestStream(
+                            from: partialStreams,
+                            allowDolbyVisionOnly: dolbyVisionEnabled,
+                            preferredQuality: targetQuality
+                          )
                             ?? partialStreams.first(where: { $0.url != nil && !($0.url?.isEmpty ?? true) })
                             ?? partialStreams.first else {
                         return
@@ -1106,7 +1134,11 @@ struct SeriesDetailView: View {
                 isLoadingMoreStreams = false
                 availableStreams = streams
                 if !didOpenOrLaunch {
-                    let best = StreamAutoSelector.selectBestStream(from: streams)
+                    let best = StreamAutoSelector.selectBestStream(
+                        from: streams,
+                        allowDolbyVisionOnly: dolbyVisionEnabled,
+                        preferredQuality: targetQuality
+                    )
                         ?? streams.first(where: { $0.url != nil && !($0.url?.isEmpty ?? true) })
                         ?? streams.first
                     selectedStream = best

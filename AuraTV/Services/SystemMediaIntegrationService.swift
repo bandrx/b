@@ -122,8 +122,8 @@ enum AuraDisplayCriteriaMapper {
 enum AuraAudioSessionCoordinator {
     static func configurePlaybackSession() {
         let session = AVAudioSession.sharedInstance()
-        if session.category != .playback || session.mode != .moviePlayback {
-            try? session.setCategory(.playback, mode: .moviePlayback, options: [])
+        if session.category != .playback || session.mode != .moviePlayback || session.routeSharingPolicy != .longFormVideo {
+            try? session.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo, options: [])
         }
         try? session.setSupportsMultichannelContent(true)
         try? session.setActive(true)

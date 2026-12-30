@@ -23,19 +23,66 @@ final class ASSRenderCoordinator {
     private var loadedExternalKey: String?
     private var activeEmbeddedTrackKey: String?
     private var lastLoadedScriptHash: Int?
+    private var isPreparingRenderer: Bool = false
+    private var pendingExternalLoad: (content: String, trackKey: String, currentTime: Double, manualOffset: Double)?
+    private var pendingEmbeddedScript: (script: String, hash: Int, sourceTime: Double, manualOffset: Double)?
+    @ObservationIgnored private var preparationTask: Task<Void, Never>?
     @ObservationIgnored private var _scriptBuilderStorage: Any?
 
     init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        let fontsDir = caches.appendingPathComponent("AuraASSFonts", isDirectory: true)
-        let fontsCacheDir = caches.appendingPathComponent("AuraASSFontsCache", isDirectory: true)
-        try? FileManager.default.createDirectory(at: fontsDir, withIntermediateDirectories: true)
-        try? FileManager.default.createDirectory(at: fontsCacheDir, withIntermediateDirectories: true)
-        self.fontsDirectory = fontsDir
-        self.fontsCacheDirectory = fontsCacheDir
-        copyBundledFonts(to: fontsDir)
-        self.renderer = makeRenderer()
+        self.fontsDirectory = caches.appendingPathComponent("AuraASSFonts", isDirectory: true)
+        self.fontsCacheDirectory = caches.appendingPathComponent("AuraASSFontsCache", isDirectory: true)
+        // Lazy initialization: zero disk I/O, font copying, or libass/FontConfig work until an ASS track is active.
+        self.renderer = nil
+    }
+
+    private func ensureRendererPrepared(forceRebuild: Bool = false) {
+        if renderer != nil && !forceRebuild { return }
+        if isPreparingRenderer && !forceRebuild { return }
+        isPreparingRenderer = true
+        preparationTask?.cancel()
+
+        let fontsDir = self.fontsDirectory
+        let fontsCacheDir = self.fontsCacheDirectory
+        preparationTask = Task { @MainActor [weak self] in
+            let defaultFontPath: String? = await AuraBackgroundWork.runNonThrowing(priority: .userInitiated) {
+                Self.prepareFontDirectoriesAndCopyBundledFonts(
+                    fontsDir: fontsDir,
+                    fontsCacheDir: fontsCacheDir
+                )
+            }
+            guard let self, !Task.isCancelled else { return }
+            let config = FontConfig(
+                fontsPath: fontsDir,
+                fontsCachePath: fontsCacheDir,
+                defaultFontName: defaultFontPath,
+                defaultFontFamily: "IBM Plex Sans Arabic",
+                fontProvider: .fontConfig
+            )
+            let created = AssSubtitlesRenderer(fontConfig: config)
+            self.renderer = created
+            self.isPreparingRenderer = false
+            self.flushPendingTrackIfNeeded()
+        }
+    }
+
+    private func flushPendingTrackIfNeeded() {
+        guard let renderer else { return }
+        if let ext = pendingExternalLoad, loadedExternalKey == ext.trackKey {
+            pendingExternalLoad = nil
+            lastLoadedScriptHash = ext.content.hashValue
+            renderer.loadTrack(content: ext.content)
+            isRenderingASS = true
+            renderer.setTimeOffset(max(0, ext.currentTime - ext.manualOffset))
+        } else if let emb = pendingEmbeddedScript, activeEmbeddedTrackKey != nil {
+            pendingEmbeddedScript = nil
+            lastLoadedScriptHash = emb.hash
+            renderer.loadTrack(content: emb.script)
+            isRenderingASS = true
+            renderer.setTimeOffset(max(0, emb.sourceTime - emb.manualOffset))
+        }
     }
 
     // MARK: - External ASS / SSA Track Loading
@@ -47,26 +94,40 @@ final class ASSRenderCoordinator {
         manualOffset: Double
     ) {
         activeEmbeddedTrackKey = nil
+        pendingEmbeddedScript = nil
         _scriptBuilderStorage = nil
 
-        guard renderer != nil else { return }
+        guard let renderer else {
+            loadedExternalKey = trackKey
+            pendingExternalLoad = (content, trackKey, currentTime, manualOffset)
+            isRenderingASS = true
+            ensureRendererPrepared()
+            return
+        }
         if loadedExternalKey != trackKey {
             loadedExternalKey = trackKey
             lastLoadedScriptHash = content.hashValue
-            renderer?.loadTrack(content: content)
+            renderer.loadTrack(content: content)
         }
         isRenderingASS = true
-        renderer?.setTimeOffset(max(0, currentTime - manualOffset))
+        renderer.setTimeOffset(max(0, currentTime - manualOffset))
     }
 
     func updateExternalTimeOffset(currentTime: Double, manualOffset: Double) {
         guard isRenderingASS, loadedExternalKey != nil else { return }
+        if var pending = pendingExternalLoad {
+            pending.currentTime = currentTime
+            pending.manualOffset = manualOffset
+            pendingExternalLoad = pending
+            return
+        }
         renderer?.setTimeOffset(max(0, currentTime - manualOffset))
     }
 
     func clearExternalASS() {
         guard loadedExternalKey != nil else { return }
         loadedExternalKey = nil
+        pendingExternalLoad = nil
         lastLoadedScriptHash = nil
         renderer?.freeTrack()
         if activeEmbeddedTrackKey == nil {
@@ -77,6 +138,7 @@ final class ASSRenderCoordinator {
     func clearEmbeddedASS() {
         guard activeEmbeddedTrackKey != nil else { return }
         activeEmbeddedTrackKey = nil
+        pendingEmbeddedScript = nil
         lastLoadedScriptHash = nil
         _scriptBuilderStorage = nil
         if loadedExternalKey == nil {
@@ -86,8 +148,13 @@ final class ASSRenderCoordinator {
     }
 
     func clearAll() {
+        preparationTask?.cancel()
+        preparationTask = nil
+        isPreparingRenderer = false
         loadedExternalKey = nil
         activeEmbeddedTrackKey = nil
+        pendingExternalLoad = nil
+        pendingEmbeddedScript = nil
         lastLoadedScriptHash = nil
         _scriptBuilderStorage = nil
         renderer?.freeTrack()
@@ -96,23 +163,14 @@ final class ASSRenderCoordinator {
 
     // MARK: - Helpers
 
-    private func makeRenderer() -> AssSubtitlesRenderer {
-        let preferredDefault = fontsDirectory.appendingPathComponent("IBMPlexSansArabic-Regular.ttf")
-        let defaultFontPath = FileManager.default.fileExists(atPath: preferredDefault.path)
-            ? preferredDefault.path
-            : nil
+    private nonisolated static func prepareFontDirectoriesAndCopyBundledFonts(
+        fontsDir: URL,
+        fontsCacheDir: URL
+    ) -> String? {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: fontsDir, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: fontsCacheDir, withIntermediateDirectories: true)
 
-        let config = FontConfig(
-            fontsPath: fontsDirectory,
-            fontsCachePath: fontsCacheDirectory,
-            defaultFontName: defaultFontPath,
-            defaultFontFamily: "IBM Plex Sans Arabic",
-            fontProvider: .fontConfig
-        )
-        return AssSubtitlesRenderer(fontConfig: config)
-    }
-
-    private func copyBundledFonts(to destinationDir: URL) {
         var fontURLs: [URL] = []
         if let rootTTF = Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) {
             fontURLs.append(contentsOf: rootTTF)
@@ -125,11 +183,14 @@ final class ASSRenderCoordinator {
         }
 
         for srcURL in fontURLs {
-            let destURL = destinationDir.appendingPathComponent(srcURL.lastPathComponent)
-            if !FileManager.default.fileExists(atPath: destURL.path) {
-                try? FileManager.default.copyItem(at: srcURL, to: destURL)
+            let destURL = fontsDir.appendingPathComponent(srcURL.lastPathComponent)
+            if !fm.fileExists(atPath: destURL.path) {
+                try? fm.copyItem(at: srcURL, to: destURL)
             }
         }
+
+        let preferredDefault = fontsDir.appendingPathComponent("IBMPlexSansArabic-Regular.ttf")
+        return fm.fileExists(atPath: preferredDefault.path) ? preferredDefault.path : nil
     }
 }
 
@@ -141,22 +202,33 @@ extension ASSRenderCoordinator {
     }
 
     func installFontAttachments(_ attachments: [FontAttachment]) {
-        var didWriteNewFont = false
-        for attachment in attachments {
+        let pendingWrites: [(name: String, data: Data)] = attachments.compactMap { attachment in
             let safeName = (attachment.filename as NSString).lastPathComponent
-            guard !safeName.isEmpty, !installedAttachmentNames.contains(safeName) else { continue }
-            let targetURL = fontsDirectory.appendingPathComponent(safeName)
-            if (try? attachment.data.write(to: targetURL, options: .atomic)) != nil {
-                installedAttachmentNames.insert(safeName)
-                didWriteNewFont = true
-            }
+            guard !safeName.isEmpty, !installedAttachmentNames.contains(safeName) else { return nil }
+            installedAttachmentNames.insert(safeName)
+            return (safeName, attachment.data)
         }
+        guard !pendingWrites.isEmpty else { return }
 
-        if didWriteNewFont {
-            renderer = makeRenderer()
-            // Force reload on the next sync tick so new attachment fonts take effect.
-            lastLoadedScriptHash = nil
-            loadedExternalKey = nil
+        let fontsDir = self.fontsDirectory
+        let shouldRebuildRenderer = (renderer != nil || isRenderingASS || activeEmbeddedTrackKey != nil || loadedExternalKey != nil)
+        Task { @MainActor [weak self] in
+            let didWrite = await AuraBackgroundWork.runNonThrowing(priority: .utility) {
+                let fm = FileManager.default
+                try? fm.createDirectory(at: fontsDir, withIntermediateDirectories: true)
+                var wroteAny = false
+                for entry in pendingWrites {
+                    let targetURL = fontsDir.appendingPathComponent(entry.name)
+                    if (try? entry.data.write(to: targetURL, options: .atomic)) != nil {
+                        wroteAny = true
+                    }
+                }
+                return wroteAny
+            }
+            guard let self, didWrite, shouldRebuildRenderer else { return }
+            self.lastLoadedScriptHash = nil
+            self.loadedExternalKey = nil
+            self.ensureRendererPrepared(forceRebuild: true)
         }
     }
 
@@ -176,6 +248,7 @@ extension ASSRenderCoordinator {
         }
 
         loadedExternalKey = nil
+        pendingExternalLoad = nil
         let key = "\(track.id)|\(header.hashValue)"
 
         if activeEmbeddedTrackKey != key || scriptBuilder == nil {
@@ -188,8 +261,14 @@ extension ASSRenderCoordinator {
                 }
             }
             let fullScript = builder.script()
-            lastLoadedScriptHash = fullScript.hashValue
-            renderer?.loadTrack(content: fullScript)
+            let hash = fullScript.hashValue
+            lastLoadedScriptHash = hash
+            if let renderer {
+                renderer.loadTrack(content: fullScript)
+            } else {
+                pendingEmbeddedScript = (fullScript, hash, sourceTime, manualOffset)
+                ensureRendererPrepared()
+            }
         } else if let builder = scriptBuilder {
             var addedNew = false
             for cue in cues {
@@ -204,8 +283,17 @@ extension ASSRenderCoordinator {
                 let newHash = fullScript.hashValue
                 if newHash != lastLoadedScriptHash {
                     lastLoadedScriptHash = newHash
-                    renderer?.reloadTrack(content: fullScript)
+                    if let renderer {
+                        renderer.reloadTrack(content: fullScript)
+                    } else {
+                        pendingEmbeddedScript = (fullScript, newHash, sourceTime, manualOffset)
+                        ensureRendererPrepared()
+                    }
                 }
+            } else if var pending = pendingEmbeddedScript {
+                pending.sourceTime = sourceTime
+                pending.manualOffset = manualOffset
+                pendingEmbeddedScript = pending
             }
         }
 

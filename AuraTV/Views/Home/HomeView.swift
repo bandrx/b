@@ -166,6 +166,10 @@ struct HomeView: View {
         settingsList.first?.preferredQuality ?? "4K"
     }
 
+    private var dolbyVisionEnabled: Bool {
+        settingsList.first?.dolbyVisionEnabled ?? true
+    }
+
     private var homeFallbackBackdropURL: URL? {
         guard let first = viewModel.spotlightItems.first else { return nil }
         let path = customMovieBackdrops[first.id] ?? first.backdropPath ?? first.posterPath
@@ -252,6 +256,43 @@ struct HomeView: View {
                     .tint(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .focusable()
+                    .onMoveCommand { direction in
+                        if direction == .left {
+                            AuraNavigationMemory.shared.requestOpenSidebar()
+                        }
+                    }
+            } else if !viewModel.hasAnyHomeContent {
+                ContentUnavailableView {
+                    Label(
+                        viewModel.error != nil ? "Unable to Load Home" : "No Content Available",
+                        systemImage: viewModel.error != nil ? "wifi.exclamationmark" : "tv"
+                    )
+                } description: {
+                    Text(viewModel.error ?? "Check your network connection or TMDB / addon settings and try again.")
+                } actions: {
+                    AuraFocusableButton {
+                        Task {
+                            await viewModel.loadAll(context: modelContext, force: true)
+                        }
+                    } label: { isFocused in
+                        Label("Retry", systemImage: "arrow.clockwise")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk : .white)
+                            .padding(.horizontal, 34)
+                            .padding(.vertical, 16)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(isFocused ? Color.white : AuraColorSystem.charcoalCardSurface)
+                            )
+                    }
+                    .accessibilityIdentifier("home-retry-button")
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onMoveCommand { direction in
+                    if direction == .left {
+                        AuraNavigationMemory.shared.requestOpenSidebar()
+                    }
+                }
             } else {
                 let _ = ratingsNotifier.revision
                 let resolvedLayoutRows = layoutStore.resolvedRows(loadedCatalogs: viewModel.addonCatalogs)
@@ -664,7 +705,12 @@ struct HomeView: View {
             }()
             StreamPickerSheet(
                 title: req?.title ?? "Streams",
-                streams: StreamAutoSelector.rankedCandidates(from: homeAvailableStreams, includeIncompatibleDVFallback: true),
+                streams: StreamAutoSelector.rankedCandidates(
+                    from: homeAvailableStreams,
+                    includeIncompatibleDVFallback: true,
+                    allowDolbyVisionOnly: dolbyVisionEnabled,
+                    preferredQuality: preferredQuality
+                ),
                 selectedStream: homeSelectedStream,
                 isLoadingMore: isLoadingMoreHomeStreams || isLoadingHomeStreams,
                 subtitle: subtitleText,
@@ -1428,7 +1474,11 @@ struct HomeView: View {
                     isLoadingHomeStreams = false
                     isLoadingMoreHomeStreams = false
                     if externalName != "Built-in AetherEngine" && !forcePicker,
-                       let winner = StreamAutoSelector.selectBestStream(from: streams),
+                       let winner = StreamAutoSelector.selectBestStream(
+                        from: streams,
+                        allowDolbyVisionOnly: dolbyVisionEnabled,
+                        preferredQuality: pref?.preferredResolution ?? preferredQuality
+                       ),
                        let urlString = winner.url,
                        let url = URL(string: urlString) {
                         startHomePlayerWithResolvedStream(request: normalizedRequest, stream: winner, url: url)
@@ -1457,7 +1507,11 @@ struct HomeView: View {
                     isLoadingHomeStreams = false
                     isLoadingMoreHomeStreams = false
                     if externalName != "Built-in AetherEngine" && !forcePicker,
-                       let winner = StreamAutoSelector.selectBestStream(from: streams),
+                       let winner = StreamAutoSelector.selectBestStream(
+                        from: streams,
+                        allowDolbyVisionOnly: dolbyVisionEnabled,
+                        preferredQuality: preferredQuality
+                       ),
                        let urlString = winner.url,
                        let url = URL(string: urlString) {
                         startHomePlayerWithResolvedStream(request: normalizedRequest, stream: winner, url: url)
@@ -2386,6 +2440,8 @@ struct AddonCatalogShelfView: View {
 struct CatalogItemDestinationView: View {
     let item: StremioMetaPreview
 
+    @Environment(\.dismiss) private var dismiss
+    @State private var detailToken = UUID()
     @State private var resolvedMovieId: Int?
     @State private var resolvedSeriesId: Int?
     @State private var isResolving: Bool = true
@@ -2449,6 +2505,16 @@ struct CatalogItemDestinationView: View {
                             .foregroundStyle(AppPalette.textSecondary)
                     }
                 }
+                .focusable()
+                .onAppear {
+                    AuraNavigationMemory.shared.pushDetail(id: detailToken) { dismiss() }
+                }
+                .onDisappear {
+                    AuraNavigationMemory.shared.popDetail(id: detailToken)
+                }
+                .onExitCommand {
+                    dismiss()
+                }
             } else {
                 AddonCustomMetaDetailView(item: item)
             }
@@ -2510,6 +2576,7 @@ struct AddonCustomMetaDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var settingsList: [AppSettings]
 
+    @State private var detailToken = UUID()
     @State private var meta: StremioMeta?
     @State private var metaSourceName: String?
     @State private var availableStreams: [StremioStream] = []
@@ -2561,6 +2628,12 @@ struct AddonCustomMetaDetailView: View {
             Color.black.ignoresSafeArea()
             backdropLayer
             heroContentLayer
+        }
+        .onAppear {
+            AuraNavigationMemory.shared.pushDetail(id: detailToken) { dismiss() }
+        }
+        .onDisappear {
+            AuraNavigationMemory.shared.popDetail(id: detailToken)
         }
         .onExitCommand {
             if !showPlayer && !showStreamPicker {

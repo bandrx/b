@@ -307,6 +307,19 @@ enum AuraCatalogHeroFallback {
 
 // MARK: - Unified Catalog Layout View (True UIKit UICollectionView 4-Column 16:9 Grid — Identical Focus Engine to Home Rows)
 
+struct AuraCatalogFilterOption: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let isSelected: Bool
+}
+
+struct AuraCatalogFilterMenuConfig {
+    let title: String
+    let icon: String
+    let options: [AuraCatalogFilterOption]
+    let onSelect: (String) -> Void
+}
+
 struct AuraCatalogLayoutView<
     ListContent: View,
     ExtraContent: View,
@@ -319,6 +332,7 @@ struct AuraCatalogLayoutView<
     var useListMode: Bool = false
     var hasExtraSections: Bool = false
     var addonCatalogs: [LoadedAddonCatalog] = []
+    var filterMenu: AuraCatalogFilterMenuConfig? = nil
     var onSelectItem: (AuraCatalogCardModel) -> Void
     var onLoadMore: (() -> Void)? = nil
     var onContextMenuActions: ((AuraCatalogCardModel) -> [AuraCardMenuAction])? = nil
@@ -699,6 +713,53 @@ struct AuraCatalogLayoutView<
                 } else {
                     gridView
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .prefersDefaultFocus(true, in: catalogFocusNamespace)
+                }
+
+                if let filterMenu, !items.isEmpty {
+                    HStack {
+                        Spacer()
+                        Menu {
+                            ForEach(filterMenu.options) { option in
+                                Button {
+                                    filterMenu.onSelect(option.id)
+                                } label: {
+                                    if option.isSelected {
+                                        Label(option.title, systemImage: "checkmark")
+                                    } else {
+                                        Text(option.title)
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: filterMenu.icon)
+                                    .font(.system(size: 16, weight: .semibold))
+                                Text(filterMenu.title)
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(.white.opacity(0.86))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(AuraColorSystem.charcoalCardSurface.opacity(0.86))
+                            )
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                            )
+                        }
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .buttonBorderShape(.capsule)
+                        .prefersDefaultFocus(false, in: catalogFocusNamespace)
+                        .accessibilityIdentifier("catalog-filter-menu-\(tabKey.lowercased())")
+                        .accessibilityLabel("Filter or sort \(tabKey)")
+                    }
+                    .padding(.top, 10)
+                    .padding(.trailing, horizontalInset)
                 }
             }
         }

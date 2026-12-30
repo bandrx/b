@@ -138,6 +138,7 @@ struct EpisodeCardView: View, Equatable {
             requestFocusTick: restoreFocusTick,
             shouldFocus: restoreFocusToken == token,
             onSelect: { onPlay?() },
+            onPlayPause: { onPlay?() },
             onContextMenuActions: { buildContextActions() }
         )
     }

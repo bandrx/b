@@ -148,6 +148,22 @@ struct SeriesView: View {
             items: models,
             backgroundStyle: backgroundStyle,
             addonCatalogs: viewModel.addonSeriesCatalogs,
+            filterMenu: AuraCatalogFilterMenuConfig(
+                title: viewModel.selectedCategory.rawValue,
+                icon: "line.3.horizontal.decrease",
+                options: SeriesCategory.allCases.map { category in
+                    AuraCatalogFilterOption(
+                        id: category.rawValue,
+                        title: category.rawValue,
+                        isSelected: viewModel.selectedCategory == category
+                    )
+                },
+                onSelect: { selectedRaw in
+                    if let category = SeriesCategory(rawValue: selectedRaw) {
+                        viewModel.selectedCategory = category
+                    }
+                }
+            ),
             onSelectItem: { model in
                 selectedSeriesModel = model
             },
@@ -191,7 +207,39 @@ struct SeriesView: View {
                 }
             },
             emptyStateBuilder: {
-                EmptyView()
+                if viewModel.isLoading {
+                    ProgressView()
+                        .scaleEffect(1.4)
+                        .tint(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ContentUnavailableView {
+                        Label(
+                            viewModel.error != nil ? "Unable to Load Series" : "No Series Available",
+                            systemImage: viewModel.error != nil ? "wifi.exclamationmark" : "tv"
+                        )
+                    } description: {
+                        Text(viewModel.error ?? "Check your network connection or TMDB API key in Settings.")
+                    } actions: {
+                        AuraFocusableButton {
+                            Task {
+                                await viewModel.loadSeries(force: true)
+                            }
+                        } label: { isFocused in
+                            Label("Retry", systemImage: "arrow.clockwise")
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk : .white)
+                                .padding(.horizontal, 34)
+                                .padding(.vertical, 16)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(isFocused ? Color.white : AuraColorSystem.charcoalCardSurface)
+                                )
+                        }
+                        .accessibilityIdentifier("series-retry-button")
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         )
         .navigationDestination(item: $selectedSeriesModel) { model in

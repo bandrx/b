@@ -43,6 +43,7 @@ private struct WatchlistDisplayMetadata: Equatable, Sendable {
 }
 
 struct CollectionsView: View {
+    @Environment(\.modelContext) private var modelContext
     @Query(sort: \WatchlistItem.addedDate, order: .reverse) private var watchlist: [WatchlistItem]
     @Query private var historyItems: [WatchHistory]
     @Query private var settingsList: [AppSettings]
@@ -168,11 +169,42 @@ struct CollectionsView: View {
             accessibilityId: "collections-catalog-grid",
             items: models,
             backgroundStyle: backgroundStyle,
+            filterMenu: AuraCatalogFilterMenuConfig(
+                title: catalogPrefs.collectionsSortOrder.rawValue,
+                icon: "arrow.up.arrow.down",
+                options: CollectionsSortOrder.allCases.map { sort in
+                    AuraCatalogFilterOption(
+                        id: sort.rawValue,
+                        title: sort.rawValue,
+                        isSelected: catalogPrefs.collectionsSortOrder == sort
+                    )
+                },
+                onSelect: { selectedRaw in
+                    if let sort = CollectionsSortOrder(rawValue: selectedRaw) {
+                        catalogPrefs.collectionsSortOrder = sort
+                    }
+                }
+            ),
             onSelectItem: { model in
                 selectedCollectionModel = model
             },
-            onContextMenuActions: { _ in
-                [
+            onContextMenuActions: { model in
+                let key = CustomArtwork.makeKey(tmdbId: model.tmdbId, mediaType: model.mediaType)
+                let isWatched = watchedKeys.contains(key)
+                return [
+                    AuraCardMenuAction(
+                        title: "Remove from Watchlist",
+                        systemImage: "bookmark.slash",
+                        isDestructive: true
+                    ) {
+                        removeFromWatchlist(model)
+                    },
+                    AuraCardMenuAction(
+                        title: isWatched ? "Mark as Unwatched" : "Mark as Watched",
+                        systemImage: isWatched ? "circle" : "checkmark.circle"
+                    ) {
+                        toggleCollectionItemWatched(model)
+                    },
                     AuraCardMenuAction(title: "Refresh Library", systemImage: "arrow.clockwise") {
                         AuraLibraryRefreshCoordinator.shared.requestRefresh()
                     }
@@ -238,6 +270,56 @@ struct CollectionsView: View {
         } label: {
             Label("Refresh Library", systemImage: "arrow.clockwise")
         }
+    }
+
+    private func removeFromWatchlist(_ model: AuraCatalogCardModel) {
+        let targetId = model.tmdbId
+        let targetType = model.mediaType
+        let descriptor = FetchDescriptor<WatchlistItem>(
+            predicate: #Predicate<WatchlistItem> { item in
+                item.tmdbId == targetId && item.mediaType == targetType
+            }
+        )
+        if let matches = try? modelContext.fetch(descriptor) {
+            for row in matches {
+                modelContext.delete(row)
+            }
+            try? modelContext.save()
+            NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
+        }
+    }
+
+    private func toggleCollectionItemWatched(_ model: AuraCatalogCardModel) {
+        let targetId = model.tmdbId
+        let targetType = model.mediaType
+        let descriptor = FetchDescriptor<WatchHistory>(
+            predicate: #Predicate<WatchHistory> { item in
+                item.tmdbId == targetId && item.mediaType == targetType
+            }
+        )
+        let existing = (try? modelContext.fetch(descriptor)) ?? []
+        if existing.contains(where: \.isCompleted) {
+            for row in existing {
+                row.isCompleted = false
+                if row.currentTime == 0 { modelContext.delete(row) }
+            }
+        } else if let first = existing.first {
+            first.isCompleted = true
+            first.lastWatched = Date()
+        } else {
+            modelContext.insert(WatchHistory(
+                tmdbId: targetId,
+                mediaType: targetType,
+                title: model.title,
+                posterPath: model.posterPath,
+                backdropPath: model.backdropPath,
+                currentTime: 0,
+                totalDuration: 0,
+                isCompleted: true
+            ))
+        }
+        try? modelContext.save()
+        NotificationCenter.default.post(name: .auraLibraryStateDidChange, object: nil)
     }
 
     private var emptyWatchlistView: some View {

@@ -959,6 +959,8 @@ private struct PlayerChromeHostView: View {
             withAnimation(AuraFocusStyle.overlaySpring) { viewModel.dismissHUDPopover(defaultControl: .subtitles) }
         } else if viewModel.showOptionsMenu {
             withAnimation(AuraFocusStyle.overlaySpring) { viewModel.dismissHUDPopover(defaultControl: .chapters) }
+        } else if viewModel.showAirPlayPicker {
+            withAnimation(AuraFocusStyle.overlaySpring) { viewModel.dismissHUDPopover(defaultControl: .audio) }
         } else if viewModel.showInfoPanel {
             withAnimation(AuraFocusStyle.overlaySpring) { viewModel.dismissHUDPopover(defaultControl: .info) }
         } else if viewModel.showUpNextOverlay && !viewModel.isHUDVisible {

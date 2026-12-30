@@ -90,6 +90,38 @@ struct StreamEvaluation: Sendable, Equatable {
             return 40 + dynamicRangeTier.rawValue // 40..43
         }
     }
+
+    func resolvedDisplayTierRank(
+        allowDolbyVisionOnly: Bool,
+        preferredResolution: StreamResolution?
+    ) -> Int {
+        if isIncompatibleDolbyVisionOnly && !allowDolbyVisionOnly {
+            return 999
+        }
+        let drOffset = (isIncompatibleDolbyVisionOnly && allowDolbyVisionOnly) ? 0 : dynamicRangeTier.rawValue
+        let resBase: Int = {
+            if let preferredResolution {
+                if resolution == preferredResolution {
+                    return 0
+                }
+                switch resolution {
+                case .uhd4k: return 10
+                case .fhd1080p: return 20
+                case .hd720p: return 30
+                case .sd480p: return 40
+                case .unknown: return 50
+                }
+            }
+            switch resolution {
+            case .uhd4k: return 0
+            case .fhd1080p: return 10
+            case .hd720p: return 20
+            case .sd480p: return 30
+            case .unknown: return 40
+            }
+        }()
+        return resBase + drOffset
+    }
 }
 
 struct StreamAutoSelector: Sendable {
@@ -239,20 +271,44 @@ struct StreamAutoSelector: Sendable {
 
     // MARK: - Selection & Ranking
 
-    /// Returns ranked playable streams matching the 4K HDR10+ / HLG display ladder.
-    /// When `includeIncompatibleDVFallback` is `false` (default for Auto-Play), DV-only streams
-    /// (Profile 5 / bare DV without HDR10 fallback) are excluded so they cannot produce tinted playback.
+    static func parsedPreferredResolution(from preferredQuality: String?) -> StreamResolution? {
+        guard let raw = preferredQuality?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+              !raw.isEmpty else {
+            return nil
+        }
+        if raw.contains("4K") || raw.contains("2160") || raw.contains("UHD") {
+            return .uhd4k
+        }
+        if raw.contains("1080") || raw.contains("FHD") {
+            return .fhd1080p
+        }
+        if raw.contains("720") || raw.contains("HD") {
+            return .hd720p
+        }
+        if raw.contains("480") || raw.contains("SD") {
+            return .sd480p
+        }
+        return nil
+    }
+
+    /// Returns ranked playable streams honoring `allowDolbyVisionOnly` (for DV-capable displays)
+    /// and `preferredQuality` (e.g. `"4K"`, `"1080p"`, `"720p"`).
+    /// Defaults (`allowDolbyVisionOnly: false, preferredQuality: nil`) preserve the strict
+    /// 4K HDR10+ / HLG ladder where DV-only Profile 5 streams are excluded from auto-play.
     static func rankedCandidates(
         from streams: [StremioStream],
-        includeIncompatibleDVFallback: Bool = false
+        includeIncompatibleDVFallback: Bool = false,
+        allowDolbyVisionOnly: Bool = false,
+        preferredQuality: String? = nil
     ) -> [StremioStream] {
+        let preferredResolution = parsedPreferredResolution(from: preferredQuality)
         var evaluated: [(stream: StremioStream, eval: StreamEvaluation)] = []
         evaluated.reserveCapacity(streams.count)
 
         for (index, stream) in streams.enumerated() {
             let eval = evaluate(stream, originalIndex: index)
             guard eval.isPlayable else { continue }
-            if !includeIncompatibleDVFallback && eval.isIncompatibleDolbyVisionOnly {
+            if !includeIncompatibleDVFallback && !allowDolbyVisionOnly && eval.isIncompatibleDolbyVisionOnly {
                 continue
             }
             evaluated.append((stream, eval))
@@ -260,14 +316,28 @@ struct StreamAutoSelector: Sendable {
 
         return evaluated
             .sorted { lhs, rhs in
-                compareEvaluations(lhs.eval, rhs.eval)
+                compareEvaluations(
+                    lhs.eval,
+                    rhs.eval,
+                    allowDolbyVisionOnly: allowDolbyVisionOnly,
+                    preferredResolution: preferredResolution
+                )
             }
             .map(\.stream)
     }
 
     /// Selects the single highest-ranked compatible stream for auto-play.
-    static func selectBestStream(from streams: [StremioStream]) -> StremioStream? {
-        rankedCandidates(from: streams, includeIncompatibleDVFallback: false).first
+    static func selectBestStream(
+        from streams: [StremioStream],
+        allowDolbyVisionOnly: Bool = false,
+        preferredQuality: String? = nil
+    ) -> StremioStream? {
+        rankedCandidates(
+            from: streams,
+            includeIncompatibleDVFallback: false,
+            allowDolbyVisionOnly: allowDolbyVisionOnly,
+            preferredQuality: preferredQuality
+        ).first
     }
 
     /// Returns the next ranked fallback candidate after failed stream IDs/URLs are excluded.
@@ -288,9 +358,14 @@ struct StreamAutoSelector: Sendable {
         }
     }
 
-    private static func compareEvaluations(_ a: StreamEvaluation, _ b: StreamEvaluation) -> Bool {
-        // 1. Compatible streams always precede DV-only incompatible streams
-        if a.isIncompatibleDolbyVisionOnly != b.isIncompatibleDolbyVisionOnly {
+    private static func compareEvaluations(
+        _ a: StreamEvaluation,
+        _ b: StreamEvaluation,
+        allowDolbyVisionOnly: Bool = false,
+        preferredResolution: StreamResolution? = nil
+    ) -> Bool {
+        // 1. On non-DV displays, compatible streams always precede DV-only incompatible streams
+        if !allowDolbyVisionOnly && a.isIncompatibleDolbyVisionOnly != b.isIncompatibleDolbyVisionOnly {
             return !a.isIncompatibleDolbyVisionOnly
         }
 
@@ -299,9 +374,11 @@ struct StreamAutoSelector: Sendable {
             return a.cacheAvailability < b.cacheAvailability
         }
 
-        // 3. Resolution + Display HDR Ladder (4K HDR10+ > HDR10 > HLG > SDR > 1080p > remaining)
-        if a.displayTierRank != b.displayTierRank {
-            return a.displayTierRank < b.displayTierRank
+        // 3. Resolution + Display HDR Ladder honoring preferredQuality & Dolby Vision capability
+        let rankA = a.resolvedDisplayTierRank(allowDolbyVisionOnly: allowDolbyVisionOnly, preferredResolution: preferredResolution)
+        let rankB = b.resolvedDisplayTierRank(allowDolbyVisionOnly: allowDolbyVisionOnly, preferredResolution: preferredResolution)
+        if rankA != rankB {
+            return rankA < rankB
         }
 
         // 4. Source Quality within tier (Remux > BluRay > WEB-DL > WEBRip > Other)

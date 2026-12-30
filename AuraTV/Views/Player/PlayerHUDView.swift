@@ -1,4 +1,6 @@
 import SwiftUI
+import AVKit
+import UIKit
 import UIKit
 
 // MARK: - Player HUD View (Zero-Blast-Radius 10-Foot tvOS HUD + Isolated Timeline & Menus)
@@ -52,6 +54,11 @@ struct PlayerHUDView: View {
                 InfoPanelPopover(viewModel: viewModel)
                     .transition(popoverTransition)
             }
+
+            if viewModel.showAirPlayPicker {
+                AirPlayRoutePickerPopover(viewModel: viewModel)
+                    .transition(popoverTransition)
+            }
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
@@ -61,7 +68,7 @@ struct PlayerHUDView: View {
         }
         .onChange(of: focusedControl) { oldControl, control in
             let wasOnNativeMenuTrigger = (oldControl == .subtitles || oldControl == .audio || oldControl == .chapters)
-            let hasCustomModal = viewModel.showSubtitlePicker || viewModel.showInfoPanel || viewModel.showSubtitleSyncSheet || viewModel.showSubtitleStyleSheet || viewModel.showSyncToLineSheet || viewModel.showStreamPicker || viewModel.showPostMovieOverlay
+            let hasCustomModal = viewModel.showSubtitlePicker || viewModel.showInfoPanel || viewModel.showAirPlayPicker || viewModel.showSubtitleSyncSheet || viewModel.showSubtitleStyleSheet || viewModel.showSyncToLineSheet || viewModel.showStreamPicker || viewModel.showPostMovieOverlay
             if control == nil && wasOnNativeMenuTrigger && viewModel.isHUDVisible && !hasCustomModal {
                 // Native tvOS Menu moved focus out of the HUD bar into UIKit's presented menu sheet:
                 // keep HUD alive so the 6-second auto-hide timer never collapses the open menu.
@@ -538,6 +545,24 @@ private struct PlayerHUDBottomBar: View {
                         .accessibilityLabel(AuraAudioTrackFormatter.accessibleLabel(for: track))
                     }
                 }
+            }
+
+            Section("Speakers & AirPlay") {
+                Button {
+                    viewModel.lastOpenedModalControl = .audio
+                    viewModel.isNativeMenuInteractionActive = false
+                    viewModel.pauseHUDTimer()
+                    withAnimation(popoverAnimation) {
+                        viewModel.showAirPlayPicker = true
+                        viewModel.showSubtitlePicker = false
+                        viewModel.showInfoPanel = false
+                        viewModel.showAudioPicker = false
+                        viewModel.showOptionsMenu = false
+                    }
+                } label: {
+                    Label("Speakers & AirPlay…", systemImage: "airplayaudio")
+                }
+                .accessibilityIdentifier("audio-airplay-picker")
             }
         } label: {
             let isAudioFocused = focusedControl.wrappedValue == .audio
@@ -1134,6 +1159,111 @@ private struct SubtitlePickerPopover: View {
 }
 
 // MARK: - Source Information Compact Popover (Runtime Media vs Sanitized Source Metadata)
+
+private struct AuraAVRoutePickerRepresentable: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView(frame: CGRect(x: 0, y: 0, width: 72, height: 56))
+        picker.prioritizesVideoDevices = false
+        picker.tintColor = .white
+        picker.activeTintColor = .white
+        picker.backgroundColor = .clear
+        return picker
+    }
+
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+}
+
+private struct AirPlayRoutePickerPopover: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let viewModel: PlayerViewModel
+
+    private enum FocusTarget: Hashable {
+        case picker
+        case done
+    }
+
+    @FocusState private var focusedItem: FocusTarget?
+
+    private var dismissAnimation: Animation? {
+        reduceMotion ? nil : AuraFocusStyle.overlaySpring
+    }
+
+    var body: some View {
+        VStack(alignment: .trailing) {
+            Spacer()
+
+            AuraPlayerMenuContainer(width: 460) {
+                HStack(spacing: 10) {
+                    Image(systemName: "airplayaudio")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.80))
+
+                    Text("Speakers & AirPlay")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 4)
+
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Audio Output Route")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text("Select Apple TV, HomePod, or AirPods")
+                            .font(.system(size: 17, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.64))
+                    }
+
+                    Spacer(minLength: 8)
+
+                    AuraAVRoutePickerRepresentable()
+                        .frame(width: 72, height: 56)
+                        .focused($focusedItem, equals: .picker)
+                        .accessibilityIdentifier("airplay-route-picker-control")
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                )
+
+                AuraPlayerMenuRow(
+                    title: "Done",
+                    centered: true,
+                    isFocused: focusedItem == .done
+                ) {
+                    withAnimation(dismissAnimation) {
+                        viewModel.dismissHUDPopover(defaultControl: .audio)
+                    }
+                }
+                .focused($focusedItem, equals: .done)
+                .accessibilityIdentifier("airplay-picker-done")
+            }
+            .padding(.trailing, 80)
+            .padding(.bottom, 196)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .defaultFocus($focusedItem, .picker)
+        .onAppear {
+            viewModel.pauseHUDTimer()
+            DispatchQueue.main.async {
+                focusedItem = .picker
+            }
+        }
+        .onExitCommand {
+            withAnimation(dismissAnimation) {
+                viewModel.dismissHUDPopover(defaultControl: .audio)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("airplay-route-popover")
+    }
+}
 
 private struct InfoPanelPopover: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

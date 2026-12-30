@@ -100,73 +100,73 @@ struct BackupAppSettingsDTO: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.tmdbApiKey = try c.decode(String.self, forKey: .tmdbApiKey)
-        self.aioStreamsUrl = try c.decode(String.self, forKey: .aioStreamsUrl)
-        self.aioStreamsAdditionalUrls = try c.decode(String.self, forKey: .aioStreamsAdditionalUrls)
-        self.mdblistApiKey = try c.decode(String.self, forKey: .mdblistApiKey)
+        self.tmdbApiKey = try c.decodeIfPresent(String.self, forKey: .tmdbApiKey) ?? ""
+        self.aioStreamsUrl = try c.decodeIfPresent(String.self, forKey: .aioStreamsUrl) ?? ""
+        self.aioStreamsAdditionalUrls = try c.decodeIfPresent(String.self, forKey: .aioStreamsAdditionalUrls) ?? ""
+        self.mdblistApiKey = try c.decodeIfPresent(String.self, forKey: .mdblistApiKey) ?? ""
         self.omdbApiKey = try c.decodeIfPresent(String.self, forKey: .omdbApiKey) ?? ""
-        self.preferredQuality = try c.decode(String.self, forKey: .preferredQuality)
-        self.preferredLanguage = try c.decode(String.self, forKey: .preferredLanguage)
-        self.subtitleLanguage = try c.decode(String.self, forKey: .subtitleLanguage)
+        self.preferredQuality = try c.decodeIfPresent(String.self, forKey: .preferredQuality) ?? "4K"
+        self.preferredLanguage = try c.decodeIfPresent(String.self, forKey: .preferredLanguage) ?? "en"
+        self.subtitleLanguage = try c.decodeIfPresent(String.self, forKey: .subtitleLanguage) ?? "ar"
 
-        self.subdlApiKey = try c.decode(String.self, forKey: .subdlApiKey)
-        self.openSubtitlesApiKey = try c.decode(String.self, forKey: .openSubtitlesApiKey)
-        self.subtitleFontSize = try c.decode(Double.self, forKey: .subtitleFontSize)
-        self.subtitleFontWeight = try c.decode(String.self, forKey: .subtitleFontWeight)
-        self.subtitleFontName = try c.decode(String.self, forKey: .subtitleFontName)
-        self.subtitleTextColor = try c.decode(String.self, forKey: .subtitleTextColor)
-        self.subtitleTextOpacity = try c.decode(Double.self, forKey: .subtitleTextOpacity)
-        self.subtitleBackgroundOpacity = try c.decode(Double.self, forKey: .subtitleBackgroundOpacity)
-        self.subtitleBottomOffset = try c.decode(Double.self, forKey: .subtitleBottomOffset)
-        self.fixArabicRTL = try c.decode(Bool.self, forKey: .fixArabicRTL)
-        self.fixReversedPunctuation = try c.decode(Bool.self, forKey: .fixReversedPunctuation)
-        self.autoSyncSubtitles = try c.decode(Bool.self, forKey: .autoSyncSubtitles)
-        self.subtitleAutoMode = try c.decode(String.self, forKey: .subtitleAutoMode)
-        self.secondarySubtitleLanguage = try c.decode(String.self, forKey: .secondarySubtitleLanguage)
+        self.subdlApiKey = try c.decodeIfPresent(String.self, forKey: .subdlApiKey) ?? ""
+        self.openSubtitlesApiKey = try c.decodeIfPresent(String.self, forKey: .openSubtitlesApiKey) ?? ""
+        self.subtitleFontSize = try c.decodeIfPresent(Double.self, forKey: .subtitleFontSize) ?? 58
+        self.subtitleFontWeight = try c.decodeIfPresent(String.self, forKey: .subtitleFontWeight) ?? "Medium"
+        self.subtitleFontName = try c.decodeIfPresent(String.self, forKey: .subtitleFontName) ?? SubtitleStyle.defaultFontName
+        self.subtitleTextColor = try c.decodeIfPresent(String.self, forKey: .subtitleTextColor) ?? "White"
+        self.subtitleTextOpacity = try c.decodeIfPresent(Double.self, forKey: .subtitleTextOpacity) ?? 1.0
+        self.subtitleBackgroundOpacity = try c.decodeIfPresent(Double.self, forKey: .subtitleBackgroundOpacity) ?? 0.0
+        self.subtitleBottomOffset = try c.decodeIfPresent(Double.self, forKey: .subtitleBottomOffset) ?? 56
+        self.fixArabicRTL = try c.decodeIfPresent(Bool.self, forKey: .fixArabicRTL) ?? true
+        self.fixReversedPunctuation = try c.decodeIfPresent(Bool.self, forKey: .fixReversedPunctuation) ?? true
+        self.autoSyncSubtitles = try c.decodeIfPresent(Bool.self, forKey: .autoSyncSubtitles) ?? true
+        self.subtitleAutoMode = try c.decodeIfPresent(String.self, forKey: .subtitleAutoMode) ?? "Preferred Languages"
+        self.secondarySubtitleLanguage = try c.decodeIfPresent(String.self, forKey: .secondarySubtitleLanguage) ?? "en"
 
-        self.aiTranslationEnabled = try c.decode(Bool.self, forKey: .aiTranslationEnabled)
-        self.aiTranslationProvider = try c.decode(String.self, forKey: .aiTranslationProvider)
-        self.aiTranslationApiKey = try c.decode(String.self, forKey: .aiTranslationApiKey)
-        self.aiTranslationTargetLanguage = try c.decode(String.self, forKey: .aiTranslationTargetLanguage)
-        self.aiTranslationCustomEndpoint = try c.decode(String.self, forKey: .aiTranslationCustomEndpoint)
-        self.aiTranslationModel = try c.decode(String.self, forKey: .aiTranslationModel)
+        self.aiTranslationEnabled = try c.decodeIfPresent(Bool.self, forKey: .aiTranslationEnabled) ?? false
+        self.aiTranslationProvider = try c.decodeIfPresent(String.self, forKey: .aiTranslationProvider) ?? "OpenAI"
+        self.aiTranslationApiKey = try c.decodeIfPresent(String.self, forKey: .aiTranslationApiKey) ?? ""
+        self.aiTranslationTargetLanguage = try c.decodeIfPresent(String.self, forKey: .aiTranslationTargetLanguage) ?? "ar"
+        self.aiTranslationCustomEndpoint = try c.decodeIfPresent(String.self, forKey: .aiTranslationCustomEndpoint) ?? ""
+        self.aiTranslationModel = try c.decodeIfPresent(String.self, forKey: .aiTranslationModel) ?? ""
 
-        self.resumePlaybackBehavior = try c.decode(String.self, forKey: .resumePlaybackBehavior)
-        self.nextEpisodeBehavior = try c.decode(String.self, forKey: .nextEpisodeBehavior)
-        self.playAtOnce = try c.decode(Bool.self, forKey: .playAtOnce)
+        self.resumePlaybackBehavior = try c.decodeIfPresent(String.self, forKey: .resumePlaybackBehavior) ?? "Resume"
+        self.nextEpisodeBehavior = try c.decodeIfPresent(String.self, forKey: .nextEpisodeBehavior) ?? "Show Overlay"
+        self.playAtOnce = try c.decodeIfPresent(Bool.self, forKey: .playAtOnce) ?? true
         self.autoPlayBestStream = try c.decodeIfPresent(Bool.self, forKey: .autoPlayBestStream) ?? true
         self.dialogueBoostEnabled = try c.decodeIfPresent(Bool.self, forKey: .dialogueBoostEnabled) ?? false
         self.seekPreviewThumbnailsEnabled = try c.decodeIfPresent(Bool.self, forKey: .seekPreviewThumbnailsEnabled) ?? true
-        self.playerEngineName = try c.decode(String.self, forKey: .playerEngineName)
-        self.audioOutputMode = try c.decode(String.self, forKey: .audioOutputMode)
-        self.dolbyVisionEnabled = try c.decode(Bool.self, forKey: .dolbyVisionEnabled)
-        self.dolbyVisionP7ToHDR10Fallback = try c.decode(Bool.self, forKey: .dolbyVisionP7ToHDR10Fallback)
-        self.hdrEnabled = try c.decode(Bool.self, forKey: .hdrEnabled)
-        self.matchContentFrameRate = try c.decode(Bool.self, forKey: .matchContentFrameRate)
-        self.losslessMultichannelAudio = try c.decode(Bool.self, forKey: .losslessMultichannelAudio)
-        self.objectAudioEnabled = try c.decode(Bool.self, forKey: .objectAudioEnabled)
-        self.seekCacheEnabled = try c.decode(Bool.self, forKey: .seekCacheEnabled)
+        self.playerEngineName = try c.decodeIfPresent(String.self, forKey: .playerEngineName) ?? "AetherEngine"
+        self.audioOutputMode = try c.decodeIfPresent(String.self, forKey: .audioOutputMode) ?? "Dolby Digital Plus 5.1"
+        self.dolbyVisionEnabled = try c.decodeIfPresent(Bool.self, forKey: .dolbyVisionEnabled) ?? true
+        self.dolbyVisionP7ToHDR10Fallback = try c.decodeIfPresent(Bool.self, forKey: .dolbyVisionP7ToHDR10Fallback) ?? true
+        self.hdrEnabled = try c.decodeIfPresent(Bool.self, forKey: .hdrEnabled) ?? true
+        self.matchContentFrameRate = try c.decodeIfPresent(Bool.self, forKey: .matchContentFrameRate) ?? true
+        self.losslessMultichannelAudio = try c.decodeIfPresent(Bool.self, forKey: .losslessMultichannelAudio) ?? true
+        self.objectAudioEnabled = try c.decodeIfPresent(Bool.self, forKey: .objectAudioEnabled) ?? true
+        self.seekCacheEnabled = try c.decodeIfPresent(Bool.self, forKey: .seekCacheEnabled) ?? true
         self.sessionCacheLimitGB = try c.decodeIfPresent(Int.self, forKey: .sessionCacheLimitGB) ?? 2
-        self.bufferAheadMode = try c.decode(String.self, forKey: .bufferAheadMode)
-        self.rewindOnResumeSeconds = try c.decode(Int.self, forKey: .rewindOnResumeSeconds)
-        self.audioSyncOffsetMs = try c.decode(Int.self, forKey: .audioSyncOffsetMs)
-        self.externalPlayer = try c.decode(String.self, forKey: .externalPlayer)
+        self.bufferAheadMode = try c.decodeIfPresent(String.self, forKey: .bufferAheadMode) ?? "Standard"
+        self.rewindOnResumeSeconds = try c.decodeIfPresent(Int.self, forKey: .rewindOnResumeSeconds) ?? 5
+        self.audioSyncOffsetMs = try c.decodeIfPresent(Int.self, forKey: .audioSyncOffsetMs) ?? 0
+        self.externalPlayer = try c.decodeIfPresent(String.self, forKey: .externalPlayer) ?? "Built-in AetherEngine"
 
-        self.skipIntroMode = try c.decode(String.self, forKey: .skipIntroMode)
-        self.skipRecapMode = try c.decode(String.self, forKey: .skipRecapMode)
-        self.skipCreditsMode = try c.decode(String.self, forKey: .skipCreditsMode)
-        self.skipDelaySeconds = try c.decode(Int.self, forKey: .skipDelaySeconds)
-        self.useIntroDB = try c.decode(Bool.self, forKey: .useIntroDB)
+        self.skipIntroMode = try c.decodeIfPresent(String.self, forKey: .skipIntroMode) ?? "Show Button"
+        self.skipRecapMode = try c.decodeIfPresent(String.self, forKey: .skipRecapMode) ?? "Show Button"
+        self.skipCreditsMode = try c.decodeIfPresent(String.self, forKey: .skipCreditsMode) ?? "Show Button"
+        self.skipDelaySeconds = try c.decodeIfPresent(Int.self, forKey: .skipDelaySeconds) ?? 8
+        self.useIntroDB = try c.decodeIfPresent(Bool.self, forKey: .useIntroDB) ?? false
 
-        self.homeHeroStyle = try c.decode(String.self, forKey: .homeHeroStyle)
-        self.moviesLayoutStyle = try c.decode(String.self, forKey: .moviesLayoutStyle)
-        self.showWatchedIndicators = try c.decode(Bool.self, forKey: .showWatchedIndicators)
-        self.blurUnwatchedEpisodeThumbnails = try c.decode(Bool.self, forKey: .blurUnwatchedEpisodeThumbnails)
-        self.hideUnwatchedEpisodeDescriptions = try c.decode(Bool.self, forKey: .hideUnwatchedEpisodeDescriptions)
-        self.backgroundStyle = try c.decode(String.self, forKey: .backgroundStyle)
-        self.autoPlayMutedTrailers = try c.decode(Bool.self, forKey: .autoPlayMutedTrailers)
-        self.includeLogosInHome = try c.decode(Bool.self, forKey: .includeLogosInHome)
-        self.preferredArtworkLanguage = try c.decode(String.self, forKey: .preferredArtworkLanguage)
+        self.homeHeroStyle = try c.decodeIfPresent(String.self, forKey: .homeHeroStyle) ?? "Ambient"
+        self.moviesLayoutStyle = try c.decodeIfPresent(String.self, forKey: .moviesLayoutStyle) ?? "Grid"
+        self.showWatchedIndicators = try c.decodeIfPresent(Bool.self, forKey: .showWatchedIndicators) ?? true
+        self.blurUnwatchedEpisodeThumbnails = try c.decodeIfPresent(Bool.self, forKey: .blurUnwatchedEpisodeThumbnails) ?? false
+        self.hideUnwatchedEpisodeDescriptions = try c.decodeIfPresent(Bool.self, forKey: .hideUnwatchedEpisodeDescriptions) ?? false
+        self.backgroundStyle = try c.decodeIfPresent(String.self, forKey: .backgroundStyle) ?? "Soft Glow"
+        self.autoPlayMutedTrailers = try c.decodeIfPresent(Bool.self, forKey: .autoPlayMutedTrailers) ?? true
+        self.includeLogosInHome = try c.decodeIfPresent(Bool.self, forKey: .includeLogosInHome) ?? true
+        self.preferredArtworkLanguage = try c.decodeIfPresent(String.self, forKey: .preferredArtworkLanguage) ?? "English"
         self.showHomeTVShowsRow = try c.decodeIfPresent(Bool.self, forKey: .showHomeTVShowsRow) ?? true
         self.showHomeMoviesRow = try c.decodeIfPresent(Bool.self, forKey: .showHomeMoviesRow) ?? true
         self.homeRowOrder = try c.decodeIfPresent([String].self, forKey: .homeRowOrder) ?? []
@@ -875,5 +875,24 @@ enum AuraBackupService {
         }
 
         return try restoreSnapshot(snapshot, context: context, defaults: defaults)
+    }
+
+    /// Snapshots SwiftData models on `@MainActor`, then runs JSON serialization off `@MainActor`.
+    @MainActor
+    static func exportJSONDataAsync(
+        context: ModelContext,
+        defaults: UserDefaults = .standard,
+        includeCredentials: Bool = false,
+        credentialStore: AuraCredentialStorage = AuraKeychainStore.shared
+    ) async throws -> Data {
+        let snapshot = createSnapshot(
+            context: context,
+            defaults: defaults,
+            includeCredentials: includeCredentials,
+            credentialStore: credentialStore
+        )
+        return try await AuraBackgroundWork.run(priority: .userInitiated) {
+            try AuraBackupService.encodeSnapshot(snapshot)
+        }
     }
 }

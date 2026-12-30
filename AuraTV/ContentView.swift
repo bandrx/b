@@ -351,10 +351,32 @@ struct ContentView: View {
         .onOpenURL { url in
             guard let destination = Self.parseDeepLinkDestination(url) else { return }
             Self.logger.notice("Opening Top Shelf deep link: \(destination.mediaType, privacy: .public) id=\(destination.tmdbId) autoPlay=\(destination.autoPlay)")
+            let hadActiveModal = showDirectPlayer
+                || deepLinkDestination != nil
+                || navMemory.pendingContextNavigation != nil
+                || navMemory.pendingAddonNavigation != nil
+            if isSidebarExpanded {
+                isSidebarExpanded = false
+            }
+            if showDirectPlayer {
+                showDirectPlayer = false
+                directPlayerViewModel = nil
+            }
+            navMemory.pendingContextNavigation = nil
+            navMemory.pendingAddonNavigation = nil
             if case .standard = launchMode {
                 selectedTab = .home
             }
-            deepLinkDestination = destination
+            if hadActiveModal {
+                deepLinkDestination = nil
+                Task { @MainActor in
+                    await Task.yield()
+                    try? await Task.sleep(for: .milliseconds(250))
+                    deepLinkDestination = destination
+                }
+            } else {
+                deepLinkDestination = destination
+            }
         }
         .sheet(item: $deepLinkDestination) { dest in
             NavigationStack {

@@ -889,13 +889,14 @@ final class PlayerViewModel {
     var showSubtitlePicker: Bool = false
     var showOptionsMenu: Bool = false
     var showInfoPanel: Bool = false
+    var showAirPlayPicker: Bool = false
     var isNativeMenuInteractionActive: Bool = false
     var requestedHUDFocusControl: HUDFocusTarget?
     var focusRestoreNonce: UInt = 0
     @ObservationIgnored var lastOpenedModalControl: HUDFocusTarget?
 
     var hasActiveModalOverlay: Bool {
-        showAudioPicker || showSubtitlePicker || showOptionsMenu || showInfoPanel || isNativeMenuInteractionActive || showSubtitleSyncSheet || showSubtitleStyleSheet || showSyncToLineSheet || showStreamPicker || showPostMovieOverlay
+        showAudioPicker || showSubtitlePicker || showOptionsMenu || showInfoPanel || showAirPlayPicker || isNativeMenuInteractionActive || showSubtitleSyncSheet || showSubtitleStyleSheet || showSyncToLineSheet || showStreamPicker || showPostMovieOverlay
     }
 
     @MainActor
@@ -938,6 +939,8 @@ final class PlayerViewModel {
         if showSubtitlePicker { showSubtitlePicker = false }
         if showOptionsMenu { showOptionsMenu = false }
         if showInfoPanel { showInfoPanel = false }
+        if showAirPlayPicker { showAirPlayPicker = false }
+        if isNativeMenuInteractionActive { isNativeMenuInteractionActive = false }
         requestedHUDFocusControl = target
         focusRestoreNonce &+= 1
         resetHUDTimer()
@@ -1208,7 +1211,11 @@ final class PlayerViewModel {
         self.exitConfirmationMessage = nil
         self.imdbId = imdbId
         self.availableStreams = availableStreams
-        self.rankedFallbackStreams = rankedStreams ?? StreamAutoSelector.rankedCandidates(from: availableStreams)
+        self.rankedFallbackStreams = rankedStreams ?? StreamAutoSelector.rankedCandidates(
+            from: availableStreams,
+            allowDolbyVisionOnly: dolbyVisionEnabled,
+            preferredQuality: preferredQuality
+        )
         self.failedStreamIdentifiers.removeAll()
         self.autoFallbackAttemptsCount = 0
         self.selectedStream = selectedStream
@@ -1435,7 +1442,11 @@ final class PlayerViewModel {
                 guard !Task.isCancelled else { return }
 
                 self.availableStreams = fetched
-                let ranked = StreamAutoSelector.rankedCandidates(from: fetched)
+                let ranked = StreamAutoSelector.rankedCandidates(
+                    from: fetched,
+                    allowDolbyVisionOnly: self.dolbyVisionEnabled,
+                    preferredQuality: quality
+                )
                 self.rankedFallbackStreams = ranked
 
                 if let winner = self.pickWinningAutoStream(from: fetched),
@@ -1467,13 +1478,21 @@ final class PlayerViewModel {
         if playAtOnceEnabled && !autoPlayBestStream {
             return streams.first(where: { ($0.url?.isEmpty == false) })
         }
-        return StreamAutoSelector.selectBestStream(from: streams)
+        return StreamAutoSelector.selectBestStream(
+            from: streams,
+            allowDolbyVisionOnly: dolbyVisionEnabled,
+            preferredQuality: preferredQuality
+        )
     }
 
     @MainActor
     private func activateResolvedStream(_ stream: StremioStream, url: URL, allStreams: [StremioStream]) {
         self.availableStreams = allStreams
-        self.rankedFallbackStreams = StreamAutoSelector.rankedCandidates(from: allStreams)
+        self.rankedFallbackStreams = StreamAutoSelector.rankedCandidates(
+            from: allStreams,
+            allowDolbyVisionOnly: dolbyVisionEnabled,
+            preferredQuality: preferredQuality
+        )
         self.selectedStream = stream
         self.streamResolutionLabel = stream.parsedInfo.resolution.displayName
         self.isResolvingStreams = false
@@ -2086,7 +2105,11 @@ final class PlayerViewModel {
             guard !Task.isCancelled else { return }
             if !fetched.isEmpty {
                 self.availableStreams = fetched
-                self.rankedFallbackStreams = StreamAutoSelector.rankedCandidates(from: fetched)
+                self.rankedFallbackStreams = StreamAutoSelector.rankedCandidates(
+                    from: fetched,
+                    allowDolbyVisionOnly: self.dolbyVisionEnabled,
+                    preferredQuality: quality
+                )
             }
         }
     }
@@ -2108,7 +2131,11 @@ final class PlayerViewModel {
         }
 
         let candidatePool = rankedFallbackStreams.isEmpty
-            ? StreamAutoSelector.rankedCandidates(from: availableStreams)
+            ? StreamAutoSelector.rankedCandidates(
+                from: availableStreams,
+                allowDolbyVisionOnly: dolbyVisionEnabled,
+                preferredQuality: preferredQuality
+            )
             : rankedFallbackStreams
 
         let resumeTimestamp = max(rawCurrentTime, resumeFromTime)
@@ -2717,6 +2744,7 @@ final class PlayerViewModel {
         if showSubtitlePicker { showSubtitlePicker = false }
         if showOptionsMenu { showOptionsMenu = false }
         if showInfoPanel { showInfoPanel = false }
+        if showAirPlayPicker { showAirPlayPicker = false }
         if isNativeMenuInteractionActive { isNativeMenuInteractionActive = false }
         refreshSubtitleHUDShift()
     }
@@ -3069,8 +3097,16 @@ final class PlayerViewModel {
                 }
                 guard !Task.isCancelled, let self,
                       self.seasonNumber != targetSeason || self.episodeNumber != targetEpisode else { return }
-                let ranked = StreamAutoSelector.rankedCandidates(from: streams)
-                if let best = StreamAutoSelector.selectBestStream(from: ranked) ?? ranked.first,
+                let ranked = StreamAutoSelector.rankedCandidates(
+                    from: streams,
+                    allowDolbyVisionOnly: self.dolbyVisionEnabled,
+                    preferredQuality: quality
+                )
+                if let best = StreamAutoSelector.selectBestStream(
+                    from: ranked,
+                    allowDolbyVisionOnly: self.dolbyVisionEnabled,
+                    preferredQuality: quality
+                ) ?? ranked.first,
                    let urlStr = best.url,
                    let resolvedURL = URL(string: urlStr) {
                     self.prefetchedNextEpisode = PrefetchedNextEpisodeResult(

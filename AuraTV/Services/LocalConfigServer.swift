@@ -467,7 +467,7 @@ final class LocalConfigServer {
                 return Self.jsonResponse(status: 503, ok: false, key: "error", value: "Storage unavailable.", extraHeaders: ["X-AuraTV-Next-Nonce": nextNonce])
             }
             do {
-                let jsonData = try AuraBackupService.exportJSONData(
+                let jsonData = try await AuraBackupService.exportJSONDataAsync(
                     context: context,
                     defaults: backupDefaults,
                     includeCredentials: false
