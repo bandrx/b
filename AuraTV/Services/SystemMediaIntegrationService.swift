@@ -122,8 +122,15 @@ enum AuraDisplayCriteriaMapper {
 enum AuraAudioSessionCoordinator {
     static func configurePlaybackSession() {
         let session = AVAudioSession.sharedInstance()
-        if session.category != .playback || session.mode != .moviePlayback || session.routeSharingPolicy != .longFormVideo {
-            try? session.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo, options: [])
+        #if os(iOS)
+        let targetPolicy: AVAudioSession.RouteSharingPolicy = .longFormVideo
+        #else
+        // AVAudioSession.RouteSharingPolicy.longFormVideo is unavailable in the tvOS SDK;
+        // .longFormAudio is the tvOS-supported route-sharing policy for AirPlay 2 / HomePod / AirPods playback.
+        let targetPolicy: AVAudioSession.RouteSharingPolicy = .longFormAudio
+        #endif
+        if session.category != .playback || session.mode != .moviePlayback || session.routeSharingPolicy != targetPolicy {
+            try? session.setCategory(.playback, mode: .moviePlayback, policy: targetPolicy, options: [])
         }
         try? session.setSupportsMultichannelContent(true)
         try? session.setActive(true)
