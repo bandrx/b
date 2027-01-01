@@ -1773,12 +1773,12 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
 
     func applyScrollParallax(offset: CGFloat) {
         let clamped = max(0, offset)
-        let progress = min(clamped / 380.0, 1.0)
+        let progress = min(clamped / 640.0, 0.86)
         charcoalDimOverlay.alpha = progress
         if UIAccessibility.isReduceMotionEnabled {
             parallaxContainer.transform = .identity
         } else {
-            parallaxContainer.transform = CGAffineTransform(translationX: 0, y: min(clamped, 500) * 0.28)
+            parallaxContainer.transform = CGAffineTransform(translationX: 0, y: min(clamped, 500) * 0.24)
         }
     }
 }
@@ -1787,6 +1787,7 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
 private final class AuraHomeCollectionView: UICollectionView {
     weak var explicitPreferredFocusView: UIView?
     var pendingPreferredFocusIndexPath: IndexPath?
+    var onFocusEnteredHeroCell: (() -> Void)?
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
         if let explicit = explicitPreferredFocusView,
@@ -1814,6 +1815,10 @@ private final class AuraHomeCollectionView: UICollectionView {
         if let next = context.nextFocusedView, next.isDescendant(of: self) {
             explicitPreferredFocusView = nil
             pendingPreferredFocusIndexPath = nil
+            if let heroCell = cellForItem(at: IndexPath(item: 0, section: 0)) as? AuraHomeHeroSectionCell,
+               next.isDescendant(of: heroCell) {
+                onFocusEnteredHeroCell?()
+            }
         }
     }
 }
@@ -1860,6 +1865,7 @@ private struct AuraUnifiedHomeCollectionView: UIViewRepresentable {
         var onBlurCard: (AuraParallaxCardItem) -> Void = { _ in }
         var onContextMenu: (AuraParallaxCardItem) -> [AuraCardMenuAction] = { _ in [] }
 
+        weak var collectionViewRef: AuraHomeCollectionView?
         var dataSource: UICollectionViewDiffableDataSource<String, String>?
         var lastSnapshotSignature: String = ""
         var lastLayoutSignature: String = ""
@@ -1868,6 +1874,15 @@ private struct AuraUnifiedHomeCollectionView: UIViewRepresentable {
         var lastMoveDownTick: Int = 0
         var requestedFocusIndexPath: IndexPath?
         var focusedSectionIndex: Int = 0
+
+        /// Computes a clean top-aligned vertical offset for the first shelf below the Hero
+        /// so `Continue Watching` sits right beneath the top margin with zero giant empty black gap.
+        func firstShelfScrollOffsetY(in collectionView: UICollectionView) -> CGFloat {
+            guard hasHero else { return 0 }
+            let desiredY = max(0, heroHeight - 48)
+            let maxY = max(0, collectionView.contentSize.height + collectionView.contentInset.bottom - collectionView.bounds.height)
+            return min(desiredY, maxY)
+        }
 
         func makeDataSource(for collectionView: UICollectionView) -> UICollectionViewDiffableDataSource<String, String> {
             let ds = UICollectionViewDiffableDataSource<String, String>(collectionView: collectionView) { [weak self] cv, indexPath, itemId in
@@ -1938,7 +1953,15 @@ private struct AuraUnifiedHomeCollectionView: UIViewRepresentable {
                 onFocusChanged: { [weak self] focused in
                     guard let self else { return }
                     if focused {
+                        let previousSection = self.focusedSectionIndex
                         self.focusedSectionIndex = sectionIndex
+                        if self.hasHero && sectionIndex == 1 && previousSection == 0,
+                           let cv = self.collectionViewRef {
+                            let targetY = self.firstShelfScrollOffsetY(in: cv)
+                            if cv.contentOffset.y < targetY - 24 {
+                                cv.setContentOffset(CGPoint(x: 0, y: targetY), animated: !UIAccessibility.isReduceMotionEnabled)
+                            }
+                        }
                         self.onFocusCard(item, sectionId)
                         self.prefetchAheadOfFocus(sectionIndex: sectionIndex, itemIndex: itemIndex)
                     } else {
@@ -2169,6 +2192,15 @@ private struct AuraUnifiedHomeCollectionView: UIViewRepresentable {
         )
         cv.delegate = coord
         cv.prefetchDataSource = coord
+        coord.collectionViewRef = cv
+        cv.onFocusEnteredHeroCell = { [weak coord, weak cv] in
+            guard let coord, let cv else { return }
+            let wasBelowHero = coord.focusedSectionIndex > 0
+            coord.focusedSectionIndex = 0
+            if wasBelowHero && cv.contentOffset.y > 0 {
+                cv.setContentOffset(.zero, animated: !UIAccessibility.isReduceMotionEnabled)
+            }
+        }
         _ = coord.makeDataSource(for: cv)
         return cv
     }
@@ -2293,9 +2325,10 @@ private struct AuraUnifiedHomeCollectionView: UIViewRepresentable {
                 let targetIP = IndexPath(item: 0, section: firstShelfSection)
                 coord.requestedFocusIndexPath = targetIP
                 collectionView.pendingPreferredFocusIndexPath = targetIP
-                collectionView.scrollToItem(
-                    at: targetIP,
-                    at: .centeredVertically,
+                collectionView.layoutIfNeeded()
+                let targetY = coord.firstShelfScrollOffsetY(in: collectionView)
+                collectionView.setContentOffset(
+                    CGPoint(x: 0, y: targetY),
                     animated: !UIAccessibility.isReduceMotionEnabled
                 )
                 collectionView.layoutIfNeeded()
@@ -2324,6 +2357,10 @@ private struct AuraUnifiedHomeCollectionView: UIViewRepresentable {
             collectionView.layoutIfNeeded()
             if targetIP.section == 0 && hasHero {
                 collectionView.setContentOffset(.zero, animated: false)
+            } else if targetIP.section == 1 && hasHero {
+                let targetY = coord.firstShelfScrollOffsetY(in: collectionView)
+                collectionView.setContentOffset(CGPoint(x: 0, y: targetY), animated: false)
+                collectionView.layoutIfNeeded()
             } else {
                 collectionView.scrollToItem(at: targetIP, at: .centeredVertically, animated: false)
                 collectionView.layoutIfNeeded()

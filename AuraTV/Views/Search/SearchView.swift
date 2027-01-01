@@ -788,11 +788,10 @@ private struct AuraCharcoalSearchTextField: UIViewRepresentable {
             background = Self.transparentBackgroundImage
             disabledBackground = Self.transparentBackgroundImage
             backgroundColor = .clear
-            layer.cornerRadius = 14
-            layer.cornerCurve = .continuous
+            layer.cornerRadius = 0
             layer.borderWidth = 0
-            layer.borderColor = UIColor.clear.cgColor
-            layer.backgroundColor = UIColor.clear.cgColor
+            layer.borderColor = nil
+            layer.backgroundColor = nil
             overrideUserInterfaceStyle = .dark
             textColor = UIColor.white.withAlphaComponent(0.95)
             tintColor = .white
@@ -809,15 +808,27 @@ private struct AuraCharcoalSearchTextField: UIViewRepresentable {
         }
 
         override func textRect(forBounds bounds: CGRect) -> CGRect {
-            bounds.insetBy(dx: 14, dy: 0)
+            bounds
         }
 
         override func editingRect(forBounds bounds: CGRect) -> CGRect {
-            bounds.insetBy(dx: 14, dy: 0)
+            bounds
         }
 
         override func placeholderRect(forBounds bounds: CGRect) -> CGRect {
-            bounds.insetBy(dx: 14, dy: 0)
+            bounds
+        }
+
+        override func becomeFirstResponder() -> Bool {
+            let result = super.becomeFirstResponder()
+            stripSystemFocusPlatter()
+            return result
+        }
+
+        override func resignFirstResponder() -> Bool {
+            let result = super.resignFirstResponder()
+            stripSystemFocusPlatter()
+            return result
         }
 
         override func layoutSubviews() {
@@ -826,10 +837,15 @@ private struct AuraCharcoalSearchTextField: UIViewRepresentable {
         }
 
         /// Strips UIKit tvOS's bright-white background/visual-effect chrome inside `UITextField`
-        /// without ever hiding the text editor / label hierarchy so text stays razor-sharp and
-        /// iPhone Continuity Keyboard + Siri Dictation remain 100% functional.
+        /// in all states (idle, focused, and active editing) without ever hiding the text editor /
+        /// label hierarchy so text floats cleanly on `#08080A` and Continuity Keyboard stays intact.
         private func stripSystemFocusPlatter() {
+            borderStyle = .none
             backgroundColor = .clear
+            layer.backgroundColor = nil
+            layer.borderWidth = 0
+            layer.borderColor = nil
+            layer.shadowOpacity = 0
             stripWhiteChrome(in: self)
         }
 
@@ -841,19 +857,22 @@ private struct AuraCharcoalSearchTextField: UIViewRepresentable {
                 }
                 if subview is UIVisualEffectView {
                     subview.backgroundColor = .clear
-                    subview.layer.backgroundColor = UIColor.clear.cgColor
+                    subview.layer.backgroundColor = nil
+                    subview.layer.borderWidth = 0
                     subview.alpha = 0
                     continue
                 }
                 if (typeName.contains("Background") || typeName.contains("Backdrop") || subview is UIImageView) && subview.subviews.isEmpty {
                     subview.backgroundColor = .clear
-                    subview.layer.backgroundColor = UIColor.clear.cgColor
+                    subview.layer.backgroundColor = nil
+                    subview.layer.borderWidth = 0
                     subview.alpha = 0
                     continue
                 }
                 if typeName.contains("Floating") || typeName.contains("Background") {
                     subview.backgroundColor = .clear
-                    subview.layer.backgroundColor = UIColor.clear.cgColor
+                    subview.layer.backgroundColor = nil
+                    subview.layer.borderWidth = 0
                     subview.layer.shadowOpacity = 0
                     stripWhiteChrome(in: subview)
                 }
@@ -866,14 +885,7 @@ private struct AuraCharcoalSearchTextField: UIViewRepresentable {
             stripSystemFocusPlatter()
             coordinator.addCoordinatedAnimations {
                 self.stripSystemFocusPlatter()
-                self.layer.backgroundColor = focused
-                    ? UIColor(red: 20.0 / 255.0, green: 20.0 / 255.0, blue: 24.0 / 255.0, alpha: 0.92).cgColor
-                    : UIColor.clear.cgColor
-                self.layer.borderWidth = focused ? 1.5 : 0
-                self.layer.borderColor = focused
-                    ? UIColor.white.withAlphaComponent(0.32).cgColor
-                    : UIColor.clear.cgColor
-                self.textColor = UIColor.white.withAlphaComponent(focused ? 0.98 : 0.92)
+                self.textColor = UIColor.white.withAlphaComponent(focused ? 1.0 : 0.90)
             }
             onFocusChange?(focused)
         }

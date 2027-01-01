@@ -485,8 +485,8 @@ struct ContentView: View {
                 .allowsHitTesting(!isSidebarExpanded)
 
             if isSidebarExpanded {
-                // Lightweight dimming veil behind floating sidebar with symmetric fade
-                Color.black.opacity(0.46)
+                // Subtle dimming veil so underlying artwork refracts naturally through the Liquid Glass sidebar
+                Color.black.opacity(0.24)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -511,7 +511,7 @@ struct ContentView: View {
                 .transition(
                     reduceMotion
                         ? .opacity
-                        : .move(edge: .leading).combined(with: .opacity)
+                        : .opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading))
                 )
                 .zIndex(11)
             }
@@ -806,7 +806,7 @@ struct ContentView: View {
     #endif
 }
 
-// MARK: - Full-Height Neutral Charcoal SideBar (Zero Live-Blur Thrash, Crisp #111318 Focused Ink)
+// MARK: - Floating tvOS 27.2 Liquid Glass SideBar (Matches Native Apple TV Floating Glass Card Geometry)
 
 private struct AuraFloatingSidebarPanel: View {
     let selectedTab: ContentView.AppTab
@@ -820,7 +820,9 @@ private struct AuraFloatingSidebarPanel: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let panelShape = RoundedRectangle(cornerRadius: AuraDesignMetrics.sidebarCornerRadius, style: .continuous)
+
+        VStack(alignment: .leading, spacing: 8) {
             ForEach(ContentView.AppTab.allCases, id: \.self) { tab in
                 AuraSidebarRowButton(
                     tab: tab,
@@ -833,31 +835,42 @@ private struct AuraFloatingSidebarPanel: View {
                 .focused(focusedTab, equals: tab)
                 .prefersDefaultFocus(tab == selectedTab, in: namespace)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 72)
-        .padding(.bottom, 56)
-        .frame(minWidth: 384, maxWidth: 384, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 20)
+        .frame(width: 340, alignment: .leading)
         .background {
-            // Solid hardware-composited deep neutral charcoal gradient (zero live GPU backdrop blur over 4K HomeView)
-            LinearGradient(
-                stops: [
-                    .init(color: AuraColorSystem.charcoalCanvas.opacity(reduceTransparency ? 1.0 : 0.98), location: 0.0),
-                    .init(color: Color(red: 12.0 / 255.0, green: 12.0 / 255.0, blue: 15.0 / 255.0).opacity(reduceTransparency ? 1.0 : 0.95), location: 1.0)
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
+            if reduceTransparency {
+                panelShape
+                    .fill(AuraColorSystem.reducedTransparencySurface)
+            } else {
+                // Hardware-accelerated tvOS 27.2 Liquid Glass card with neutral charcoal tint
+                panelShape
+                    .fill(AuraColorSystem.charcoalCanvas.opacity(0.28))
+                    .glassEffect(
+                        .regular.tint(AuraColorSystem.charcoalCanvas.opacity(0.42)),
+                        in: panelShape
+                    )
+            }
+        }
+        .overlay {
+            // Subtle specular glass rim matching native tvOS 27.2 floating sidebar chrome
+            panelShape.strokeBorder(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(0.28),
+                        Color.white.opacity(0.09),
+                        Color.white.opacity(0.16)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1.0
             )
-            .ignoresSafeArea()
         }
-        .overlay(alignment: .trailing) {
-            Rectangle()
-                .fill(Color.white.opacity(0.08))
-                .frame(width: 1)
-                .ignoresSafeArea()
-        }
-        .shadow(color: Color.black.opacity(0.72), radius: 32, x: 12, y: 0)
+        .shadow(color: Color.black.opacity(0.48), radius: 28, x: 0, y: 14)
+        .padding(.leading, 52)
+        .padding(.top, 52)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
         .focusScope(namespace)
@@ -883,27 +896,19 @@ private struct AuraSidebarRowButton: View {
     let action: () -> Void
 
     var body: some View {
-        let rowShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let rowShape = Capsule(style: .continuous)
 
         AuraFocusableButton(action: action) { envFocused in
             let activeFocus = envFocused || isFocused
             let inkColor: Color = activeFocus
                 ? AuraColorSystem.focusedDarkInk
-                : (isSelected ? .white : Color.white.opacity(0.84))
-            let badgeFill: Color = activeFocus
-                ? Color.black.opacity(0.10)
-                : (isSelected ? Color.white.opacity(0.14) : Color.white.opacity(0.09))
+                : (isSelected ? .white : Color.white.opacity(0.86))
 
-            HStack(spacing: 18) {
-                ZStack {
-                    Circle()
-                        .fill(badgeFill)
-                        .frame(width: 44, height: 44)
-
-                    Image(systemName: tab.iconName)
-                        .font(.system(size: 21, weight: activeFocus || isSelected ? .semibold : .medium))
-                        .foregroundStyle(inkColor)
-                }
+            HStack(spacing: 16) {
+                Image(systemName: tab.iconName)
+                    .font(.system(size: 22, weight: activeFocus || isSelected ? .semibold : .medium))
+                    .foregroundStyle(inkColor)
+                    .frame(width: 32, height: 32, alignment: .center)
 
                 Text(tab.rawValue)
                     .font(.caption.weight(activeFocus || isSelected ? .semibold : .medium))
@@ -914,18 +919,18 @@ private struct AuraSidebarRowButton: View {
             }
             .environment(\.colorScheme, activeFocus ? .light : .dark)
             .tint(inkColor)
-            .padding(.horizontal, 16)
-            .frame(width: 336, height: 68, alignment: .leading)
+            .padding(.horizontal, 20)
+            .frame(width: 308, height: 64, alignment: .leading)
             .background {
                 if activeFocus {
                     rowShape
                         .fill(Color.white)
-                        .shadow(color: Color.black.opacity(0.38), radius: 12, x: 0, y: 5)
+                        .shadow(color: Color.black.opacity(0.28), radius: 14, x: 0, y: 6)
                 } else if isSelected {
                     rowShape
-                        .fill(AuraColorSystem.charcoalControlPill)
+                        .fill(Color.white.opacity(0.14))
                 } else {
-                    // Preserves full 336x68 hit & accessibility frame while staying visually transparent on the sidebar.
+                    // Preserves full 308x64 hit & accessibility frame (>200pt) while staying visually clear on glass.
                     rowShape
                         .fill(Color.white.opacity(0.001))
                 }

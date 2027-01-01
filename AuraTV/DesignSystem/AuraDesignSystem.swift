@@ -278,7 +278,7 @@ enum AuraDesignMetrics {
     /// Corner radii across cards and floating containers (`18pt` unified Home/Catalog/Detail card radius).
     static let cardCornerRadius: CGFloat = 18
     static let wideCardCornerRadius: CGFloat = 18
-    static let sidebarCornerRadius: CGFloat = 28
+    static let sidebarCornerRadius: CGFloat = 36
 
     /// Top padding inside native safe-area-aware catalog headers (`Home` Spotlight, `Movies`, `Series`, `Collections`)
     /// so controls clear the collapsed tvOS `.sidebarAdaptable` pill (~82pt from screen top) atop the native 60pt top safe area.
