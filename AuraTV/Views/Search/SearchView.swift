@@ -17,8 +17,7 @@ struct SearchView: View {
     @State private var selectedDetailResult: TMDBSearchResult?
     @State private var lastSelectedResultKey: String?
     @State private var lastFocusedKeyId: String = "a"
-    @State private var isHiddenInputActive: Bool = false
-    @State private var keyboardActivateTask: Task<Void, Never>?
+    @State private var isContinuityInputActive: Bool = false
     @State private var keyboardMode: SearchKeyboardMode = .latin
     @FocusState private var focusedItem: SearchFocusTarget?
 
@@ -35,6 +34,7 @@ struct SearchView: View {
     }
 
     enum SearchFocusTarget: Hashable {
+        case queryHeader
         case key(String)
         case clear
         case retry
@@ -88,7 +88,7 @@ struct SearchView: View {
 
     private var isFocusInKeyboardOrTop: Bool {
         switch focusedItem {
-        case .key, .none:
+        case .queryHeader, .key, .none:
             return true
         case .result, .clear, .retry, .recent:
             return false
@@ -161,15 +161,12 @@ struct SearchView: View {
         }
         .onChange(of: selectedDetailResult) { oldValue, newValue in
             if newValue != nil {
-                deactivateHiddenKeyboardInput()
-            } else if oldValue != nil {
-                if let restoreKey = lastSelectedResultKey {
-                    Task { @MainActor in
-                        await Task.yield()
-                        focusedItem = .result(restoreKey)
-                    }
+                isContinuityInputActive = false
+            } else if oldValue != nil, let restoreKey = lastSelectedResultKey {
+                Task { @MainActor in
+                    await Task.yield()
+                    focusedItem = .result(restoreKey)
                 }
-                scheduleHiddenKeyboardActivation()
             }
         }
         .onChange(of: focusedItem) { _, target in
@@ -192,69 +189,84 @@ struct SearchView: View {
         .onAppear {
             viewModel.resumePendingSearchIfNeeded()
             restoreSearchFocusIfAppropriate()
-            scheduleHiddenKeyboardActivation()
         }
         .onChange(of: navMemory.restoreTick(for: "Search")) { _, _ in
             restoreSearchFocusIfAppropriate()
         }
         .onDisappear {
-            deactivateHiddenKeyboardInput()
+            isContinuityInputActive = false
             viewModel.stopPrefetching()
         }
     }
 
-    // MARK: - Frameless Pure-SwiftUI Query Header + Hidden 1x1 UITextField Responder (Auto iPhone Continuity Keyboard)
+    // MARK: - Frameless Pure-SwiftUI Query Header + On-Demand Hidden Responder for iPhone Continuity Keyboard
 
     private var floatingQueryHeader: some View {
         let isEmpty = viewModel.query.isEmpty
-        let hasActiveInput = isHiddenInputActive || isFocusInKeyboardOrTop
 
         return ZStack(alignment: .leading) {
-            // Visually invisible 1x1 UITextField strictly for iPhone Continuity Keyboard / dictation input
+            // Visually invisible 1x1 UITextField activated ONLY on explicit select so tvOS never
+            // auto-pushes its modal _UISystemInputViewController over the custom a-z keyboard.
             AuraHiddenSearchInputResponder(
                 text: Binding(
                     get: { viewModel.query },
                     set: { viewModel.query = $0 }
                 ),
-                shouldBeFirstResponder: isHiddenInputActive
+                shouldBeFirstResponder: isContinuityInputActive,
+                onDidEndEditing: {
+                    isContinuityInputActive = false
+                    focusedItem = .key(lastFocusedKeyId)
+                }
             )
             .frame(width: 1, height: 1)
             .allowsHitTesting(false)
 
-            HStack(spacing: 18) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 32, weight: hasActiveInput ? .semibold : .medium))
-                    .foregroundStyle(hasActiveInput ? Color.white : Color.white.opacity(0.46))
-                    .accessibilityHidden(true)
+            AuraFocusableButton {
+                isContinuityInputActive = true
+            } label: { isFocused in
+                let active = isFocused || isContinuityInputActive || isFocusInKeyboardOrTop
+                HStack(spacing: 18) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 32, weight: active ? .semibold : .medium))
+                        .foregroundStyle(active ? Color.white : Color.white.opacity(0.46))
+                        .accessibilityHidden(true)
 
-                Text(isEmpty ? "Titles, networks, studios, franchises" : viewModel.query)
-                    .font(.system(size: isEmpty ? 26 : 30, weight: isEmpty ? .medium : .semibold))
-                    .foregroundStyle(isEmpty ? Color.white.opacity(0.40) : Color.white.opacity(0.96))
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                    .accessibilityIdentifier("search-query-display")
-                    .accessibilityLabel("Search query")
-                    .accessibilityValue(viewModel.query)
+                    Text(isEmpty ? "Search titles, networks, studios, franchises" : viewModel.query)
+                        .font(.system(size: isEmpty ? 26 : 30, weight: isEmpty ? .medium : .semibold))
+                        .foregroundStyle(
+                            isEmpty
+                                ? Color.white.opacity(isFocused ? 0.72 : 0.40)
+                                : Color.white.opacity(0.98)
+                        )
+                        .lineLimit(1)
+                        .truncationMode(.head)
 
-                Spacer(minLength: 0)
+                    Spacer(minLength: 0)
+
+                    if isFocused {
+                        HStack(spacing: 8) {
+                            Image(systemName: "keyboard")
+                                .font(.system(size: 20, weight: .medium))
+                            Text("iPhone Keyboard")
+                                .font(.system(size: 19, weight: .medium))
+                        }
+                        .foregroundStyle(Color.white.opacity(0.54))
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 54, maxHeight: 54, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .focused($focusedItem, equals: .queryHeader)
+            .onMoveCommand { direction in
+                if direction == .left {
+                    onOpenSidebar?()
+                }
+            }
+            .accessibilityIdentifier("search-query-display")
+            .accessibilityLabel("Search query")
+            .accessibilityValue(viewModel.query)
         }
         .frame(maxWidth: .infinity, minHeight: 54, maxHeight: 54, alignment: .leading)
-    }
-
-    private func scheduleHiddenKeyboardActivation() {
-        keyboardActivateTask?.cancel()
-        keyboardActivateTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled, selectedDetailResult == nil else { return }
-            isHiddenInputActive = true
-        }
-    }
-
-    private func deactivateHiddenKeyboardInput() {
-        keyboardActivateTask?.cancel()
-        keyboardActivateTask = nil
-        isHiddenInputActive = false
     }
 
     // MARK: - Single-Row Horizontal Keyboard (Guaranteed Zero Right-Edge Overflow in 1760pt for EN, AR & 123)
@@ -763,23 +775,17 @@ struct SearchView: View {
     }
 }
 
-// MARK: - Invisible 1x1 UITextField Responder (Auto iPhone Continuity Keyboard & Dictation, ZERO Visual Box)
+// MARK: - Invisible 1x1 UITextField Responder (On-Demand iPhone Continuity Keyboard & Dictation, ZERO Visual Box)
 
 private struct AuraHiddenSearchInputResponder: UIViewRepresentable {
     @Binding var text: String
     let shouldBeFirstResponder: Bool
+    let onDidEndEditing: () -> Void
 
     @MainActor
     final class HiddenSearchUITextField: UITextField {
-        var shouldActivateWhenAttached: Bool = false
-        override var canBecomeFocused: Bool { false }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            if shouldActivateWhenAttached, window != nil, !isFirstResponder {
-                becomeFirstResponder()
-            }
-        }
+        var allowResponderFocus: Bool = false
+        override var canBecomeFocused: Bool { allowResponderFocus }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -797,9 +803,6 @@ private struct AuraHiddenSearchInputResponder: UIViewRepresentable {
             autocapitalizationType = .none
             spellCheckingType = .no
             enablesReturnKeyAutomatically = false
-            // Empty custom inputView prevents tvOS from pushing a full-screen system keyboard modal
-            // over the custom a-z keyboard while still keeping iPhone Continuity Keyboard active.
-            inputView = UIView(frame: .zero)
         }
 
         required init?(coder: NSCoder) {
@@ -829,6 +832,10 @@ private struct AuraHiddenSearchInputResponder: UIViewRepresentable {
             if parent.text != latest {
                 parent.text = latest
             }
+            if let hiddenField = textField as? HiddenSearchUITextField {
+                hiddenField.allowResponderFocus = false
+            }
+            parent.onDidEndEditing()
         }
 
         func textFieldShouldReturn(_ textField: UITextField) -> Bool {
@@ -836,6 +843,7 @@ private struct AuraHiddenSearchInputResponder: UIViewRepresentable {
             if parent.text != latest {
                 parent.text = latest
             }
+            textField.resignFirstResponder()
             return true
         }
     }
@@ -855,18 +863,24 @@ private struct AuraHiddenSearchInputResponder: UIViewRepresentable {
 
     func updateUIView(_ uiView: HiddenSearchUITextField, context: Context) {
         context.coordinator.parent = self
-        uiView.shouldActivateWhenAttached = shouldBeFirstResponder
         if uiView.text != text {
             context.coordinator.isUpdatingFromSwiftUI = true
             uiView.text = text
             context.coordinator.isUpdatingFromSwiftUI = false
         }
         if shouldBeFirstResponder {
+            uiView.allowResponderFocus = true
             if !uiView.isFirstResponder, uiView.window != nil {
-                uiView.becomeFirstResponder()
+                DispatchQueue.main.async {
+                    guard uiView.allowResponderFocus, uiView.window != nil, !uiView.isFirstResponder else { return }
+                    uiView.becomeFirstResponder()
+                }
             }
-        } else if uiView.isFirstResponder {
-            uiView.resignFirstResponder()
+        } else {
+            uiView.allowResponderFocus = false
+            if uiView.isFirstResponder {
+                uiView.resignFirstResponder()
+            }
         }
     }
 }
