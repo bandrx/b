@@ -923,7 +923,7 @@ private struct AuraCharcoalSearchTextField: UIViewRepresentable {
         tf.attributedPlaceholder = NSAttributedString(
             string: placeholder,
             attributes: [
-                .foregroundColor: UIColor.white.withAlphaComponent(0.32),
+                .foregroundColor: UIColor.white.withAlphaComponent(0.48),
                 .font: UIFont.systemFont(ofSize: 26, weight: .medium)
             ]
         )

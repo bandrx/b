@@ -3203,8 +3203,8 @@ private final class AuraCatalogShelfHeaderView: UICollectionReusableView {
         addSubview(titleLabel)
 
         NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: AuraDesignMetrics.screenHorizontalInset),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -AuraDesignMetrics.screenHorizontalInset),
             titleLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2)
         ])
     }
