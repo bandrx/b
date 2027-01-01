@@ -217,6 +217,12 @@ struct SettingsView: View {
             : AuraColorSystem.charcoalCanvas
     }
 
+    private var rootCanvasUIColor: UIColor {
+        viewModel.backgroundStyle == AuraBackgroundStyle.oledBlack.rawValue
+            ? .black
+            : AuraColorSystem.charcoalCanvasUIColor
+    }
+
     var body: some View {
         NavigationStack(path: $navigationPath) {
             ZStack(alignment: .topLeading) {
@@ -225,13 +231,13 @@ struct SettingsView: View {
                 splitViewRootLayout
             }
             .ignoresSafeArea()
-            .containerBackground(rootCanvasColor, for: .navigation)
+            .background(AuraNavigationBackgroundSetter(color: rootCanvasUIColor))
             .onExitCommand {
                 handleMenuExit()
             }
             .navigationDestination(for: SettingsRoute.self) { route in
                 destinationView(for: route)
-                    .containerBackground(rootCanvasColor, for: .navigation)
+                    .background(AuraNavigationBackgroundSetter(color: rootCanvasUIColor))
             }
         }
         .background(rootCanvasColor.ignoresSafeArea())
@@ -1555,6 +1561,56 @@ struct SettingsView: View {
                 showSavedAlert: $showSavedAlert,
                 pendingAddonRemoval: $pendingAddonRemoval
             )
+        }
+    }
+}
+
+// MARK: - UIKit Navigation Background Override (Strict #08080A Across NavigationStack & Pushed Forms)
+
+private struct AuraNavigationBackgroundSetter: UIViewRepresentable {
+    let color: UIColor
+
+    func makeUIView(context: Context) -> BackdropProbeView {
+        let view = BackdropProbeView()
+        view.targetColor = color
+        return view
+    }
+
+    func updateUIView(_ uiView: BackdropProbeView, context: Context) {
+        uiView.targetColor = color
+        uiView.applyBackgroundToAncestors()
+    }
+
+    final class BackdropProbeView: UIView {
+        var targetColor: UIColor = AuraColorSystem.charcoalCanvasUIColor
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            applyBackgroundToAncestors()
+        }
+
+        func applyBackgroundToAncestors() {
+            var responder: UIResponder? = self.next
+            while let current = responder {
+                if let nav = current as? UINavigationController {
+                    nav.view.backgroundColor = targetColor
+                    nav.topViewController?.view.backgroundColor = targetColor
+                    break
+                } else if let vc = current as? UIViewController {
+                    vc.view.backgroundColor = targetColor
+                }
+                responder = current.next
+            }
         }
     }
 }
