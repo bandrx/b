@@ -1698,7 +1698,6 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
     static let reuseIdentifier = "AuraHomeHeroSectionCell"
 
     private let parallaxContainer = UIView()
-    private let charcoalDimOverlay = UIView()
     private var hostingController: UIHostingController<SpotlightCarouselView>?
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
@@ -1725,22 +1724,11 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
         parallaxContainer.clipsToBounds = false
         contentView.addSubview(parallaxContainer)
 
-        charcoalDimOverlay.translatesAutoresizingMaskIntoConstraints = false
-        charcoalDimOverlay.backgroundColor = AuraColorSystem.charcoalCanvasUIColor
-        charcoalDimOverlay.alpha = 0
-        charcoalDimOverlay.isUserInteractionEnabled = false
-        contentView.addSubview(charcoalDimOverlay)
-
         NSLayoutConstraint.activate([
             parallaxContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             parallaxContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             parallaxContainer.topAnchor.constraint(equalTo: contentView.topAnchor),
-            parallaxContainer.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-
-            charcoalDimOverlay.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            charcoalDimOverlay.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            charcoalDimOverlay.topAnchor.constraint(equalTo: contentView.topAnchor),
-            charcoalDimOverlay.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: 2)
+            parallaxContainer.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
         ])
     }
 
@@ -1773,8 +1761,6 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
 
     func applyScrollParallax(offset: CGFloat) {
         let clamped = max(0, offset)
-        let progress = min(clamped / 640.0, 0.86)
-        charcoalDimOverlay.alpha = progress
         if UIAccessibility.isReduceMotionEnabled {
             parallaxContainer.transform = .identity
         } else {

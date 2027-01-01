@@ -17,7 +17,8 @@ struct SearchView: View {
     @State private var selectedDetailResult: TMDBSearchResult?
     @State private var lastSelectedResultKey: String?
     @State private var lastFocusedKeyId: String = "a"
-    @State private var isQueryFieldFocused: Bool = false
+    @State private var isHiddenInputActive: Bool = false
+    @State private var keyboardActivateTask: Task<Void, Never>?
     @State private var keyboardMode: SearchKeyboardMode = .latin
     @FocusState private var focusedItem: SearchFocusTarget?
 
@@ -34,8 +35,6 @@ struct SearchView: View {
     }
 
     enum SearchFocusTarget: Hashable {
-        case backPill
-        case queryField
         case key(String)
         case clear
         case retry
@@ -89,7 +88,7 @@ struct SearchView: View {
 
     private var isFocusInKeyboardOrTop: Bool {
         switch focusedItem {
-        case .queryField, .key, .backPill, .none:
+        case .key, .none:
             return true
         case .result, .clear, .retry, .recent:
             return false
@@ -109,26 +108,10 @@ struct SearchView: View {
             rootCanvasColor.ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 0) {
-                // Top-left '< Q Search' back pill synced with tvOS Menu
-                HStack {
-                    AuraNavigationBackPill(
-                        title: "Search",
-                        systemImage: "magnifyingglass",
-                        accessibilityId: "search-back-pill"
-                    ) {
-                        handleBackAction()
-                    }
-                    .focused($focusedItem, equals: .backPill)
-
-                    Spacer()
-                }
-                .padding(.horizontal, horizontalInset)
-                .padding(.top, 38)
-
-                // Floating magnifying glass + query text directly on charcoal canvas (zero box/border)
+                // Pure frameless magnifying glass + SwiftUI query text directly on #08080A (zero box, zero border, zero top-left badge)
                 floatingQueryHeader
                     .padding(.horizontal, horizontalInset)
-                    .padding(.top, 34)
+                    .padding(.top, 56)
 
                 // Single-row horizontal keyboard + subtle bottom divider
                 keyboardBar
@@ -169,7 +152,7 @@ struct SearchView: View {
             }
         }
         .ignoresSafeArea()
-        .defaultFocus($focusedItem, .queryField)
+        .defaultFocus($focusedItem, .key("a"))
         .onExitCommand {
             handleMenuExit()
         }
@@ -177,11 +160,16 @@ struct SearchView: View {
             detailDestination(for: result)
         }
         .onChange(of: selectedDetailResult) { oldValue, newValue in
-            if oldValue != nil && newValue == nil, let restoreKey = lastSelectedResultKey {
-                Task { @MainActor in
-                    await Task.yield()
-                    focusedItem = .result(restoreKey)
+            if newValue != nil {
+                deactivateHiddenKeyboardInput()
+            } else if oldValue != nil {
+                if let restoreKey = lastSelectedResultKey {
+                    Task { @MainActor in
+                        await Task.yield()
+                        focusedItem = .result(restoreKey)
+                    }
                 }
+                scheduleHiddenKeyboardActivation()
             }
         }
         .onChange(of: focusedItem) { _, target in
@@ -204,51 +192,69 @@ struct SearchView: View {
         .onAppear {
             viewModel.resumePendingSearchIfNeeded()
             restoreSearchFocusIfAppropriate()
+            scheduleHiddenKeyboardActivation()
         }
         .onChange(of: navMemory.restoreTick(for: "Search")) { _, _ in
             restoreSearchFocusIfAppropriate()
         }
         .onDisappear {
+            deactivateHiddenKeyboardInput()
             viewModel.stopPrefetching()
         }
     }
 
-    // MARK: - Frameless Floating Native UITextField Query Header (iPhone Continuity Keyboard & Dictation, ZERO Box/Border)
+    // MARK: - Frameless Pure-SwiftUI Query Header + Hidden 1x1 UITextField Responder (Auto iPhone Continuity Keyboard)
 
     private var floatingQueryHeader: some View {
-        let isFieldFocused = isQueryFieldFocused || (focusedItem == .queryField)
+        let isEmpty = viewModel.query.isEmpty
+        let hasActiveInput = isHiddenInputActive || isFocusInKeyboardOrTop
 
-        return HStack(spacing: 18) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 32, weight: isFieldFocused ? .semibold : .medium))
-                .foregroundStyle(isFieldFocused ? Color.white : Color.white.opacity(0.46))
-                .accessibilityHidden(true)
-
-            AuraCharcoalSearchTextField(
+        return ZStack(alignment: .leading) {
+            // Visually invisible 1x1 UITextField strictly for iPhone Continuity Keyboard / dictation input
+            AuraHiddenSearchInputResponder(
                 text: Binding(
                     get: { viewModel.query },
                     set: { viewModel.query = $0 }
                 ),
-                placeholder: "Titles, networks, studios, franchises",
-                accessibilityId: "search-query-display",
-                onFocusChanged: { focused in
-                    isQueryFieldFocused = focused
-                    if focused && focusedItem != .queryField {
-                        focusedItem = .queryField
-                    }
-                }
+                shouldBeFirstResponder: isHiddenInputActive
             )
-            .focusEffectDisabled()
-            .focused($focusedItem, equals: .queryField)
-        }
-        .frame(maxWidth: 880, minHeight: 58, maxHeight: 58, alignment: .leading)
-        .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFieldFocused)
-        .focusSection()
-        .onMoveCommand { direction in
-            if direction == .left {
-                onOpenSidebar?()
+            .frame(width: 1, height: 1)
+            .allowsHitTesting(false)
+
+            HStack(spacing: 18) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 32, weight: hasActiveInput ? .semibold : .medium))
+                    .foregroundStyle(hasActiveInput ? Color.white : Color.white.opacity(0.46))
+                    .accessibilityHidden(true)
+
+                Text(isEmpty ? "Titles, networks, studios, franchises" : viewModel.query)
+                    .font(.system(size: isEmpty ? 26 : 30, weight: isEmpty ? .medium : .semibold))
+                    .foregroundStyle(isEmpty ? Color.white.opacity(0.40) : Color.white.opacity(0.96))
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .accessibilityIdentifier("search-query-display")
+                    .accessibilityLabel("Search query")
+                    .accessibilityValue(viewModel.query)
+
+                Spacer(minLength: 0)
             }
         }
+        .frame(maxWidth: .infinity, minHeight: 54, maxHeight: 54, alignment: .leading)
+    }
+
+    private func scheduleHiddenKeyboardActivation() {
+        keyboardActivateTask?.cancel()
+        keyboardActivateTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, selectedDetailResult == nil else { return }
+            isHiddenInputActive = true
+        }
+    }
+
+    private func deactivateHiddenKeyboardInput() {
+        keyboardActivateTask?.cancel()
+        keyboardActivateTask = nil
+        isHiddenInputActive = false
     }
 
     // MARK: - Single-Row Horizontal Keyboard (Guaranteed Zero Right-Edge Overflow in 1760pt for EN, AR & 123)
@@ -639,14 +645,6 @@ struct SearchView: View {
 
     // MARK: - Focus & Menu Handling
 
-    private func handleBackAction() {
-        if !isFocusInKeyboardOrTop {
-            focusedItem = .key(lastFocusedKeyId)
-        } else {
-            onOpenSidebar?()
-        }
-    }
-
     private func isSearchResultInWatchlist(_ result: TMDBSearchResult) -> Bool {
         let type = result.isMovie ? "movie" : "series"
         return watchlistItems.contains { $0.tmdbId == result.id && $0.mediaType == type }
@@ -734,7 +732,7 @@ struct SearchView: View {
             }
         }
         if focusedItem == nil {
-            focusedItem = .queryField
+            focusedItem = .key(lastFocusedKeyId)
         }
     }
 
@@ -765,138 +763,56 @@ struct SearchView: View {
     }
 }
 
-// MARK: - Native Charcoal UITextField (Preserves iPhone Continuity Keyboard & Siri Dictation without White Bar)
+// MARK: - Invisible 1x1 UITextField Responder (Auto iPhone Continuity Keyboard & Dictation, ZERO Visual Box)
 
-private struct AuraCharcoalSearchTextField: UIViewRepresentable {
+private struct AuraHiddenSearchInputResponder: UIViewRepresentable {
     @Binding var text: String
-    let placeholder: String
-    let accessibilityId: String
-    var onFocusChanged: (@MainActor (Bool) -> Void)? = nil
+    let shouldBeFirstResponder: Bool
 
     @MainActor
-    final class CharcoalUITextField: UITextField {
-        var onFocusChange: (@MainActor (Bool) -> Void)?
+    final class HiddenSearchUITextField: UITextField {
+        var shouldActivateWhenAttached: Bool = false
+        override var canBecomeFocused: Bool { false }
 
-        private static let transparentBackgroundImage: UIImage = {
-            let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2))
-            return renderer.image { _ in }
-        }()
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if shouldActivateWhenAttached, window != nil, !isFirstResponder {
+                becomeFirstResponder()
+            }
+        }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
+            alpha = 0.01
             borderStyle = .none
-            background = Self.transparentBackgroundImage
-            disabledBackground = Self.transparentBackgroundImage
             backgroundColor = .clear
-            layer.cornerRadius = 0
+            textColor = .clear
+            tintColor = .clear
+            layer.backgroundColor = nil
             layer.borderWidth = 0
             layer.borderColor = nil
-            layer.backgroundColor = nil
             overrideUserInterfaceStyle = .dark
-            textColor = UIColor.white.withAlphaComponent(0.95)
-            tintColor = .white
             returnKeyType = .search
             autocorrectionType = .no
             autocapitalizationType = .none
             spellCheckingType = .no
             enablesReturnKeyAutomatically = false
-            font = UIFont.systemFont(ofSize: 28, weight: .semibold)
+            // Empty custom inputView prevents tvOS from pushing a full-screen system keyboard modal
+            // over the custom a-z keyboard while still keeping iPhone Continuity Keyboard active.
+            inputView = UIView(frame: .zero)
         }
 
         required init?(coder: NSCoder) {
             fatalError("init(coder:) has not been implemented")
         }
-
-        override func textRect(forBounds bounds: CGRect) -> CGRect {
-            bounds
-        }
-
-        override func editingRect(forBounds bounds: CGRect) -> CGRect {
-            bounds
-        }
-
-        override func placeholderRect(forBounds bounds: CGRect) -> CGRect {
-            bounds
-        }
-
-        override func becomeFirstResponder() -> Bool {
-            let result = super.becomeFirstResponder()
-            stripSystemFocusPlatter()
-            return result
-        }
-
-        override func resignFirstResponder() -> Bool {
-            let result = super.resignFirstResponder()
-            stripSystemFocusPlatter()
-            return result
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            stripSystemFocusPlatter()
-        }
-
-        /// Strips UIKit tvOS's bright-white background/visual-effect chrome inside `UITextField`
-        /// in all states (idle, focused, and active editing) without ever hiding the text editor /
-        /// label hierarchy so text floats cleanly on `#08080A` and Continuity Keyboard stays intact.
-        private func stripSystemFocusPlatter() {
-            borderStyle = .none
-            backgroundColor = .clear
-            layer.backgroundColor = nil
-            layer.borderWidth = 0
-            layer.borderColor = nil
-            layer.shadowOpacity = 0
-            stripWhiteChrome(in: self)
-        }
-
-        private func stripWhiteChrome(in view: UIView) {
-            for subview in view.subviews {
-                let typeName = String(describing: type(of: subview))
-                if typeName.contains("FieldEditor") || typeName.contains("Canvas") || subview is UILabel {
-                    continue
-                }
-                if subview is UIVisualEffectView {
-                    subview.backgroundColor = .clear
-                    subview.layer.backgroundColor = nil
-                    subview.layer.borderWidth = 0
-                    subview.alpha = 0
-                    continue
-                }
-                if (typeName.contains("Background") || typeName.contains("Backdrop") || subview is UIImageView) && subview.subviews.isEmpty {
-                    subview.backgroundColor = .clear
-                    subview.layer.backgroundColor = nil
-                    subview.layer.borderWidth = 0
-                    subview.alpha = 0
-                    continue
-                }
-                if typeName.contains("Floating") || typeName.contains("Background") {
-                    subview.backgroundColor = .clear
-                    subview.layer.backgroundColor = nil
-                    subview.layer.borderWidth = 0
-                    subview.layer.shadowOpacity = 0
-                    stripWhiteChrome(in: subview)
-                }
-            }
-        }
-
-        override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
-            super.didUpdateFocus(in: context, with: coordinator)
-            let focused = (context.nextFocusedView === self)
-            stripSystemFocusPlatter()
-            coordinator.addCoordinatedAnimations {
-                self.stripSystemFocusPlatter()
-                self.textColor = UIColor.white.withAlphaComponent(focused ? 1.0 : 0.90)
-            }
-            onFocusChange?(focused)
-        }
     }
 
     @MainActor
     final class Coordinator: NSObject, UITextFieldDelegate {
-        var parent: AuraCharcoalSearchTextField
+        var parent: AuraHiddenSearchInputResponder
         var isUpdatingFromSwiftUI: Bool = false
 
-        init(parent: AuraCharcoalSearchTextField) {
+        init(parent: AuraHiddenSearchInputResponder) {
             self.parent = parent
         }
 
@@ -928,33 +844,30 @@ private struct AuraCharcoalSearchTextField: UIViewRepresentable {
         Coordinator(parent: self)
     }
 
-    func makeUIView(context: Context) -> CharcoalUITextField {
-        let tf = CharcoalUITextField(frame: .zero)
+    func makeUIView(context: Context) -> HiddenSearchUITextField {
+        let tf = HiddenSearchUITextField(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
         tf.delegate = context.coordinator
         tf.addTarget(context.coordinator, action: #selector(Coordinator.handleEditingChanged(_:)), for: .editingChanged)
-        tf.attributedPlaceholder = NSAttributedString(
-            string: placeholder,
-            attributes: [
-                .foregroundColor: UIColor.white.withAlphaComponent(0.48),
-                .font: UIFont.systemFont(ofSize: 26, weight: .medium)
-            ]
-        )
-        tf.accessibilityIdentifier = accessibilityId
-        tf.accessibilityLabel = "Search query"
-        tf.onFocusChange = onFocusChanged
+        tf.accessibilityLabel = "Search text input"
         tf.text = text
         return tf
     }
 
-    func updateUIView(_ uiView: CharcoalUITextField, context: Context) {
+    func updateUIView(_ uiView: HiddenSearchUITextField, context: Context) {
         context.coordinator.parent = self
-        uiView.onFocusChange = onFocusChanged
+        uiView.shouldActivateWhenAttached = shouldBeFirstResponder
         if uiView.text != text {
             context.coordinator.isUpdatingFromSwiftUI = true
             uiView.text = text
             context.coordinator.isUpdatingFromSwiftUI = false
         }
-        uiView.accessibilityValue = text
+        if shouldBeFirstResponder {
+            if !uiView.isFirstResponder, uiView.window != nil {
+                uiView.becomeFirstResponder()
+            }
+        } else if uiView.isFirstResponder {
+            uiView.resignFirstResponder()
+        }
     }
 }
 

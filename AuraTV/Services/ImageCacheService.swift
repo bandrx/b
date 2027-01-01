@@ -230,7 +230,8 @@ enum AuraArtworkRole: String, CaseIterable, Hashable, Sendable {
         let isHighDensity = displayScale >= 1.5 && usesDisplayScale
         switch self {
         case .homeBackdrop, .detailBackdrop, .streamPickerBackdrop, .changeArtworkPreview, .playerBackdrop:
-            return isHighDensity ? CGSize(width: 2560, height: 1440) : CGSize(width: 1920, height: 1080)
+            // Preserve true native 4K (3840x2160) on Apple TV 4K displays so full-screen Hero backdrops render razor sharp.
+            return isHighDensity ? CGSize(width: 3840, height: 2160) : CGSize(width: 1920, height: 1080)
         case .catalogBackdrop, .personHeroBackdrop:
             return isHighDensity ? CGSize(width: 1920, height: 1080) : CGSize(width: 1280, height: 720)
         case .catalogCard:
@@ -270,7 +271,8 @@ enum AuraArtworkRole: String, CaseIterable, Hashable, Sendable {
         let mib = 1024 * 1024
         switch self {
         case .homeBackdrop, .detailBackdrop, .streamPickerBackdrop, .changeArtworkPreview, .playerBackdrop:
-            return (isHighDensity ? 20 : 12) * mib
+            // 3840x2160 RGBA = ~31.64 MiB (+6% CG row-stride headroom -> 36 MiB budget).
+            return (isHighDensity ? 36 : 12) * mib
         case .catalogBackdrop, .personHeroBackdrop:
             return (isHighDensity ? 12 : 6) * mib
         case .catalogCard, .personHeroPortrait, .posterCard:
@@ -487,7 +489,15 @@ enum AuraArtworkURLBuilder {
 
         for path in cleanedPaths {
             if path.hasPrefix("http://") || path.hasPrefix("https://") {
-                appendUnique(URL(string: path))
+                if let normalizedTMDBRelative = extractUnsignedTMDBRelativePath(from: path) {
+                    appendUnique(tmdbURLBuilder(normalizedTMDBRelative, role.preferredTMDBSize))
+                    for fallbackSize in role.fallbackTMDBSizes where fallbackSize != role.preferredTMDBSize {
+                        appendUnique(tmdbURLBuilder(normalizedTMDBRelative, fallbackSize))
+                    }
+                    appendUnique(URL(string: path))
+                } else {
+                    appendUnique(URL(string: path))
+                }
             } else {
                 appendUnique(tmdbURLBuilder(path, role.preferredTMDBSize))
                 for fallbackSize in role.fallbackTMDBSizes where fallbackSize != role.preferredTMDBSize {
@@ -496,6 +506,23 @@ enum AuraArtworkURLBuilder {
             }
         }
         return result
+    }
+
+    /// Extracts `/filename.jpg` from unsigned `https://image.tmdb.org/t/p/<size>/<filename>` URLs
+    /// so lower-tier addon URLs (e.g., `w780`/`w500`) automatically upgrade to `original` 4K for Hero roles,
+    /// while preserving signed/query-bearing or third-party URLs verbatim.
+    private nonisolated static func extractUnsignedTMDBRelativePath(from urlString: String) -> String? {
+        guard let components = URLComponents(string: urlString),
+              components.host?.lowercased() == "image.tmdb.org",
+              components.query == nil,
+              components.fragment == nil else {
+            return nil
+        }
+        let parts = components.path.split(separator: "/", omittingEmptySubsequences: true)
+        guard parts.count == 4, parts[0] == "t", parts[1] == "p", !parts[3].isEmpty else {
+            return nil
+        }
+        return "/\(parts[3])"
     }
 
     nonisolated static func primaryURL(
@@ -2137,7 +2164,7 @@ final class AuraImageCache {
         let nukeDir = cachesDir?.appendingPathComponent("AuraNukeDiskCache", isDirectory: true)
         let legacyDir = cachesDir?.appendingPathComponent("AuraDownsampledDiskCache", isDirectory: true)
         self.init(
-            memoryCostLimit: 112 * 1024 * 1024,
+            memoryCostLimit: 144 * 1024 * 1024,
             memoryCountLimit: 220,
             diskCacheDirectory: nukeDir,
             diskSizeLimit: 192 * 1024 * 1024,
@@ -2162,7 +2189,7 @@ final class AuraImageCache {
     /// Designated initializer supporting isolated deterministic unit tests (with injectable fetcher,
     /// clock, display preparer, limits, and temporary disk cache directory) without touching the singleton.
     init(
-        memoryCostLimit: Int = 112 * 1024 * 1024,
+        memoryCostLimit: Int = 144 * 1024 * 1024,
         memoryCountLimit: Int = 220,
         diskCacheDirectory: URL? = nil,
         diskSizeLimit: Int = 192 * 1024 * 1024,

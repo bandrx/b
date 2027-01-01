@@ -152,8 +152,6 @@ struct ContentView: View {
     @State private var selectedTab: AppTab = ContentView.initialTabFromArguments()
     @State private var hasVisitedHome: Bool = ContentView.initialTabFromArguments() == .home
     @State private var isSidebarExpanded: Bool = false
-    @State private var lastSidebarFocusedTab: AppTab = ContentView.initialTabFromArguments()
-    @FocusState private var focusedSidebarTab: AppTab?
     @Namespace private var sidebarFocusNamespace
     @State private var libraryRefreshTask: Task<Void, Never>?
     @State private var launchMode: ScreenshotLaunchMode = ContentView.screenshotLaunchModeFromArguments()
@@ -169,7 +167,6 @@ struct ContentView: View {
     @State private var moviesViewModel = MoviesViewModel()
     @State private var searchViewModel = SearchViewModel()
     @State private var navMemory = AuraNavigationMemory.shared
-    @State private var themeCoordinator = AppThemeCoordinator.shared
     @State private var refreshCoordinator = AuraLibraryRefreshCoordinator.shared
     @State private var catalogPrefs = AuraCatalogPreferences.shared
     @Namespace private var mediaZoomNamespace
@@ -288,7 +285,6 @@ struct ContentView: View {
         }
         .onChange(of: selectedTab) { _, newTab in
             storedTabRaw = newTab.rawValue
-            lastSidebarFocusedTab = newTab
             AuraNavigationMemory.shared.activeTabKey = newTab.rawValue
             if newTab == .home {
                 hasVisitedHome = true
@@ -476,26 +472,18 @@ struct ContentView: View {
             rootTabCanvasColor.ignoresSafeArea()
 
             // Active tab content canvas (isolated in its own focusSection; disabled only while sidebar is expanded).
-            // Leading-edge D-Pad Left and root Menu sidebar triggers live INSIDE each tab's NavigationStack root view
-            // (never on an ancestor wrapping NavigationStack, which would swallow tvOS Menu back-navigation for pushed routes).
+            // Suppress animation transactions on the content subtree when toggling sidebar so HomeView / UICollectionView
+            // never receives spring invalidations on open/close.
             activeTabContentView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .focusSection()
                 .disabled(isSidebarExpanded)
                 .allowsHitTesting(!isSidebarExpanded)
+                .transaction { $0.animation = nil }
 
             if isSidebarExpanded {
-                // Subtle dimming veil so underlying artwork refracts naturally through the Liquid Glass sidebar
-                Color.black.opacity(0.24)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-                    .zIndex(10)
-
                 AuraFloatingSidebarPanel(
                     selectedTab: selectedTab,
-                    focusedTab: $focusedSidebarTab,
-                    ambientGlowColor: themeCoordinator.focusedGlowColor,
                     namespace: sidebarFocusNamespace,
                     onSelectTab: { tab in
                         selectSidebarTab(tab)
@@ -505,14 +493,7 @@ struct ContentView: View {
                     }
                 )
                 .focusSection()
-                .disabled(!isSidebarExpanded)
-                .allowsHitTesting(isSidebarExpanded)
-                .accessibilityHidden(!isSidebarExpanded)
-                .transition(
-                    reduceMotion
-                        ? .opacity
-                        : .opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading))
-                )
+                .transition(.opacity)
                 .zIndex(11)
             }
         }
@@ -603,40 +584,27 @@ struct ContentView: View {
 
     private func openSidebar() {
         guard !isSidebarExpanded else { return }
-        let targetTab = selectedTab
-        lastSidebarFocusedTab = targetTab
-        focusedSidebarTab = targetTab
         if reduceMotion {
             isSidebarExpanded = true
         } else {
-            withAnimation(AuraMotion.sidebarSpring) {
+            withAnimation(.easeOut(duration: 0.16)) {
                 isSidebarExpanded = true
-            }
-        }
-        Task { @MainActor in
-            await Task.yield()
-            if isSidebarExpanded {
-                focusedSidebarTab = targetTab
             }
         }
     }
 
     private func closeSidebar(restoreFocus: Bool) {
         guard isSidebarExpanded else { return }
-        if let focused = focusedSidebarTab {
-            lastSidebarFocusedTab = focused
-        }
         let tabKey = selectedTab.rawValue
         // Synchronously arm the tab-return guard BEFORE removing the sidebar so HeroSlideButton.canBecomeFocused
         // yields on frame 0; then trigger restoreTick on the next main-actor turn once the content subtree is enabled.
         if restoreFocus && selectedTab == .home {
             AuraNavigationMemory.shared.armTabReturnFocusGuard(tab: tabKey)
         }
-        focusedSidebarTab = nil
         if reduceMotion {
             isSidebarExpanded = false
         } else {
-            withAnimation(AuraMotion.sidebarSpring) {
+            withAnimation(.easeOut(duration: 0.14)) {
                 isSidebarExpanded = false
             }
         }
@@ -656,12 +624,10 @@ struct ContentView: View {
             AuraNavigationMemory.shared.armTabReturnFocusGuard(tab: tabKey)
         }
         selectedTab = tab
-        lastSidebarFocusedTab = tab
-        focusedSidebarTab = nil
         if reduceMotion {
             isSidebarExpanded = false
         } else {
-            withAnimation(AuraMotion.sidebarSpring) {
+            withAnimation(.easeOut(duration: 0.14)) {
                 isSidebarExpanded = false
             }
         }
@@ -806,17 +772,15 @@ struct ContentView: View {
     #endif
 }
 
-// MARK: - Floating tvOS 27.2 Liquid Glass SideBar (Matches Native Apple TV Floating Glass Card Geometry)
+// MARK: - Floating tvOS 27.2 Liquid Glass SideBar (Isolated 60fps Focus Scope — Zero Root Re-Renders)
 
 private struct AuraFloatingSidebarPanel: View {
     let selectedTab: ContentView.AppTab
-    var focusedTab: FocusState<ContentView.AppTab?>.Binding
-    let ambientGlowColor: Color
     let namespace: Namespace.ID
     let onSelectTab: (ContentView.AppTab) -> Void
     let onDismissSidebar: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var focusedTab: ContentView.AppTab?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
@@ -826,13 +790,11 @@ private struct AuraFloatingSidebarPanel: View {
             ForEach(ContentView.AppTab.allCases, id: \.self) { tab in
                 AuraSidebarRowButton(
                     tab: tab,
-                    isSelected: tab == selectedTab,
-                    isFocused: focusedTab.wrappedValue == tab,
-                    reduceMotion: reduceMotion
+                    isSelected: tab == selectedTab
                 ) {
                     onSelectTab(tab)
                 }
-                .focused(focusedTab, equals: tab)
+                .focused($focusedTab, equals: tab)
                 .prefersDefaultFocus(tab == selectedTab, in: namespace)
             }
         }
@@ -844,11 +806,11 @@ private struct AuraFloatingSidebarPanel: View {
                 panelShape
                     .fill(AuraColorSystem.reducedTransparencySurface)
             } else {
-                // Hardware-accelerated tvOS 27.2 Liquid Glass card with neutral charcoal tint
+                // Single-pass hardware-accelerated tvOS 27.2 Liquid Glass card with neutral charcoal tint
                 panelShape
-                    .fill(AuraColorSystem.charcoalCanvas.opacity(0.28))
+                    .fill(Color.clear)
                     .glassEffect(
-                        .regular.tint(AuraColorSystem.charcoalCanvas.opacity(0.42)),
+                        .regular.tint(AuraColorSystem.charcoalCanvas.opacity(0.36)),
                         in: panelShape
                     )
             }
@@ -867,14 +829,24 @@ private struct AuraFloatingSidebarPanel: View {
                 ),
                 lineWidth: 1.0
             )
+            .allowsHitTesting(false)
         }
-        .shadow(color: Color.black.opacity(0.48), radius: 28, x: 0, y: 14)
+        .shadow(color: Color.black.opacity(0.42), radius: 24, x: 0, y: 12)
         .padding(.leading, 52)
         .padding(.top, 52)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
         .focusScope(namespace)
-        .defaultFocus(focusedTab, selectedTab)
+        .defaultFocus($focusedTab, selectedTab)
+        .onAppear {
+            focusedTab = selectedTab
+            Task { @MainActor in
+                await Task.yield()
+                if focusedTab == nil {
+                    focusedTab = selectedTab
+                }
+            }
+        }
         .onMoveCommand { direction in
             if direction == .right {
                 onDismissSidebar()
@@ -891,41 +863,36 @@ private struct AuraFloatingSidebarPanel: View {
 private struct AuraSidebarRowButton: View {
     let tab: ContentView.AppTab
     let isSelected: Bool
-    let isFocused: Bool
-    let reduceMotion: Bool
     let action: () -> Void
 
     var body: some View {
         let rowShape = Capsule(style: .continuous)
 
-        AuraFocusableButton(action: action) { envFocused in
-            let activeFocus = envFocused || isFocused
-            let inkColor: Color = activeFocus
+        AuraFocusableButton(action: action) { isFocused in
+            let inkColor: Color = isFocused
                 ? AuraColorSystem.focusedDarkInk
                 : (isSelected ? .white : Color.white.opacity(0.86))
 
             HStack(spacing: 16) {
                 Image(systemName: tab.iconName)
-                    .font(.system(size: 22, weight: activeFocus || isSelected ? .semibold : .medium))
+                    .font(.system(size: 22, weight: isFocused || isSelected ? .semibold : .medium))
                     .foregroundStyle(inkColor)
                     .frame(width: 32, height: 32, alignment: .center)
 
                 Text(tab.rawValue)
-                    .font(.caption.weight(activeFocus || isSelected ? .semibold : .medium))
+                    .font(.caption.weight(isFocused || isSelected ? .semibold : .medium))
                     .foregroundStyle(inkColor)
                     .lineLimit(1)
 
                 Spacer(minLength: 8)
             }
-            .environment(\.colorScheme, activeFocus ? .light : .dark)
-            .tint(inkColor)
             .padding(.horizontal, 20)
             .frame(width: 308, height: 64, alignment: .leading)
             .background {
-                if activeFocus {
+                if isFocused {
                     rowShape
                         .fill(Color.white)
-                        .shadow(color: Color.black.opacity(0.28), radius: 14, x: 0, y: 6)
+                        .shadow(color: Color.black.opacity(0.24), radius: 10, x: 0, y: 4)
                 } else if isSelected {
                     rowShape
                         .fill(Color.white.opacity(0.14))
@@ -936,8 +903,6 @@ private struct AuraSidebarRowButton: View {
                 }
             }
             .contentShape(rowShape)
-            .scaleEffect(activeFocus && !reduceMotion ? 1.02 : 1.0)
-            .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: activeFocus)
         }
         .accessibilityLabel(tab.rawValue)
         .accessibilityIdentifier("sidebar-tab-\(tab.rawValue.lowercased())")

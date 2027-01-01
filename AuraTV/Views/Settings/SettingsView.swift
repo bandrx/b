@@ -175,7 +175,6 @@ struct SettingsView: View {
     @State private var cacheService = CacheMaintenanceService.shared
     @State private var refreshCoordinator = AuraLibraryRefreshCoordinator.shared
     @State private var catalogPrefs = AuraCatalogPreferences.shared
-    @State private var themeCoordinator = AppThemeCoordinator.shared
 
     // Native Confirmation Dialogs
     @State private var showClearCacheConfirmation: Bool = false
@@ -185,7 +184,6 @@ struct SettingsView: View {
     @State private var pendingAddonRemoval: InstalledJSONAddon? = nil
 
     @FocusState private var focusTarget: SettingsFocusTarget?
-    @Namespace private var sidebarPillNamespace
 
     private var focusedCategoryInSidebar: SettingsCategory? {
         if case .category(let cat) = focusTarget {
@@ -201,9 +199,6 @@ struct SettingsView: View {
     }
 
     private var contextualBackdropURL: URL? {
-        if let active = themeCoordinator.focusedBackdropURL {
-            return active
-        }
         if let historyPath = recentHistory.first(where: { !($0.backdropPath?.isEmpty ?? true) })?.backdropPath {
             return AuraArtworkURLBuilder.primaryURL(path: historyPath, role: .settingsBackdrop)
         }
@@ -230,13 +225,16 @@ struct SettingsView: View {
                 splitViewRootLayout
             }
             .ignoresSafeArea()
+            .containerBackground(rootCanvasColor, for: .navigation)
             .onExitCommand {
                 handleMenuExit()
             }
             .navigationDestination(for: SettingsRoute.self) { route in
                 destinationView(for: route)
+                    .containerBackground(rootCanvasColor, for: .navigation)
             }
         }
+        .background(rootCanvasColor.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .onAppear {
             initializeCategoryAndFocusIfNeeded()
@@ -433,7 +431,6 @@ struct SettingsView: View {
             .padding(.bottom, 48)
         }
         .defaultFocus($focusTarget, .category(selectedCategory))
-        .animation(reduceMotion ? nil : AuraMotion.panelSpring, value: activeDetailPaneMode)
     }
 
     // MARK: - Left Sidebar Column (3 Exact States: Focused White Capsule / Active Dark Gray Capsule / Floating Muted)
@@ -445,7 +442,6 @@ struct SettingsView: View {
                 .foregroundStyle(.white.opacity(activeDetailPaneMode ? 0.55 : 1.0))
                 .lineLimit(1)
                 .padding(.leading, 18)
-                .animation(reduceMotion ? nil : AuraMotion.panelSpring, value: activeDetailPaneMode)
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -467,8 +463,7 @@ struct SettingsView: View {
                             category: category,
                             visualState: rowState,
                             isSelected: selectedCategory == category,
-                            isSidebarDimmed: activeDetailPaneMode,
-                            pillNamespace: sidebarPillNamespace
+                            isSidebarDimmed: activeDetailPaneMode
                         ) {
                             enterDetailPane(for: category)
                         }
@@ -505,7 +500,7 @@ struct SettingsView: View {
             }
         }
         .clipShape(panelShape)
-        .animation(reduceMotion ? nil : AuraMotion.panelSpring, value: activeDetailPaneMode)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: activeDetailPaneMode)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-detail-panel")
     }
@@ -538,7 +533,7 @@ struct SettingsView: View {
                 // Monochrome category icon inside subtle dark rounded badge
                 ZStack {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color(red: 12.0 / 255.0, green: 14.0 / 255.0, blue: 18.0 / 255.0).opacity(0.90))
+                        .fill(Color(red: 12.0 / 255.0, green: 12.0 / 255.0, blue: 14.0 / 255.0).opacity(0.92))
                         .overlay(
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
                                 .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
@@ -639,7 +634,7 @@ struct SettingsView: View {
     private var previewFallbackBackdrop: some View {
         LinearGradient(
             colors: [
-                Color(red: 22.0 / 255.0, green: 24.0 / 255.0, blue: 29.0 / 255.0),
+                Color(red: 20.0 / 255.0, green: 20.0 / 255.0, blue: 22.0 / 255.0),
                 AuraColorSystem.charcoalCanvasElevated
             ],
             startPoint: .top,
@@ -1564,17 +1559,14 @@ struct SettingsView: View {
     }
 }
 
-// MARK: - Left Sidebar Leaf Category Row (3 Exact Visual States + matchedGeometryEffect Capsule)
+// MARK: - Left Sidebar Leaf Category Row (3 Exact Visual States — Instant 60fps Focus Snap)
 
 private struct SettingsSidebarCategoryRow: View, Equatable {
     let category: SettingsCategory
     let visualState: AuraSettingsRowVisualState
     let isSelected: Bool
     let isSidebarDimmed: Bool
-    let pillNamespace: Namespace.ID
     let action: () -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func == (lhs: SettingsSidebarCategoryRow, rhs: SettingsSidebarCategoryRow) -> Bool {
         lhs.category == rhs.category &&
@@ -1629,8 +1621,7 @@ private struct SettingsSidebarCategoryRow: View, Equatable {
                 if visualState == .focused {
                     capsuleShape
                         .fill(Color.white)
-                        .matchedGeometryEffect(id: "settingsSidebarPill", in: pillNamespace)
-                        .shadow(color: Color.black.opacity(0.45), radius: 14, x: 0, y: 6)
+                        .shadow(color: Color.black.opacity(0.28), radius: 10, x: 0, y: 4)
                 } else if visualState == .selectedInactive {
                     capsuleShape
                         .fill(AuraColorSystem.charcoalControlPill)
@@ -1640,7 +1631,6 @@ private struct SettingsSidebarCategoryRow: View, Equatable {
                 }
             }
             .contentShape(capsuleShape)
-            .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: visualState)
         }
         .buttonStyle(AuraTactilePlatterFreeButtonStyle())
         .focusEffectDisabled()
@@ -1707,8 +1697,8 @@ private struct AuraSettingsGroupSection<Content: View>: View {
 }
 
 /// Shared dark/white rounded row container used by all 4 standardized Settings row styles.
-/// Unfocused: `#161921` (`16pt` radius) with subtle hairline border.
-/// Focused: unmistakable pure `#FFFFFF` (`16pt` radius), `1.02` lift, deep elevation shadow.
+/// Unfocused: `#18181B` (`16pt` radius) with subtle hairline border.
+/// Focused: unmistakable pure `#FFFFFF` (`16pt` radius), crisp shadow, zero spring/scale scroll jitter.
 private struct AuraSettingsRowShell<Content: View>: View {
     let isFocused: Bool
     let reduceMotion: Bool
@@ -1728,15 +1718,13 @@ private struct AuraSettingsRowShell<Content: View>: View {
                 shape.strokeBorder(isFocused ? Color.clear : Color.white.opacity(0.05), lineWidth: 1)
             )
             .contentShape(shape)
-            .scaleEffect(isFocused && !reduceMotion ? 1.02 : 1.0)
             .shadow(
-                color: isFocused ? Color.black.opacity(0.58) : .clear,
-                radius: isFocused ? 20 : 0,
+                color: isFocused ? Color.black.opacity(0.34) : .clear,
+                radius: isFocused ? 10 : 0,
                 x: 0,
-                y: isFocused ? 10 : 0
+                y: isFocused ? 4 : 0
             )
             .zIndex(isFocused ? 2 : 0)
-            .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: isFocused)
     }
 }
 

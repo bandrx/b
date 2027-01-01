@@ -3599,7 +3599,7 @@ final class StageBArtworkPipelineTests: XCTestCase {
         let hero1x = AuraArtworkRequest.make(url: url, role: .detailBackdrop, displayScale: 1.0)
         let hero2x = AuraArtworkRequest.make(url: url, role: .detailBackdrop, displayScale: 2.0)
         XCTAssertEqual(hero1x.targetPixelSize, CGSize(width: 1920, height: 1080))
-        XCTAssertEqual(hero2x.targetPixelSize, CGSize(width: 2560, height: 1440), "4K hero must cap cleanly to 2560x1440 (~14.1 MiB) instead of raw 31.6 MiB 4K")
+        XCTAssertEqual(hero2x.targetPixelSize, CGSize(width: 3840, height: 2160), "4K hero must decode full native 3840x2160 resolution on 2x displays")
 
         let catalogCard1x = AuraArtworkRequest.make(url: url, role: .catalogCard, displayScale: 1.0)
         let catalogCard2x = AuraArtworkRequest.make(url: url, role: .catalogCard, displayScale: 2.0)
@@ -3677,7 +3677,7 @@ final class StageBArtworkPipelineTests: XCTestCase {
     func testStageBImageIODownsamplingOrientationAlphaAndNoUpscale() throws {
         let baseURL = URL(string: "https://fixture.local/art.jpg")!
 
-        // A. 4K landscape (3840x2160) downsampled for 4K hero (capped to 2560x1440) and shelf card (768x432)
+        // A. 4K landscape (3840x2160) preserved at native 4K for 4K hero and downsampled for shelf card (768x432)
         let data4K = try makeEncodedImageData(width: 3840, height: 2160, format: .jpeg) { ctx, w, h in
             ctx.setFillColor(UIColor(red: 0.15, green: 0.35, blue: 0.65, alpha: 1.0).cgColor)
             ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
@@ -3687,9 +3687,9 @@ final class StageBArtworkPipelineTests: XCTestCase {
             request: AuraArtworkRequest.make(url: baseURL, role: .detailBackdrop, displayScale: 2.0)
         ))
         XCTAssertEqual(Int(heroDecoded.sourcePixelSize.width), 3840)
-        XCTAssertEqual(Int(heroDecoded.decodedPixelSize.width), 2560, accuracy: 2)
-        XCTAssertEqual(Int(heroDecoded.decodedPixelSize.height), 1440, accuracy: 2)
-        XCTAssertLessThan(heroDecoded.estimatedBitmapBytes, 16 * 1024 * 1024, "Capped hero decode must avoid 31.6 MiB raw 4K allocation")
+        XCTAssertEqual(Int(heroDecoded.decodedPixelSize.width), 3840, accuracy: 2)
+        XCTAssertEqual(Int(heroDecoded.decodedPixelSize.height), 2160, accuracy: 2)
+        XCTAssertLessThanOrEqual(heroDecoded.estimatedBitmapBytes, 36 * 1024 * 1024, "Native 4K hero decode must stay within 36 MiB budget")
 
         let shelfDecoded = try XCTUnwrap(AuraArtworkDecoder.decode(
             data: data4K,
@@ -3796,7 +3796,7 @@ final class StageBArtworkPipelineTests: XCTestCase {
         )
         let extremeScale = CGFloat(extremeMaxDim) / 16_000.0
         let estBytes = Int((2560.0 * extremeScale).rounded(.up)) * Int((16_000.0 * extremeScale).rounded(.up)) * 4
-        XCTAssertLessThanOrEqual(estBytes, extremeHeroReq.maxDecodedBitmapBytes, "Extreme 2560x16000 decode must never blow past 20 MiB hero budget")
+        XCTAssertLessThanOrEqual(estBytes, extremeHeroReq.maxDecodedBitmapBytes, "Extreme 2560x16000 decode must never blow past 36 MiB hero budget")
 
         let tallData = try makeEncodedImageData(width: 400, height: 4000, format: .png) { ctx, w, h in
             ctx.setFillColor(UIColor.yellow.cgColor)
@@ -4344,7 +4344,7 @@ final class StageBArtworkPipelineTests: XCTestCase {
         diskReadSamplesMs.sort()
         let diskReadMedianMs = nearestRankPercentile(diskReadSamplesMs, p: 0.50)
 
-        XCTAssertLessThan(heroBytes, 16 * 1024 * 1024)
+        XCTAssertLessThanOrEqual(heroBytes, 36 * 1024 * 1024)
         XCTAssertLessThan(catalogHeroBytes, 10 * 1024 * 1024)
         XCTAssertLessThan(cardBytes, 3 * 1024 * 1024)
         let finalSnap = cache.metricsSnapshot()

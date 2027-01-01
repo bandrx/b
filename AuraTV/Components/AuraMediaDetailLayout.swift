@@ -100,8 +100,6 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var themeCoordinator = AppThemeCoordinator.shared
     @State private var scrollBackdropProgress: CGFloat = 0
-    @State private var heroRevealStage: Int
-    @State private var revealTask: Task<Void, Never>?
     @State private var resolvedBackdropState: AuraArtworkResolvedState?
     private let initialWarmBackdrop: UIImage?
 
@@ -141,7 +139,6 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
         self.sectionsContent = sectionsContent
         let warmArtwork = AuraImageCache.shared.warmestCachedUIImage(forPaths: [backdropPath, posterPath])
         self.initialWarmBackdrop = warmArtwork
-        _heroRevealStage = State(initialValue: (reduceMotion || warmArtwork != nil) ? 3 : 0)
     }
 
     private var backdropPresentationIdentity: String {
@@ -178,20 +175,20 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
         GeometryReader { geometry in
             let isPeekingSeriesHero = heroLayoutStyle == .lowerThirdWithPeekingShelf
             let heroMinHeight = isPeekingSeriesHero ? (geometry.size.height * 0.805) : geometry.size.height
-            // Keep detail-play-button comfortably above tvOS UIScrollView's bottom focus margin so
-            // initial .defaultFocus never auto-scrolls below-the-fold shelves into view.
-            let heroBottomInset: CGFloat = isPeekingSeriesHero ? 10 : 108
-            let sectionSpacing: CGFloat = isPeekingSeriesHero ? 20 : 44
+            // Keep detail-play-button well outside tvOS UIScrollView's bottom focus margin (~150pt)
+            // so initial .defaultFocus never auto-scrolls downward or pulls More Like This into view.
+            let heroBottomInset: CGFloat = isPeekingSeriesHero ? 10 : 164
+            let sectionSpacing: CGFloat = isPeekingSeriesHero ? 20 : 88
 
             ZStack(alignment: .topLeading) {
-                Color.black.ignoresSafeArea()
+                AuraColorSystem.charcoalCanvas.ignoresSafeArea()
 
                 backdropLayer(geometry: geometry)
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: sectionSpacing) {
                         heroContent()
-                            .environment(\.auraDetailHeroRevealStage, reduceMotion ? 3 : heroRevealStage)
+                            .environment(\.auraDetailHeroRevealStage, 3)
                             .padding(.bottom, heroBottomInset)
                             .frame(
                                 maxWidth: geometry.size.width * 0.62,
@@ -211,7 +208,11 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
                 .contentMargins(.all, 0, for: .scrollContent)
                 .onScrollGeometryChange(for: CGFloat.self) { scrollGeo in
                     let offset = max(0, scrollGeo.contentOffset.y + scrollGeo.contentInsets.top)
-                    let rawBackdrop = min(max(offset / 420.0, 0.0), 1.0)
+                    // Scroll deadzone keeps the Hero 100% crisp (0 blur) at rest even across
+                    // tvOS overscan/focus-margin settles; blur begins only when scrolling down.
+                    let scrollDeadzone: CGFloat = 120.0
+                    let effectiveOffset = max(0.0, offset - scrollDeadzone)
+                    let rawBackdrop = min(max(effectiveOffset / 380.0, 0.0), 1.0)
                     return (rawBackdrop * 60.0).rounded() / 60.0
                 } action: { _, progress in
                     scrollBackdropProgress = progress
@@ -219,52 +220,11 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
             }
         }
         .ignoresSafeArea()
-        .onAppear {
-            if initialWarmBackdrop != nil {
-                heroRevealStage = 3
-            } else {
-                startStaggeredHeroReveal()
-            }
-        }
-        .onDisappear {
-            revealTask?.cancel()
-            revealTask = nil
-        }
         .overlay(alignment: .topLeading) {
             AuraUITestArtworkProbeView(
                 identifier: "hero-artwork-probe-detail",
                 state: resolvedBackdropState
             )
-        }
-    }
-
-    private func startStaggeredHeroReveal() {
-        revealTask?.cancel()
-        if reduceMotion {
-            heroRevealStage = 3
-            return
-        }
-        guard heroRevealStage < 3 else { return }
-        heroRevealStage = 0
-        revealTask = Task { @MainActor in
-            // Brief clean artwork arrival before staggered spring reveal
-            try? await Task.sleep(for: .milliseconds(55))
-            guard !Task.isCancelled else { return }
-            withAnimation(.spring(duration: 0.45, bounce: 0)) {
-                heroRevealStage = 1
-            }
-
-            try? await Task.sleep(for: .milliseconds(70))
-            guard !Task.isCancelled else { return }
-            withAnimation(.spring(duration: 0.45, bounce: 0)) {
-                heroRevealStage = 2
-            }
-
-            try? await Task.sleep(for: .milliseconds(70))
-            guard !Task.isCancelled else { return }
-            withAnimation(.spring(duration: 0.45, bounce: 0)) {
-                heroRevealStage = 3
-            }
         }
     }
 
@@ -299,7 +259,6 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
                         .scaledToFill()
                         .frame(width: width, height: heroHeight, alignment: .top)
                         .clipped()
-                        .backgroundExtensionEffect()
                 } placeholder: {
                     Rectangle()
                         .fill(Color.auraSurface)
@@ -361,7 +320,7 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
                     .init(color: Color.black.opacity(0.66), location: 0.74),
                     .init(color: Color.black.opacity(0.86), location: 0.86),
                     .init(color: Color.black.opacity(0.95), location: 0.94),
-                    .init(color: Color.black, location: 1.0)
+                    .init(color: AuraColorSystem.charcoalCanvas, location: 1.0)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
