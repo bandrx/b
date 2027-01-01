@@ -973,8 +973,8 @@ final class Phase5Tests: XCTestCase {
 
     @MainActor
     func testNativeThemeTokensAndDesignSystemOverhaul() {
-        XCTAssertEqual(Color.auraBackground, Color.black)
-        XCTAssertEqual(AppPalette.background, Color.black)
+        XCTAssertEqual(Color.auraBackground, AuraColorSystem.charcoalCanvas)
+        XCTAssertEqual(AppPalette.background, AuraColorSystem.charcoalCanvas)
 
         // Focus & motion curves remain accessible & instantiated cleanly
         _ = AuraFocusStyle.spring
