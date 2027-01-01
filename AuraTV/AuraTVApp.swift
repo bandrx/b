@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 import os
 #if canImport(AetherEngine)
 import AetherEngine
@@ -162,6 +163,8 @@ struct AuraTVApp: App {
     }
 
     init() {
+        UIWindow.appearance().backgroundColor = AuraColorSystem.charcoalCanvasUIColor
+        UICollectionView.appearance().backgroundColor = .clear
         #if !AURATV_CONTROL_LAB
         #if DEBUG
         let isIsolatedPreview = Self.isIsolatedPreviewFixtureLaunch
@@ -191,11 +194,13 @@ struct AuraTVApp: App {
                     .preferredColorScheme(.dark)
             } else {
                 ContentView()
+                    .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
                     .preferredColorScheme(.dark)
                     .dynamicTypeSize(.small ... .large)
             }
             #else
             ContentView()
+                .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
                 .preferredColorScheme(.dark)
                 .dynamicTypeSize(.small ... .large)
             #endif

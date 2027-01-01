@@ -305,7 +305,35 @@ final class HomeViewModel {
 
     @MainActor
     func refreshAddonCatalogs(force: Bool = false, persistAfterUpdate: Bool = true) async {
-        let fetched = await AIOStreamsService.shared.fetchAllEnabledCatalogs(forceRefresh: force)
+        let rawFetched = await AIOStreamsService.shared.fetchAllEnabledCatalogs(forceRefresh: force)
+        // Deduplicate identical catalog IDs and disambiguate duplicate titles by media type
+        var seenConfigIds = Set<String>()
+        let uniqueFetched = rawFetched.filter { seenConfigIds.insert($0.homeConfigID).inserted }
+        let titleCounts = Dictionary(grouping: uniqueFetched, by: { $0.catalogName.lowercased() }).mapValues(\.count)
+        let fetched: [LoadedAddonCatalog] = uniqueFetched.map { catalog in
+            guard (titleCounts[catalog.catalogName.lowercased()] ?? 0) > 1 else { return catalog }
+            let suffix: String = {
+                switch catalog.mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+                case "movie", "movies": return "Movies"
+                case "series", "tv": return "Series"
+                case "anime": return "Anime"
+                default: return catalog.mediaType.capitalized
+                }
+            }()
+            let alreadyHasType = catalog.catalogName.localizedCaseInsensitiveContains(suffix)
+                || (suffix == "Movies" && catalog.catalogName.localizedCaseInsensitiveContains("movie"))
+                || (suffix == "Series" && (catalog.catalogName.localizedCaseInsensitiveContains("series") || catalog.catalogName.localizedCaseInsensitiveContains("tv")))
+            guard !alreadyHasType else { return catalog }
+            return LoadedAddonCatalog(
+                addonName: catalog.addonName,
+                addonURL: catalog.addonURL,
+                addonId: catalog.addonId,
+                catalogId: catalog.catalogId,
+                catalogName: "\(catalog.catalogName) \(suffix)",
+                mediaType: catalog.mediaType,
+                items: catalog.items
+            )
+        }
         let savedRows = HomeCatalogRowConfig.reconcile(
             saved: HomeCatalogRowConfig.load(from: .standard),
             available: HomeCatalogRowConfig.builtInDescriptors

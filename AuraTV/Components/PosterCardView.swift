@@ -45,14 +45,14 @@ struct PosterCardView: View, Equatable {
 
     private var subtitleLine: String {
         _ = ratingsNotifier.revision
-        let resolved = MDBListService.shared.cachedMovieRating(
+        let tenScaleRating = MDBListService.shared.cachedTenScaleMovieRating(
             tmdbId: movie.id,
             fallbackVoteAverage: movie.voteAverage
         )
         return AuraMediaMetadataLineView.accessibleText(
             year: cardYear,
-            rating: resolved?.value,
-            ratingScale: resolved?.scale ?? .ten,
+            rating: tenScaleRating,
+            ratingScale: .ten,
             genre: cardGenre,
             fallbackText: "Movie",
             placement: .afterYear

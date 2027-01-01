@@ -301,42 +301,68 @@ struct SpotlightCarouselView: View {
             let resolvedHeight: CGFloat = ambientHeroHeight
 
             ZStack(alignment: .bottomLeading) {
-                Color.black
+                AuraColorSystem.charcoalCanvas
 
                 // Full-bleed 100% edge-to-edge 1920x1080 Apple TV style hero artwork locked with aspectFill
                 heroBackdropLayer(width: resolvedWidth, height: max(resolvedHeight, 1080))
-                    .frame(width: resolvedWidth, height: max(resolvedHeight, 1080), alignment: .top)
+                    .frame(width: resolvedWidth, height: max(resolvedHeight, 1080), alignment: .center)
                     .clipped()
                     .overlay {
-                        // Permanently mounted fold-transition material/dim layer: animate opacity only (zero black flash)
-                        ZStack {
-                            if !reduceTransparency {
-                                Rectangle()
-                                    .fill(.ultraThinMaterial)
-                                    .environment(\.colorScheme, .dark)
-                            }
-                            Color.black.opacity(0.56)
-                        }
-                        .opacity(reduceMotion ? (scroll > 0.05 ? 0.56 : 0.0) : scroll * 0.85)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: scroll)
+                        // Permanently mounted fold-transition dim layer: animate opacity only (zero black flash)
+                        AuraColorSystem.charcoalCanvas
+                            .opacity(reduceMotion ? (scroll > 0.05 ? 0.62 : 0.0) : scroll * 0.85)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: scroll)
                     }
                     .overlay(localizedColorMatchedHeroScrim)
                     .allowsHitTesting(false)
 
-                // Lower-Left Hero Identity: Title Logo ONLY (zero pagination dots, buttons, badges, or metadata)
-                activeTitleView(maxWidth: 560, maxHeight: 132, fallbackSize: 54)
-                    .opacity(metadataVisible ? titleScrollOpacity : 0.0)
-                    .scaleEffect(isHeroFocused && !reduceMotion ? 1.03 : 1.0, anchor: .bottomLeading)
-                    .shadow(
-                        color: isHeroFocused ? Color.white.opacity(0.18) : Color.black.opacity(0.45),
-                        radius: isHeroFocused ? 16 : 6,
-                        y: 2
-                    )
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: isHeroFocused)
-                    .offset(y: metadataVisible ? 0 : 8)
-                    .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-                    .padding(.bottom, 88)
-                    .allowsHitTesting(false)
+                // Lower-Left Hero Identity: ClearLogo + Metadata Row (Year · Rating/10 · Genre) + 2-Line Overview + Pagination Dots
+                VStack(alignment: .leading, spacing: 14) {
+                    activeTitleView(maxWidth: 560, maxHeight: 118, fallbackSize: 54)
+                        .scaleEffect(isHeroFocused && !reduceMotion ? 1.025 : 1.0, anchor: .bottomLeading)
+                        .shadow(
+                            color: isHeroFocused ? Color.white.opacity(0.16) : Color.black.opacity(0.48),
+                            radius: isHeroFocused ? 14 : 6,
+                            y: 2
+                        )
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: isHeroFocused)
+
+                    if let metadataLine = activeHeroMetadataLine {
+                        Text(metadataLine)
+                            .font(.callout.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Color.white.opacity(0.84))
+                            .lineLimit(1)
+                            .shadow(color: Color.black.opacity(0.70), radius: 6, y: 1)
+                    }
+
+                    if let overview = activeHeroOverview {
+                        Text(overview)
+                            .font(.caption.weight(.regular))
+                            .foregroundStyle(Color.white.opacity(0.78))
+                            .lineLimit(2)
+                            .lineSpacing(3)
+                            .frame(maxWidth: 720, alignment: .leading)
+                            .shadow(color: Color.black.opacity(0.72), radius: 6, y: 1)
+                    }
+
+                    if trailerPreview == nil && slideTitles.count > 1 {
+                        HStack(spacing: 8) {
+                            ForEach(0..<slideTitles.count, id: \.self) { idx in
+                                Capsule(style: .continuous)
+                                    .fill(idx == activeSlideIndex ? Color.white : Color.white.opacity(0.32))
+                                    .frame(width: idx == activeSlideIndex ? 24 : 7, height: 7)
+                                    .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: activeSlideIndex)
+                            }
+                        }
+                        .padding(.top, 4)
+                        .accessibilityHidden(true)
+                    }
+                }
+                .opacity(metadataVisible ? titleScrollOpacity : 0.0)
+                .offset(y: metadataVisible ? 0 : 8)
+                .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
+                .padding(.bottom, 76)
+                .allowsHitTesting(false)
 
                 AuraHeroCarouselControlView(
                     slideTitles: slideTitles,
@@ -403,31 +429,76 @@ struct SpotlightCarouselView: View {
         .auraMatchedZoomSource(id: activeHeroZoomID, in: resolvedZoomNamespace)
     }
 
+    private var activeHeroMetadataLine: String? {
+        switch activePresentation {
+        case .preview(let preview):
+            var parts: [String] = []
+            if let year = preview.releaseYear, !year.isEmpty {
+                parts.append(year)
+            }
+            if let rating = preview.voteAverage, rating > 0 {
+                parts.append(String(format: "★ %.1f", rating))
+            }
+            parts.append(preview.mediaType == "series" ? "Series" : "Movie")
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+
+        case .spotlight(let movie):
+            var parts: [String] = []
+            if let release = movie.releaseDate, release.count >= 4 {
+                parts.append(String(release.prefix(4)))
+            }
+            let tenScaleRating = ratings[movie.id]
+                ?? MDBListService.shared.cachedTenScaleMovieRating(tmdbId: movie.id, fallbackVoteAverage: movie.voteAverage)
+                ?? movie.voteAverage
+            if let score = tenScaleRating, score > 0 {
+                parts.append(String(format: "★ %.1f", score))
+            }
+            if let genre = TMDBGenres.movieGenreNames(for: movie.genreIds).first, !genre.isEmpty {
+                parts.append(genre)
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        }
+    }
+
+    private var activeHeroOverview: String? {
+        let raw: String?
+        switch activePresentation {
+        case .preview(let preview):
+            raw = preview.overview
+        case .spotlight(let movie):
+            raw = movie.overview
+        }
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
     private var localizedColorMatchedHeroScrim: some View {
         ZStack(alignment: .bottomLeading) {
-            // Localized color-matched bottom transition (upper 56% artwork stays clean and unobstructed, no hard black cut)
+            // Strictly neutral #08080A bottom gradient scrim (zero blue/navy cast) keeping upper 50% artwork unobstructed
             LinearGradient(
                 stops: [
                     .init(color: .clear, location: 0.0),
-                    .init(color: .clear, location: 0.56),
-                    .init(color: localizedScrimTint.opacity(0.30), location: 0.74),
-                    .init(color: Color.black.opacity(0.64), location: 0.89),
-                    .init(color: Color.black.opacity(0.90), location: 1.0)
+                    .init(color: .clear, location: 0.48),
+                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.42), location: 0.68),
+                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.84), location: 0.88),
+                    .init(color: AuraColorSystem.charcoalCanvas, location: 1.0)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
 
-            // Localized color-matched radial vignette strictly behind the lower-left Title Logo
+            // Neutral lower-left radial vignette behind ClearLogo, metadata, and 2-line overview
             RadialGradient(
                 stops: [
-                    .init(color: Color.black.opacity(0.64), location: 0.0),
-                    .init(color: localizedScrimTint.opacity(0.38), location: 0.36),
-                    .init(color: .clear, location: 0.78)
+                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.76), location: 0.0),
+                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.40), location: 0.42),
+                    .init(color: .clear, location: 0.82)
                 ],
                 center: .bottomLeading,
                 startRadius: 20,
-                endRadius: 620
+                endRadius: 760
             )
         }
         .allowsHitTesting(false)
@@ -460,11 +531,26 @@ struct SpotlightCarouselView: View {
 
                         localizedColorMatchedHeroScrim
 
-                        activeTitleView(maxWidth: 520, maxHeight: 130, fallbackSize: 54)
-                            .opacity(metadataVisible ? 1.0 : 0.0)
-                            .offset(y: metadataVisible ? 0 : 8)
-                            .padding(.horizontal, 52)
-                            .padding(.bottom, 38)
+                        VStack(alignment: .leading, spacing: 10) {
+                            activeTitleView(maxWidth: 520, maxHeight: 110, fallbackSize: 50)
+                            if let metadataLine = activeHeroMetadataLine {
+                                Text(metadataLine)
+                                    .font(.callout.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(Color.white.opacity(0.84))
+                                    .lineLimit(1)
+                            }
+                            if let overview = activeHeroOverview {
+                                Text(overview)
+                                    .font(.caption.weight(.regular))
+                                    .foregroundStyle(Color.white.opacity(0.78))
+                                    .lineLimit(2)
+                                    .frame(maxWidth: 640, alignment: .leading)
+                            }
+                        }
+                        .opacity(metadataVisible ? 1.0 : 0.0)
+                        .offset(y: metadataVisible ? 0 : 8)
+                        .padding(.horizontal, 52)
+                        .padding(.bottom, 34)
                     }
                     .frame(width: cardWidth, height: cardHeight)
                     .auraNativeArtworkFocusShape(cornerRadius: 22)
@@ -749,7 +835,7 @@ struct SpotlightCarouselView: View {
 
     private var heroPlaceholder: some View {
         Rectangle()
-            .fill(Color.black)
+            .fill(AuraColorSystem.charcoalCanvas)
             .frame(maxWidth: .infinity)
             .frame(height: style == .ambient ? 1080 : 500)
             .overlay {
@@ -1006,12 +1092,16 @@ private struct AuraHeroCarouselControlView: UIViewRepresentable {
         layout.scrollDirection = .horizontal
         layout.minimumLineSpacing = 0
         layout.minimumInteritemSpacing = 0
+        layout.sectionInset = .zero
+        layout.sectionInsetReference = .fromContentInset
         layout.itemSize = slideSize
         let cv = UICollectionView(frame: CGRect(origin: .zero, size: slideSize), collectionViewLayout: layout)
         cv.backgroundColor = .clear
         cv.showsHorizontalScrollIndicator = false
         cv.showsVerticalScrollIndicator = false
         cv.contentInsetAdjustmentBehavior = .never
+        cv.insetsLayoutMarginsFromSafeArea = false
+        cv.layoutMargins = .zero
         cv.remembersLastFocusedIndexPath = true
         cv.isUserInteractionEnabled = allowsFocus
         cv.register(HeroSlideCell.self, forCellWithReuseIdentifier: HeroSlideCell.reuseId)

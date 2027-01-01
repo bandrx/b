@@ -218,7 +218,20 @@ final class TMDBService: Sendable {
     }
 
     func fetchPopularSeries(page: Int = 1) async throws -> TMDBResponse<TMDBSeries> {
-        try await request(endpoint: "tv/popular", queryItems: [.init(name: "page", value: "\(page)")])
+        // Curated modern popular series query: avoids TMDB's raw `tv/popular` daily soap/1969–1993 anime skew
+        // (e.g. Sazae-san 1969, Kamen Rider 1971) while surfacing genuinely popular contemporary TV series.
+        try await request(
+            endpoint: "discover/tv",
+            queryItems: [
+                .init(name: "sort_by", value: "popularity.desc"),
+                .init(name: "vote_count.gte", value: "150"),
+                .init(name: "vote_average.gte", value: "6.0"),
+                .init(name: "without_genres", value: "10763,10764,10766,10767"),
+                .init(name: "first_air_date.gte", value: "2000-01-01"),
+                .init(name: "include_adult", value: "false"),
+                .init(name: "page", value: "\(page)")
+            ]
+        )
     }
 
     func fetchTopRatedSeries(page: Int = 1) async throws -> TMDBResponse<TMDBSeries> {

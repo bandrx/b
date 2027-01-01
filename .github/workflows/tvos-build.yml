@@ -198,7 +198,24 @@ jobs:
             echo "::error::AuraTV.ipa is missing or empty"
             exit 1
           fi
+          IPA_BYTES=$(stat -f%z AuraTV.ipa)
+          if [ "$IPA_BYTES" -lt 10485760 ]; then
+            echo "::error::AuraTV.ipa is unexpectedly small ($IPA_BYTES bytes < 10 MB)"
+            exit 1
+          fi
           ls -lh AuraTV.ipa
+          echo "::notice title=Production IPA Packaged::artifact=AuraTV-tvOS-IPA | bundleId=$PROD_BUNDLE_ID | bytes=$IPA_BYTES"
+          {
+            echo "### AuraTV Production IPA Ready"
+            echo ""
+            echo "| Artifact Name | Bundle ID | Size (Bytes) |"
+            echo "| :--- | :--- | ---: |"
+            echo "| \`AuraTV-tvOS-IPA\` | \`$PROD_BUNDLE_ID\` | \`$IPA_BYTES\` |"
+            echo ""
+            echo "\`\`\`bash"
+            echo "gh run download ${{ github.run_id }} -R ${{ github.repository }} -n AuraTV-tvOS-IPA -D ./ipa"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload AuraTV.ipa as artifact
         uses: actions/upload-artifact@v7

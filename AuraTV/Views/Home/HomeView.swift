@@ -861,14 +861,14 @@ struct HomeView: View {
                 let cardItems: [AuraParallaxCardItem] = viewModel.trendingMovies.map { movie in
                     let cardYear = movie.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
                     let cardGenre = TMDBGenres.movieGenreNames(for: movie.genreIds).first
-                    let resolvedMovieRating = MDBListService.shared.cachedMovieRating(
+                    let tenScaleRating = MDBListService.shared.cachedTenScaleMovieRating(
                         tmdbId: movie.id,
                         fallbackVoteAverage: movie.voteAverage
                     )
                     let subtitle = AuraMediaMetadataLineView.accessibleText(
                         year: cardYear,
-                        rating: resolvedMovieRating?.value,
-                        ratingScale: resolvedMovieRating?.scale ?? .ten,
+                        rating: tenScaleRating,
+                        ratingScale: .ten,
                         genre: cardGenre,
                         fallbackText: "Movie",
                         placement: .afterYear
@@ -1675,8 +1675,8 @@ private final class AuraHomeSectionHeaderView: UICollectionReusableView {
         addSubview(titleLabel)
 
         NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: AuraDesignMetrics.screenHorizontalInset),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -AuraDesignMetrics.screenHorizontalInset),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
             titleLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2)
         ])
     }
@@ -1712,8 +1712,12 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
         super.init(frame: frame)
         backgroundColor = .clear
         clipsToBounds = true
+        insetsLayoutMarginsFromSafeArea = false
+        layoutMargins = .zero
         contentView.backgroundColor = .clear
         contentView.clipsToBounds = true
+        contentView.insetsLayoutMarginsFromSafeArea = false
+        contentView.layoutMargins = .zero
         isAccessibilityElement = false
 
         parallaxContainer.translatesAutoresizingMaskIntoConstraints = false
@@ -1722,7 +1726,7 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
         contentView.addSubview(parallaxContainer)
 
         charcoalDimOverlay.translatesAutoresizingMaskIntoConstraints = false
-        charcoalDimOverlay.backgroundColor = UIColor(red: 8.0 / 255.0, green: 10.0 / 255.0, blue: 14.0 / 255.0, alpha: 1.0)
+        charcoalDimOverlay.backgroundColor = AuraColorSystem.charcoalCanvasUIColor
         charcoalDimOverlay.alpha = 0
         charcoalDimOverlay.isUserInteractionEnabled = false
         contentView.addSubview(charcoalDimOverlay)
@@ -1752,6 +1756,8 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
             let hc = UIHostingController(rootView: heroView)
             hc.safeAreaRegions = []
             hc.view.backgroundColor = .clear
+            hc.view.insetsLayoutMarginsFromSafeArea = false
+            hc.view.layoutMargins = .zero
             hc.view.translatesAutoresizingMaskIntoConstraints = false
             hc.view.clipsToBounds = false
             parallaxContainer.addSubview(hc.view)
@@ -2087,6 +2093,8 @@ private struct AuraUnifiedHomeCollectionView: UIViewRepresentable {
                 let item = NSCollectionLayoutItem(layoutSize: itemSize)
                 let group = NSCollectionLayoutGroup.vertical(layoutSize: itemSize, subitems: [item])
                 let section = NSCollectionLayoutSection(group: group)
+                section.contentInsetsReference = .none
+                section.supplementaryContentInsetsReference = .none
                 section.contentInsets = NSDirectionalEdgeInsets(
                     top: coordinator.isAmbientHero ? 0 : AuraDesignMetrics.catalogHeaderTopPadding,
                     leading: 0,
@@ -2105,6 +2113,8 @@ private struct AuraUnifiedHomeCollectionView: UIViewRepresentable {
             let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
 
             let section = NSCollectionLayoutSection(group: group)
+            section.contentInsetsReference = .none
+            section.supplementaryContentInsetsReference = .none
             section.orthogonalScrollingBehavior = .continuous
             section.interGroupSpacing = AuraDesignMetrics.homeShelfCardSpacing
             let isLastSection = sectionIndex == max(coordinator.orderedSectionIds.count - 1, 0)
@@ -2147,6 +2157,8 @@ private struct AuraUnifiedHomeCollectionView: UIViewRepresentable {
         cv.remembersLastFocusedIndexPath = true
         cv.isPrefetchingEnabled = true
         cv.contentInsetAdjustmentBehavior = .never
+        cv.insetsLayoutMarginsFromSafeArea = false
+        cv.layoutMargins = .zero
         cv.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 180, right: 0)
         cv.register(AuraHomeHeroSectionCell.self, forCellWithReuseIdentifier: AuraHomeHeroSectionCell.reuseIdentifier)
         cv.register(AuraCompositionalCardCell.self, forCellWithReuseIdentifier: AuraCompositionalCardCell.reuseIdentifier)

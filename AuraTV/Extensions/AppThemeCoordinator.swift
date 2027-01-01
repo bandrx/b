@@ -15,13 +15,13 @@ struct AuraArtworkColorHarmony: Equatable, Sendable {
     let borderTint: Color
     let sidebarBleed: Color
 
-    /// Refined deep obsidian-slate default used before artwork color extraction finishes or for monochrome titles.
+    /// Strictly neutral near-black charcoal default (`#08080A`, zero blue/navy bias).
     static let midnightDefault = AuraArtworkColorHarmony(
-        deepCanvas: Color(hue: 0.60, saturation: 0.14, brightness: 0.06),
-        ambientWash: Color(hue: 0.60, saturation: 0.18, brightness: 0.14),
-        cardTint: Color(hue: 0.60, saturation: 0.16, brightness: 0.14),
-        borderTint: Color(hue: 0.60, saturation: 0.12, brightness: 0.42),
-        sidebarBleed: Color(hue: 0.60, saturation: 0.22, brightness: 0.18)
+        deepCanvas: AuraColorSystem.charcoalCanvas,
+        ambientWash: Color(red: 14.0 / 255.0, green: 14.0 / 255.0, blue: 17.0 / 255.0),
+        cardTint: Color(red: 22.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0),
+        borderTint: Color.white.opacity(0.24),
+        sidebarBleed: Color(red: 18.0 / 255.0, green: 18.0 / 255.0, blue: 22.0 / 255.0)
     )
 
     static func resolve(from sourceColor: Color?, reduceTransparency: Bool = false) -> AuraArtworkColorHarmony {
@@ -47,22 +47,25 @@ struct AuraArtworkColorHarmony: Equatable, Sendable {
             return .midnightDefault
         }
 
-        // Preserve lower-edge hue while keeping neutral/dark edges restrained (no neon blue/magenta boost).
-        let isNearNeutral = sat < 0.10
-        let resolvedHue: Double = sat < 0.05 ? 0.60 : Double(hue)
+        // Preserve neutral dark charcoal when source is desaturated (never inject synthetic navy blue).
+        if sat < 0.08 {
+            return .midnightDefault
+        }
+        let resolvedHue = Double(hue)
         let rawSat = Double(sat)
-        let deepSat = isNearNeutral ? min(rawSat, 0.10) : min(rawSat * 0.62, 0.36)
-        let washSat = isNearNeutral ? min(rawSat, 0.14) : min(rawSat * 0.72, 0.42)
-        let cardSat = isNearNeutral ? min(rawSat, 0.12) : min(rawSat * 0.60, 0.34)
-        let borderSat = isNearNeutral ? min(rawSat, 0.12) : min(rawSat * 0.45, 0.26)
-        let bleedSat = isNearNeutral ? min(rawSat, 0.18) : min(rawSat * 0.78, 0.46)
+        let isNearNeutral = sat < 0.14
+        let deepSat = isNearNeutral ? min(rawSat * 0.40, 0.06) : min(rawSat * 0.42, 0.24)
+        let washSat = isNearNeutral ? min(rawSat * 0.45, 0.08) : min(rawSat * 0.48, 0.28)
+        let cardSat = isNearNeutral ? min(rawSat * 0.42, 0.08) : min(rawSat * 0.44, 0.26)
+        let borderSat = isNearNeutral ? min(rawSat * 0.35, 0.08) : min(rawSat * 0.36, 0.22)
+        let bleedSat = isNearNeutral ? min(rawSat * 0.45, 0.08) : min(rawSat * 0.48, 0.28)
 
         return AuraArtworkColorHarmony(
-            deepCanvas: Color(hue: resolvedHue, saturation: deepSat, brightness: 0.07),
-            ambientWash: Color(hue: resolvedHue, saturation: washSat, brightness: 0.17),
-            cardTint: Color(hue: resolvedHue, saturation: cardSat, brightness: 0.16),
-            borderTint: Color(hue: resolvedHue, saturation: borderSat, brightness: 0.46),
-            sidebarBleed: Color(hue: resolvedHue, saturation: bleedSat, brightness: 0.22)
+            deepCanvas: Color(hue: resolvedHue, saturation: deepSat, brightness: 0.05),
+            ambientWash: Color(hue: resolvedHue, saturation: washSat, brightness: 0.12),
+            cardTint: Color(hue: resolvedHue, saturation: cardSat, brightness: 0.13),
+            borderTint: Color(hue: resolvedHue, saturation: borderSat, brightness: 0.42),
+            sidebarBleed: Color(hue: resolvedHue, saturation: bleedSat, brightness: 0.16)
         )
     }
 }
@@ -293,7 +296,7 @@ final class AppThemeCoordinator {
 struct AuraDynamicBackgroundView: View {
     let styleSetting: String
     var fallbackBackdropURL: URL? = nil
-    var baseCanvas: Color = .black
+    var baseCanvas: Color = AuraColorSystem.charcoalCanvas
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var coordinator = AppThemeCoordinator.shared
@@ -310,40 +313,9 @@ struct AuraDynamicBackgroundView: View {
                     .ignoresSafeArea()
 
             case .softGlow:
+                // Strictly neutral near-black charcoal (#08080A) with zero blue/navy poster wash cast on TV panels.
                 baseCanvas
                     .ignoresSafeArea()
-
-                if coordinator.focusedGlowColor != .clear {
-                    RadialGradient(
-                        stops: [
-                            .init(color: coordinator.focusedGlowColor.opacity(0.16), location: 0.0),
-                            .init(color: coordinator.focusedGlowColor.opacity(0.05), location: 0.44),
-                            .init(color: .clear, location: 0.86)
-                        ],
-                        center: UnitPoint(x: 0.68, y: 0.10),
-                        startRadius: 20,
-                        endRadius: 680
-                    )
-                    .ignoresSafeArea()
-                    .animation(reduceMotion ? nil : AuraMotion.atmosphericTransition, value: coordinator.focusedGlowColor)
-                } else if let url = coordinator.focusedBackdropURL ?? coordinator.focusedPosterURL ?? fallbackBackdropURL {
-                    AuraCachedImage(
-                        url: url,
-                        role: .ambientThemeBackdrop,
-                        targetSize: CGSize(width: 240, height: 135),
-                        keepPreviousWhileLoading: true,
-                        crossfadeDuration: reduceMotion ? 0.0 : 0.35
-                    ) { image in
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .blur(radius: 44)
-                            .ignoresSafeArea()
-                            .opacity(0.14)
-                    } placeholder: {
-                        Color.clear
-                    }
-                }
 
             case .posterBehindPage:
                 baseCanvas

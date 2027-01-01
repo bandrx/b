@@ -203,7 +203,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            AuraColorSystem.charcoalCanvas.ignoresSafeArea()
 
             Group {
                 switch launchMode {
@@ -468,7 +468,7 @@ struct ContentView: View {
     // MARK: - Custom Deep-Charcoal SideBar Root (Exact 3-State Visual Match + Focus Memory)
 
     private var rootTabCanvasColor: Color {
-        selectedTab == .home ? AuraColorSystem.canvas : AuraColorSystem.charcoalCanvas
+        AuraColorSystem.charcoalCanvas
     }
 
     private var customSidebarRootView: some View {
@@ -533,7 +533,7 @@ struct ContentView: View {
                             }
                         }
                 }
-                .background(Color.black.ignoresSafeArea())
+                .background(AuraColorSystem.charcoalCanvas.ignoresSafeArea())
                 .opacity(selectedTab == .home ? 1 : 0)
                 .transaction { $0.animation = nil }
                 .disabled(selectedTab != .home)
@@ -806,7 +806,7 @@ struct ContentView: View {
     #endif
 }
 
-// MARK: - Floating Deep-Charcoal SideBar Panel (Exact 3-State Visual Match + Ambient Right-Edge Bleed)
+// MARK: - Full-Height Neutral Charcoal SideBar (Zero Live-Blur Thrash, Crisp #111318 Focused Ink)
 
 private struct AuraFloatingSidebarPanel: View {
     let selectedTab: ContentView.AppTab
@@ -818,24 +818,14 @@ private struct AuraFloatingSidebarPanel: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Namespace private var pillNamespace
-
-    private var ambientEdgeTint: Color {
-        ambientGlowColor == .clear
-            ? Color(red: 148.0 / 255.0, green: 52.0 / 255.0, blue: 44.0 / 255.0)
-            : ambientGlowColor
-    }
 
     var body: some View {
-        let panelShape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             ForEach(ContentView.AppTab.allCases, id: \.self) { tab in
                 AuraSidebarRowButton(
                     tab: tab,
                     isSelected: tab == selectedTab,
                     isFocused: focusedTab.wrappedValue == tab,
-                    pillNamespace: pillNamespace,
                     reduceMotion: reduceMotion
                 ) {
                     onSelectTab(tab)
@@ -843,46 +833,31 @@ private struct AuraFloatingSidebarPanel: View {
                 .focused(focusedTab, equals: tab)
                 .prefersDefaultFocus(tab == selectedTab, in: namespace)
             }
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 20)
-        .frame(width: 344, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.top, 72)
+        .padding(.bottom, 56)
+        .frame(width: 384, maxHeight: .infinity, alignment: .topLeading)
         .background {
-            ZStack {
-                // Layer 1: Real system dark frosted glass blur so background artwork subtly bleeds through
-                if reduceTransparency {
-                    panelShape.fill(AuraColorSystem.reducedTransparencySurface)
-                } else {
-                    panelShape
-                        .fill(.regularMaterial)
-                        .environment(\.colorScheme, .dark)
-                }
-
-                // Layer 2: Deep black tint overlay keeping the sidebar rich charcoal-black (never washed-out gray/blue)
-                panelShape.fill(Color.black.opacity(reduceTransparency ? 0.40 : 0.72))
-
-                // Subtle ambient right-edge tone bleed from underlying artwork
-                if !reduceTransparency {
-                    RadialGradient(
-                        stops: [
-                            .init(color: ambientEdgeTint.opacity(0.16), location: 0.0),
-                            .init(color: ambientEdgeTint.opacity(0.05), location: 0.48),
-                            .init(color: .clear, location: 1.0)
-                        ],
-                        center: UnitPoint(x: 1.02, y: 0.72),
-                        startRadius: 12,
-                        endRadius: 240
-                    )
-                    .clipShape(panelShape)
-                }
-            }
+            // Solid hardware-composited deep neutral charcoal gradient (zero live GPU backdrop blur over 4K HomeView)
+            LinearGradient(
+                stops: [
+                    .init(color: AuraColorSystem.charcoalCanvas.opacity(reduceTransparency ? 1.0 : 0.98), location: 0.0),
+                    .init(color: Color(red: 12.0 / 255.0, green: 12.0 / 255.0, blue: 15.0 / 255.0).opacity(reduceTransparency ? 1.0 : 0.95), location: 1.0)
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .ignoresSafeArea()
         }
-        .overlay(
-            panelShape.strokeBorder(Color.white.opacity(0.09), lineWidth: 1)
-        )
-        .shadow(color: Color.black.opacity(0.76), radius: 36, x: 14, y: 12)
-        .padding(.leading, 36)
-        .padding(.top, 36)
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(Color.white.opacity(0.08))
+                .frame(width: 1)
+                .ignoresSafeArea()
+        }
+        .shadow(color: Color.black.opacity(0.72), radius: 32, x: 12, y: 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
         .focusScope(namespace)
@@ -895,7 +870,6 @@ private struct AuraFloatingSidebarPanel: View {
         .onExitCommand {
             onDismissSidebar()
         }
-        .animation(reduceMotion ? nil : AuraMotion.sidebarFocusGlideSpring, value: focusedTab.wrappedValue)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("aura-sidebar-panel")
     }
@@ -905,73 +879,61 @@ private struct AuraSidebarRowButton: View {
     let tab: ContentView.AppTab
     let isSelected: Bool
     let isFocused: Bool
-    let pillNamespace: Namespace.ID
     let reduceMotion: Bool
     let action: () -> Void
 
-    private var iconTint: Color {
-        if isFocused { return AuraColorSystem.focusedDarkInk }
-        if isSelected { return .white }
-        return Color.white.opacity(0.84)
-    }
-
-    private var labelTint: Color {
-        if isFocused { return AuraColorSystem.focusedDarkInk }
-        if isSelected { return .white }
-        return Color.white.opacity(0.80)
-    }
-
-    private var iconBadgeFill: Color {
-        if isFocused { return Color.black.opacity(0.09) }
-        if isSelected { return Color.white.opacity(0.12) }
-        return Color.white.opacity(0.10)
-    }
-
     var body: some View {
-        let rowShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let rowShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
-        Button(action: action) {
+        AuraFocusableButton(action: action) { envFocused in
+            let activeFocus = envFocused || isFocused
+            let inkColor: Color = activeFocus
+                ? AuraColorSystem.focusedDarkInk
+                : (isSelected ? .white : Color.white.opacity(0.84))
+            let badgeFill: Color = activeFocus
+                ? Color.black.opacity(0.10)
+                : (isSelected ? Color.white.opacity(0.14) : Color.white.opacity(0.09))
+
             HStack(spacing: 18) {
                 ZStack {
                     Circle()
-                        .fill(iconBadgeFill)
+                        .fill(badgeFill)
                         .frame(width: 44, height: 44)
 
                     Image(systemName: tab.iconName)
-                        .font(.system(size: 21, weight: isFocused || isSelected ? .semibold : .medium))
-                        .foregroundStyle(iconTint)
+                        .font(.system(size: 21, weight: activeFocus || isSelected ? .semibold : .medium))
+                        .foregroundStyle(inkColor)
                 }
 
                 Text(tab.rawValue)
-                    .font(.caption.weight(isFocused || isSelected ? .semibold : .medium))
-                    .foregroundStyle(labelTint)
+                    .font(.caption.weight(activeFocus || isSelected ? .semibold : .medium))
+                    .foregroundStyle(inkColor)
                     .lineLimit(1)
 
                 Spacer(minLength: 8)
             }
-            .padding(.horizontal, 14)
-            .frame(width: 312, height: 68, alignment: .leading)
+            .environment(\.colorScheme, activeFocus ? .light : .dark)
+            .tint(inkColor)
+            .padding(.horizontal, 16)
+            .frame(width: 336, height: 68, alignment: .leading)
             .background {
-                if isFocused {
+                if activeFocus {
                     rowShape
                         .fill(Color.white)
-                        .matchedGeometryEffect(id: "sidebarFocusPill", in: pillNamespace)
-                        .shadow(color: Color.black.opacity(0.42), radius: 14, x: 0, y: 6)
+                        .shadow(color: Color.black.opacity(0.38), radius: 12, x: 0, y: 5)
                 } else if isSelected {
                     rowShape
-                        .fill(Color.white.opacity(0.14))
+                        .fill(AuraColorSystem.charcoalControlPill)
                 } else {
-                    // Preserves full 312x68 hit & accessibility frame while staying visually transparent on the sidebar.
+                    // Preserves full 336x68 hit & accessibility frame while staying visually transparent on the sidebar.
                     rowShape
                         .fill(Color.white.opacity(0.001))
                 }
             }
             .contentShape(rowShape)
-            .scaleEffect(isFocused && !reduceMotion ? 1.015 : 1.0)
-            .animation(reduceMotion ? nil : AuraMotion.sidebarFocusGlideSpring, value: isFocused)
+            .scaleEffect(activeFocus && !reduceMotion ? 1.02 : 1.0)
+            .animation(reduceMotion ? nil : AuraMotion.snappyFocusSpring, value: activeFocus)
         }
-        .buttonStyle(AuraTactilePlatterFreeButtonStyle())
-        .focusEffectDisabled()
         .accessibilityLabel(tab.rawValue)
         .accessibilityIdentifier("sidebar-tab-\(tab.rawValue.lowercased())")
         .accessibilityAddTraits(isSelected ? .isSelected : [])

@@ -113,6 +113,28 @@ final class MDBListService: Sendable {
         return nil
     }
 
+    /// Unified `/10` rating lookup for Home shelves & Catalog grids so all rows share one
+    /// consistent 10-point scale (prefers IMDb `/10`, else TMDB `/10`, else Letterboxd × 2).
+    nonisolated func cachedTenScaleMovieRating(tmdbId: Int, fallbackVoteAverage: Double?) -> Double? {
+        let key = "movie_\(tmdbId)"
+        let cached: MDBListRatingsSummary? = state.withLock { st in
+            guard let record = st.memoryCache[key], Date().timeIntervalSince(record.timestamp) < cacheTTL else {
+                return nil
+            }
+            return record.summary
+        }
+        if let imdb = cached?.imdb, imdb > 0 {
+            return imdb
+        }
+        if let fallbackVoteAverage, fallbackVoteAverage > 0 {
+            return fallbackVoteAverage
+        }
+        if let lb = cached?.letterboxd, lb > 0 {
+            return min(lb * 2.0, 10.0)
+        }
+        return nil
+    }
+
     func fetchRatings(tmdbId: Int, mediaType: String) async -> MDBListRatingsSummary? {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return nil }

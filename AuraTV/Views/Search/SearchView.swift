@@ -251,68 +251,90 @@ struct SearchView: View {
         }
     }
 
-    // MARK: - Single-Row Horizontal Keyboard (Matches Reference Screenshot)
+    // MARK: - Single-Row Horizontal Keyboard (Guaranteed Zero Right-Edge Overflow in 1760pt for EN, AR & 123)
 
     private var keyboardBar: some View {
-        HStack(spacing: 12) {
-            // Globe language switcher
-            SearchKeyboardSymbolKey(
-                systemImage: "globe",
-                accessibilityLabel: "Switch Keyboard Language",
-                accessibilityId: "search-key-globe"
-            ) {
-                keyboardMode = (keyboardMode == .arabic) ? .latin : .arabic
-            }
-            .focused($focusedItem, equals: .key("globe"))
+        GeometryReader { geo in
+            let availableWidth = max(geo.size.width, 800)
+            let outerSpacing: CGFloat = 10
+            let globeWidth: CGFloat = 44
+            let modePillWidth: CGFloat = 58
+            let spacePillWidth: CGFloat = 82
+            let deleteWidth: CGFloat = 44
+            let fixedChromeWidth = globeWidth + modePillWidth + spacePillWidth + deleteWidth + (outerSpacing * 4)
+            let charCount = CGFloat(max(keyboardCharacters.count, 1))
+            let charSpacing: CGFloat = keyboardMode == .arabic ? 2 : 4
+            let totalCharSpacing = charSpacing * max(charCount - 1, 0)
+            let remainingForChars = max(availableWidth - fixedChromeWidth - totalCharSpacing, 320)
+            let keyWidth = min(46, max(28, floor(remainingForChars / charCount)))
 
-            // Compact light-gray '123' pill
-            SearchKeyboardPillKey(
-                title: keyboardMode == .numbers ? "abc" : "123",
-                width: 62,
-                accessibilityLabel: keyboardMode == .numbers ? "Letters" : "Numbers and Symbols",
-                accessibilityId: "search-key-123"
-            ) {
-                keyboardMode = (keyboardMode == .numbers) ? .latin : .numbers
-            }
-            .focused($focusedItem, equals: .key("123"))
-
-            // Compact light-gray 'SPACE' pill
-            SearchKeyboardPillKey(
-                title: "SPACE",
-                width: 86,
-                accessibilityLabel: "Space",
-                accessibilityId: "search-key-space"
-            ) {
-                if !viewModel.query.isEmpty && !viewModel.query.hasSuffix(" ") {
-                    viewModel.query.append(" ")
+            HStack(spacing: outerSpacing) {
+                // Globe language switcher
+                SearchKeyboardSymbolKey(
+                    systemImage: "globe",
+                    width: globeWidth,
+                    accessibilityLabel: "Switch Keyboard Language",
+                    accessibilityId: "search-key-globe"
+                ) {
+                    keyboardMode = (keyboardMode == .arabic) ? .latin : .arabic
                 }
-            }
-            .focused($focusedItem, equals: .key("space"))
+                .focused($focusedItem, equals: .key("globe"))
 
-            // Single-row character keys (a-z / numbers / Arabic)
-            HStack(spacing: 4) {
-                ForEach(keyboardCharacters, id: \.self) { char in
-                    SearchKeyboardLetterKey(character: char) {
-                        viewModel.query.append(char)
+                // Compact light-gray '123' pill
+                SearchKeyboardPillKey(
+                    title: keyboardMode == .numbers ? "abc" : "123",
+                    width: modePillWidth,
+                    accessibilityLabel: keyboardMode == .numbers ? "Letters" : "Numbers and Symbols",
+                    accessibilityId: "search-key-123"
+                ) {
+                    keyboardMode = (keyboardMode == .numbers) ? .latin : .numbers
+                }
+                .focused($focusedItem, equals: .key("123"))
+
+                // Compact light-gray 'SPACE' pill
+                SearchKeyboardPillKey(
+                    title: "SPACE",
+                    width: spacePillWidth,
+                    accessibilityLabel: "Space",
+                    accessibilityId: "search-key-space"
+                ) {
+                    if !viewModel.query.isEmpty && !viewModel.query.hasSuffix(" ") {
+                        viewModel.query.append(" ")
                     }
-                    .focused($focusedItem, equals: .key(char))
                 }
-            }
-            .frame(maxWidth: .infinity)
+                .focused($focusedItem, equals: .key("space"))
 
-            // Far-right Delete key
-            SearchKeyboardSymbolKey(
-                systemImage: "delete.left.fill",
-                accessibilityLabel: "Delete",
-                accessibilityId: "search-key-delete"
-            ) {
-                if !viewModel.query.isEmpty {
-                    viewModel.query.removeLast()
+                // Single-row character keys (a-z / numbers / Arabic) fitted strictly inside remaining width
+                HStack(spacing: charSpacing) {
+                    ForEach(keyboardCharacters, id: \.self) { char in
+                        SearchKeyboardLetterKey(
+                            character: char,
+                            width: keyWidth,
+                            fontSize: keyboardMode == .arabic ? 26 : 28
+                        ) {
+                            viewModel.query.append(char)
+                        }
+                        .focused($focusedItem, equals: .key(char))
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .center)
+
+                // Far-right Delete key
+                SearchKeyboardSymbolKey(
+                    systemImage: "delete.left.fill",
+                    width: deleteWidth,
+                    accessibilityLabel: "Delete",
+                    accessibilityId: "search-key-delete"
+                ) {
+                    if !viewModel.query.isEmpty {
+                        viewModel.query.removeLast()
+                    }
+                }
+                .focused($focusedItem, equals: .key("delete"))
             }
-            .focused($focusedItem, equals: .key("delete"))
+            .frame(width: availableWidth, height: 76, alignment: .center)
         }
-        .frame(height: 76, alignment: .center)
+        .frame(height: 76)
     }
 
     // MARK: - Idle Guidance & Recent Searches
@@ -501,18 +523,19 @@ struct SearchView: View {
         posterSize: CGSize
     ) -> some View {
         let allResults = viewModel.searchResults
+        let totalResultCount = allResults.count + viewModel.addonSearchResults.count
         let hasCollectionBadges = allResults.contains(where: { !($0.collectionName?.isEmpty ?? true) })
         let metadataHeight: CGFloat = hasCollectionBadges ? 96 : 64
 
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 26) {
-                // Results header: Bold white 'Results', monospacedDigit count, muted '·', query/franchise context
+                // Results header: Bold white 'Results', monospacedDigit count (TMDB + installed addons), muted '·', query/franchise context
                 HStack(alignment: .center, spacing: 12) {
                     Text("Results")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.white)
 
-                    Text("\(allResults.count)")
+                    Text("\(totalResultCount)")
                         .font(.caption.weight(.medium).monospacedDigit())
                         .foregroundStyle(Color.white.opacity(0.54))
 
@@ -754,11 +777,22 @@ private struct AuraCharcoalSearchTextField: UIViewRepresentable {
     final class CharcoalUITextField: UITextField {
         var onFocusChange: (@MainActor (Bool) -> Void)?
 
+        private static let transparentBackgroundImage: UIImage = {
+            let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2))
+            return renderer.image { _ in }
+        }()
+
         override init(frame: CGRect) {
             super.init(frame: frame)
             borderStyle = .none
-            background = nil
+            background = Self.transparentBackgroundImage
+            disabledBackground = Self.transparentBackgroundImage
             backgroundColor = .clear
+            focusEffect = nil
+            layer.cornerRadius = 14
+            layer.cornerCurve = .continuous
+            layer.borderWidth = 0
+            layer.borderColor = UIColor.clear.cgColor
             layer.backgroundColor = UIColor.clear.cgColor
             overrideUserInterfaceStyle = .dark
             textColor = UIColor.white.withAlphaComponent(0.95)
@@ -775,11 +809,73 @@ private struct AuraCharcoalSearchTextField: UIViewRepresentable {
             fatalError("init(coder:) has not been implemented")
         }
 
+        override func textRect(forBounds bounds: CGRect) -> CGRect {
+            bounds.insetBy(dx: 14, dy: 0)
+        }
+
+        override func editingRect(forBounds bounds: CGRect) -> CGRect {
+            bounds.insetBy(dx: 14, dy: 0)
+        }
+
+        override func placeholderRect(forBounds bounds: CGRect) -> CGRect {
+            bounds.insetBy(dx: 14, dy: 0)
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            stripSystemFocusPlatter()
+        }
+
+        /// Strips UIKit tvOS's bright-white background/visual-effect chrome inside `UITextField`
+        /// without ever hiding the text editor / label hierarchy so text stays razor-sharp and
+        /// iPhone Continuity Keyboard + Siri Dictation remain 100% functional.
+        private func stripSystemFocusPlatter() {
+            backgroundColor = .clear
+            stripWhiteChrome(in: self)
+        }
+
+        private func stripWhiteChrome(in view: UIView) {
+            for subview in view.subviews {
+                let typeName = String(describing: type(of: subview))
+                if typeName.contains("FieldEditor") || typeName.contains("Canvas") || subview is UILabel {
+                    continue
+                }
+                if subview is UIVisualEffectView {
+                    subview.backgroundColor = .clear
+                    subview.layer.backgroundColor = UIColor.clear.cgColor
+                    subview.alpha = 0
+                    continue
+                }
+                if (typeName.contains("Background") || typeName.contains("Backdrop") || subview is UIImageView) && subview.subviews.isEmpty {
+                    subview.backgroundColor = .clear
+                    subview.layer.backgroundColor = UIColor.clear.cgColor
+                    subview.alpha = 0
+                    continue
+                }
+                if typeName.contains("Floating") || typeName.contains("Background") {
+                    subview.backgroundColor = .clear
+                    subview.layer.backgroundColor = UIColor.clear.cgColor
+                    subview.layer.shadowOpacity = 0
+                    stripWhiteChrome(in: subview)
+                }
+            }
+        }
+
         override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
             super.didUpdateFocus(in: context, with: coordinator)
             let focused = (context.nextFocusedView === self)
-            backgroundColor = .clear
-            textColor = UIColor.white.withAlphaComponent(focused ? 0.98 : 0.92)
+            stripSystemFocusPlatter()
+            coordinator.addCoordinatedAnimations {
+                self.stripSystemFocusPlatter()
+                self.layer.backgroundColor = focused
+                    ? UIColor(red: 20.0 / 255.0, green: 20.0 / 255.0, blue: 24.0 / 255.0, alpha: 0.92).cgColor
+                    : UIColor.clear.cgColor
+                self.layer.borderWidth = focused ? 1.5 : 0
+                self.layer.borderColor = focused
+                    ? UIColor.white.withAlphaComponent(0.32).cgColor
+                    : UIColor.clear.cgColor
+                self.textColor = UIColor.white.withAlphaComponent(focused ? 0.98 : 0.92)
+            }
             onFocusChange?(focused)
         }
     }
@@ -855,6 +951,8 @@ private struct AuraCharcoalSearchTextField: UIViewRepresentable {
 
 private struct SearchKeyboardLetterKey: View {
     let character: String
+    var width: CGFloat = 46
+    var fontSize: CGFloat = 28
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -862,9 +960,9 @@ private struct SearchKeyboardLetterKey: View {
     var body: some View {
         AuraFocusableButton(action: action) { isFocused in
             Text(character)
-                .font(.system(size: 30, weight: isFocused ? .semibold : .regular))
+                .font(.system(size: fontSize, weight: isFocused ? .semibold : .regular))
                 .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk : Color.white.opacity(0.68))
-                .frame(width: 48, height: 72)
+                .frame(width: width, height: 68)
                 .background(
                     Capsule(style: .continuous)
                         .fill(isFocused ? Color.white : Color.clear)
@@ -905,6 +1003,7 @@ private struct SearchKeyboardPillKey: View {
 
 private struct SearchKeyboardSymbolKey: View {
     let systemImage: String
+    var width: CGFloat = 44
     let accessibilityLabel: String
     let accessibilityId: String
     let action: () -> Void
@@ -914,9 +1013,9 @@ private struct SearchKeyboardSymbolKey: View {
     var body: some View {
         AuraFocusableButton(action: action) { isFocused in
             Image(systemName: systemImage)
-                .font(.system(size: 24, weight: .medium))
+                .font(.system(size: 23, weight: .medium))
                 .foregroundStyle(isFocused ? AuraColorSystem.focusedDarkInk : Color.white.opacity(0.66))
-                .frame(width: 48, height: 52)
+                .frame(width: width, height: 50)
                 .background(
                     Capsule(style: .continuous)
                         .fill(isFocused ? Color.white : Color.clear)

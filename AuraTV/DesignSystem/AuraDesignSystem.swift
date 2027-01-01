@@ -13,26 +13,29 @@ enum AuraColorSystem {
     /// Primary 10-foot cinema canvas (`#000000`).
     static let canvas = Color.black
 
-    /// Unified Deep Charcoal-Black canvas (`#080A0E`, zero navy/blue cast) across Search, Series, Movies, Collections, and Settings.
-    static let charcoalCanvas = Color(red: 8.0 / 255.0, green: 10.0 / 255.0, blue: 14.0 / 255.0)
+    /// Unified True Neutral Near-Black Charcoal canvas (`#08080A`, zero navy/blue cast) across Home, Search, Series, Movies, Collections, and Settings.
+    static let charcoalCanvas = Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 10.0 / 255.0)
 
-    /// Elevated deep charcoal panel container surface (`#101218`) for Settings right pane & modal containers.
-    static let charcoalCanvasElevated = Color(red: 16.0 / 255.0, green: 18.0 / 255.0, blue: 24.0 / 255.0)
+    /// UIKit neutral near-black charcoal color (`#08080A`) for `UIWindow`, `UICollectionView`, and `UIView` backdrops.
+    static let charcoalCanvasUIColor = UIColor(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 10.0 / 255.0, alpha: 1.0)
 
-    /// Unfocused grouped row, summary card, and placeholder surface (`#161921`).
-    static let charcoalCardSurface = Color(red: 22.0 / 255.0, green: 25.0 / 255.0, blue: 33.0 / 255.0)
+    /// Elevated neutral charcoal panel container surface (`#111114`) for Settings right pane & modal containers.
+    static let charcoalCanvasElevated = Color(red: 17.0 / 255.0, green: 17.0 / 255.0, blue: 20.0 / 255.0)
 
-    /// Selected-unfocused sidebar pill and neutral dark badge surface (`#2B2E36`, zero blue fill).
-    static let charcoalControlPill = Color(red: 43.0 / 255.0, green: 46.0 / 255.0, blue: 54.0 / 255.0)
+    /// Unfocused grouped row, summary card, and placeholder surface (`#18181B`).
+    static let charcoalCardSurface = Color(red: 24.0 / 255.0, green: 24.0 / 255.0, blue: 27.0 / 255.0)
+
+    /// Selected-unfocused sidebar pill and neutral dark badge surface (`#2A2A2E`, zero blue fill).
+    static let charcoalControlPill = Color(red: 42.0 / 255.0, green: 42.0 / 255.0, blue: 46.0 / 255.0)
 
     /// Compact light-gray keyboard action pill (`123`, `SPACE`) with dark ink.
-    static let charcoalKeyPill = Color(red: 156.0 / 255.0, green: 160.0 / 255.0, blue: 168.0 / 255.0)
+    static let charcoalKeyPill = Color(red: 160.0 / 255.0, green: 160.0 / 255.0, blue: 166.0 / 255.0)
 
     /// Thin hairline separator on charcoal surfaces (`white @ 8%`).
     static let charcoalDivider = Color.white.opacity(0.08)
 
-    /// Deep charcoal sidebar panel base (`#080A0E`).
-    static let sidebarBase = Color(red: 8.0 / 255.0, green: 10.0 / 255.0, blue: 14.0 / 255.0)
+    /// Deep neutral charcoal sidebar panel base (`#08080A`).
+    static let sidebarBase = Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 10.0 / 255.0)
 
     /// Crisp dark ink used on pure-white focused rows, capsules, keys, and pills (`#111318`).
     static let focusedDarkInk = Color(red: 17.0 / 255.0, green: 19.0 / 255.0, blue: 24.0 / 255.0)
@@ -3039,6 +3042,8 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
         let item = NSCollectionLayoutItem(layoutSize: itemSize)
         let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
         let section = NSCollectionLayoutSection(group: group)
+        section.contentInsetsReference = .none
+        section.supplementaryContentInsetsReference = .none
         section.interGroupSpacing = spacing
         section.contentInsets = NSDirectionalEdgeInsets(
             top: topInset,
@@ -3060,6 +3065,9 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
         collectionView.clipsToBounds = false
         collectionView.showsHorizontalScrollIndicator = false
         collectionView.showsVerticalScrollIndicator = false
+        collectionView.contentInsetAdjustmentBehavior = .never
+        collectionView.insetsLayoutMarginsFromSafeArea = false
+        collectionView.layoutMargins = .zero
         collectionView.remembersLastFocusedIndexPath = true
         collectionView.isPrefetchingEnabled = true
         collectionView.register(
@@ -3098,6 +3106,7 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
         let newIds = uniqueItems.map(\.id)
         if let ds = coord.dataSource {
             if newIds != coord.lastSnapshotIds {
+                let wasEmpty = coord.lastSnapshotIds.isEmpty
                 coord.lastSnapshotIds = newIds
                 var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
                 snapshot.appendSections([0])
@@ -3106,6 +3115,9 @@ struct AuraCompositionalShelfView: UIViewRepresentable {
                 // Materialize initial cells immediately so off-screen shelves below the 1080pt Hero
                 // expose real focusable UIButton targets to UIFocusSystem's downward spatial ray.
                 collectionView.layoutIfNeeded()
+                if wasEmpty && collectionView.contentOffset.x != 0 {
+                    collectionView.setContentOffset(.zero, animated: false)
+                }
                 for visibleCell in collectionView.visibleCells {
                     if let cardCell = visibleCell as? AuraCompositionalCardCell {
                         cardCell.hostView.cardControl.isEnabled = shelfEnabled
@@ -3464,6 +3476,8 @@ struct AuraCompositionalGridView: UIViewRepresentable {
                 let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, repeatingSubitem: item, count: safeCols)
                 group.interItemSpacing = .fixed(coordinator.horizontalSpacing)
                 let section = NSCollectionLayoutSection(group: group)
+                section.contentInsetsReference = .none
+                section.supplementaryContentInsetsReference = .none
                 section.interGroupSpacing = coordinator.verticalSpacing
                 section.contentInsets = NSDirectionalEdgeInsets(
                     top: coordinator.topInset,
@@ -3483,6 +3497,8 @@ struct AuraCompositionalGridView: UIViewRepresentable {
             let item = NSCollectionLayoutItem(layoutSize: itemSize)
             let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
             let section = NSCollectionLayoutSection(group: group)
+            section.contentInsetsReference = .none
+            section.supplementaryContentInsetsReference = .none
             section.orthogonalScrollingBehavior = .continuous
             section.interGroupSpacing = AuraDesignMetrics.homeShelfCardSpacing
             let isLastSection = sectionIndex == max(coordinator.orderedSectionIds.count - 1, 0)
@@ -3527,6 +3543,8 @@ struct AuraCompositionalGridView: UIViewRepresentable {
         collectionView.remembersLastFocusedIndexPath = true
         collectionView.isPrefetchingEnabled = true
         collectionView.contentInsetAdjustmentBehavior = .never
+        collectionView.insetsLayoutMarginsFromSafeArea = false
+        collectionView.layoutMargins = .zero
         collectionView.accessibilityIdentifier = accessibilityId
         collectionView.register(
             AuraCompositionalCardCell.self,

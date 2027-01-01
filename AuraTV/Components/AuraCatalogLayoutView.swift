@@ -95,7 +95,7 @@ struct AuraLandscapeMediaCard<Destination: View, ExtraMenu: View>: View {
     var body: some View {
         let _ = ratingsNotifier.revision
         let resolvedCatalogRating: AuraResolvedRating? = (model.mediaType == "movie")
-            ? MDBListService.shared.cachedMovieRating(tmdbId: model.tmdbId, fallbackVoteAverage: model.rating)
+            ? MDBListService.shared.cachedTenScaleMovieRating(tmdbId: model.tmdbId, fallbackVoteAverage: model.rating).map { AuraResolvedRating(value: $0, scale: .ten) }
             : model.rating.flatMap { $0 > 0 ? AuraResolvedRating(value: $0, scale: .ten) : nil }
 
         // Movies & Series: concise "Year · ★ Rating" (or single primary genre if rating unavailable).
@@ -448,7 +448,7 @@ struct AuraCatalogLayoutView<
         let _ = ratingsNotifier.revision
         return models.map { model in
             let resolvedCatalogRating: AuraResolvedRating? = (model.mediaType == "movie")
-                ? MDBListService.shared.cachedMovieRating(tmdbId: model.tmdbId, fallbackVoteAverage: model.rating)
+                ? MDBListService.shared.cachedTenScaleMovieRating(tmdbId: model.tmdbId, fallbackVoteAverage: model.rating).map { AuraResolvedRating(value: $0, scale: .ten) }
                 : model.rating.flatMap { $0 > 0 ? AuraResolvedRating(value: $0, scale: .ten) : nil }
 
             let subtitle: String = {

@@ -971,11 +971,19 @@ extension AIOStreamsService {
         guard !catalogAddons.isEmpty else { return [] }
 
         var targets: [CatalogRequestTarget] = []
+        var globalSeenConfigIds = Set<String>()
         var orderCounter = 0
 
         for addon in catalogAddons {
             if addon.isDirectFeed, let directURL = URL(string: addon.url) {
                 let fallbackType = addon.types.first ?? "movie"
+                let configId = HomeCatalogRowConfig.addonCatalogID(
+                    addonId: addon.addonId,
+                    addonURL: addon.url,
+                    mediaType: fallbackType,
+                    catalogId: addon.url
+                )
+                guard globalSeenConfigIds.insert(configId).inserted else { continue }
                 targets.append(
                     CatalogRequestTarget(
                         order: orderCounter,
@@ -1006,6 +1014,13 @@ extension AIOStreamsService {
 
                 let dedup = "\(type.lowercased())::\(catalogId)"
                 guard seenKeys.insert(dedup).inserted else { continue }
+                let configId = HomeCatalogRowConfig.addonCatalogID(
+                    addonId: addon.addonId,
+                    addonURL: addon.url,
+                    mediaType: type,
+                    catalogId: catalogId
+                )
+                guard globalSeenConfigIds.insert(configId).inserted else { continue }
 
                 let encodedType = type.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? type
                 let encodedId = catalogId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? catalogId
@@ -1014,8 +1029,8 @@ extension AIOStreamsService {
                 }
 
                 let rawCatalogTitle = catalog.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let typeLabel = type.lowercased() == "series" ? "Series" : type.capitalized
-                let displayCatalogName = rawCatalogTitle.isEmpty
+                let typeLabel = Self.displayMediaTypeSuffix(for: type)
+                let baseCatalogName = rawCatalogTitle.isEmpty
                     ? "\(addon.name) · \(typeLabel)"
                     : (rawCatalogTitle.localizedCaseInsensitiveContains(addon.name) ? rawCatalogTitle : "\(addon.name) · \(rawCatalogTitle)")
 
@@ -1026,7 +1041,7 @@ extension AIOStreamsService {
                         addonURL: addon.url,
                         addonId: addon.addonId,
                         catalogId: catalogId,
-                        catalogName: displayCatalogName,
+                        catalogName: baseCatalogName,
                         mediaType: type,
                         url: url
                     )
@@ -1037,7 +1052,39 @@ extension AIOStreamsService {
             if let limit, targets.count >= limit { break }
         }
 
-        return targets
+        // Disambiguate back-to-back duplicate catalog names by media type (e.g. "Cinemeta · Popular Movies" vs "Cinemeta · Popular Series")
+        let titleCounts = Dictionary(grouping: targets, by: { $0.catalogName.lowercased() }).mapValues(\.count)
+        return targets.map { target in
+            guard (titleCounts[target.catalogName.lowercased()] ?? 0) > 1 else { return target }
+            let suffix = Self.displayMediaTypeSuffix(for: target.mediaType)
+            let alreadyMentionsType = target.catalogName.localizedCaseInsensitiveContains(suffix)
+                || (suffix == "Movies" && target.catalogName.localizedCaseInsensitiveContains("movie"))
+                || (suffix == "Series" && (target.catalogName.localizedCaseInsensitiveContains("series") || target.catalogName.localizedCaseInsensitiveContains("tv")))
+            let disambiguated = alreadyMentionsType ? target.catalogName : "\(target.catalogName) \(suffix)"
+            return CatalogRequestTarget(
+                order: target.order,
+                addonName: target.addonName,
+                addonURL: target.addonURL,
+                addonId: target.addonId,
+                catalogId: target.catalogId,
+                catalogName: disambiguated,
+                mediaType: target.mediaType,
+                url: target.url
+            )
+        }
+    }
+
+    private static func displayMediaTypeSuffix(for rawType: String) -> String {
+        switch rawType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "movie", "movies":
+            return "Movies"
+        case "series", "tv":
+            return "Series"
+        case "anime":
+            return "Anime"
+        default:
+            return rawType.trimmingCharacters(in: .whitespacesAndNewlines).capitalized
+        }
     }
 
     func expectedHomeCatalogDescriptors() -> [HomeCatalogRowDescriptor] {
