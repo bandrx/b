@@ -788,7 +788,6 @@ private struct AuraCharcoalSearchTextField: UIViewRepresentable {
             background = Self.transparentBackgroundImage
             disabledBackground = Self.transparentBackgroundImage
             backgroundColor = .clear
-            focusEffect = nil
             layer.cornerRadius = 14
             layer.cornerCurve = .continuous
             layer.borderWidth = 0

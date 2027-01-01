@@ -838,7 +838,7 @@ private struct AuraFloatingSidebarPanel: View {
         .padding(.horizontal, 24)
         .padding(.top, 72)
         .padding(.bottom, 56)
-        .frame(width: 384, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: 384, maxWidth: 384, maxHeight: .infinity, alignment: .topLeading)
         .background {
             // Solid hardware-composited deep neutral charcoal gradient (zero live GPU backdrop blur over 4K HomeView)
             LinearGradient(
