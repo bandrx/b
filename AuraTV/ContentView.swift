@@ -811,7 +811,6 @@ private struct AuraFloatingSidebarPanel: View {
 
     @FocusState private var focusedTab: ContentView.AppTab?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private static let rowHeight: CGFloat = 64
     private static let rowSpacing: CGFloat = 8
@@ -858,36 +857,12 @@ private struct AuraFloatingSidebarPanel: View {
         .padding(.vertical, 20)
         .frame(width: 340, alignment: .leading)
         .background {
-            if reduceTransparency {
-                panelShape
-                    .fill(AuraColorSystem.charcoalCanvas)
-            } else {
-                // Rich dark charcoal (#121215) Liquid Glass tint so bright posters (e.g. Dune) never wash out to light gray
-                panelShape
-                    .fill(AuraColorSystem.charcoalCanvas.opacity(0.62))
-                    .glassEffect(
-                        .regular.tint(AuraColorSystem.charcoalCanvas.opacity(0.78)),
-                        in: panelShape
-                    )
-            }
+            // Borderless solid Midnight Dark Charcoal (#0C0E12) matching the unified app canvas
+            // (zero white outline/stroke and zero light-gray glass wash-out over bright artwork).
+            panelShape
+                .fill(AuraColorSystem.charcoalCanvas)
         }
-        .overlay {
-            // Subtle specular glass rim matching native tvOS 27.2 floating dark charcoal chrome
-            panelShape.strokeBorder(
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(0.22),
-                        Color.white.opacity(0.06),
-                        Color.white.opacity(0.12)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 1.0
-            )
-            .allowsHitTesting(false)
-        }
-        .shadow(color: Color.black.opacity(0.50), radius: 28, x: 0, y: 14)
+        .shadow(color: Color.black.opacity(0.45), radius: 24, x: 0, y: 12)
         .padding(.leading, 52)
         .padding(.top, 52)
         .focusScope(namespace)

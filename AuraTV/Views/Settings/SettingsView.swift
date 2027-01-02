@@ -539,7 +539,7 @@ struct SettingsView: View {
                 // Monochrome category icon inside subtle dark rounded badge
                 ZStack {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color(red: 12.0 / 255.0, green: 12.0 / 255.0, blue: 14.0 / 255.0).opacity(0.92))
+                        .fill(AuraColorSystem.charcoalCanvas.opacity(0.92))
                         .overlay(
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
                                 .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
@@ -640,7 +640,7 @@ struct SettingsView: View {
     private var previewFallbackBackdrop: some View {
         LinearGradient(
             colors: [
-                Color(red: 20.0 / 255.0, green: 20.0 / 255.0, blue: 22.0 / 255.0),
+                AuraColorSystem.charcoalCardSurface,
                 AuraColorSystem.charcoalCanvasElevated
             ],
             startPoint: .top,

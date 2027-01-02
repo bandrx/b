@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension Color {
-    /// True Dark Charcoal Cinema Canvas (#121215 — refined neutral charcoal, zero blue/navy bias).
+    /// Midnight Dark Charcoal Cinema Canvas (#0C0E12 — RGB 12/14/18).
     static let auraBackground = AuraColorSystem.charcoalCanvas
 
     /// Elevated obsidian surface for dark cards, placeholders, settings rows, and sheets.
