@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import UIKit
 
 // MARK: - Detail Hero Stagger Reveal & Zoom Transition Helpers
 
@@ -197,6 +198,14 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
                                 alignment: .bottomLeading
                             )
                             .padding(.leading, AuraDesignMetrics.screenHorizontalInset)
+                            .background(
+                                AuraDetailHeroScrollPinView(
+                                    heroHeight: heroMinHeight,
+                                    isEnabled: !isPeekingSeriesHero
+                                )
+                                .frame(width: 1, height: 1)
+                                .allowsHitTesting(false)
+                            )
                             .focusSection()
 
                         VStack(alignment: .leading, spacing: sectionSpacing) {
@@ -332,6 +341,139 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
             .allowsHitTesting(false)
         )
         .ignoresSafeArea()
+    }
+}
+
+// MARK: - UIKit ScrollView Top-Pin Guard (Prevents tvOS Initial Hero Focus Auto-Scroll)
+
+private struct AuraDetailHeroScrollPinView: UIViewRepresentable {
+    let heroHeight: CGFloat
+    let isEnabled: Bool
+
+    func makeUIView(context: Context) -> PinProbeView {
+        let view = PinProbeView()
+        view.heroHeight = heroHeight
+        view.isPinEnabled = isEnabled
+        return view
+    }
+
+    func updateUIView(_ uiView: PinProbeView, context: Context) {
+        uiView.heroHeight = heroHeight
+        uiView.isPinEnabled = isEnabled
+        uiView.attachIfNeeded()
+    }
+
+    @MainActor
+    final class PinProbeView: UIView {
+        var heroHeight: CGFloat = 1080
+        var isPinEnabled: Bool = true
+        private weak var observedScrollView: UIScrollView?
+        private var offsetObservation: NSKeyValueObservation?
+        private var isAdjustingOffset: Bool = false
+        private var hasScrolledBelowHero: Bool = false
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                attachIfNeeded()
+            } else {
+                detachObserver()
+            }
+        }
+
+        override func willMove(toWindow newWindow: UIWindow?) {
+            super.willMove(toWindow: newWindow)
+            if newWindow == nil {
+                detachObserver()
+            }
+        }
+
+        func attachIfNeeded() {
+            guard isPinEnabled else {
+                detachObserver()
+                return
+            }
+            guard observedScrollView == nil else {
+                if let sv = observedScrollView {
+                    enforceTopPinIfHeroFocused(in: sv)
+                }
+                return
+            }
+            var ancestor = superview
+            while let current = ancestor {
+                if let scrollView = current as? UIScrollView {
+                    observedScrollView = scrollView
+                    scrollView.contentInsetAdjustmentBehavior = .never
+                    if scrollView.contentOffset.y != 0 && !hasScrolledBelowHero {
+                        isAdjustingOffset = true
+                        scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: 0), animated: false)
+                        isAdjustingOffset = false
+                    }
+                    offsetObservation = scrollView.observe(\.contentOffset, options: [.new]) { [weak self] sv, _ in
+                        MainActor.assumeIsolated {
+                            self?.enforceTopPinIfHeroFocused(in: sv)
+                        }
+                    }
+                    break
+                }
+                ancestor = current.superview
+            }
+        }
+
+        private func detachObserver() {
+            offsetObservation?.invalidate()
+            offsetObservation = nil
+            observedScrollView = nil
+        }
+
+        private func isFocusInsideHero(in scrollView: UIScrollView) -> Bool {
+            guard let focusedItem = UIFocusSystem.focusSystem(for: scrollView)?.focusedItem else {
+                return true
+            }
+            guard let focusedView = focusedItem as? UIView, focusedView.isDescendant(of: scrollView) else {
+                return !hasScrolledBelowHero
+            }
+            let rectInScroll = focusedView.convert(focusedView.bounds, to: scrollView)
+            return rectInScroll.maxY <= heroHeight + 4
+        }
+
+        private func enforceTopPinIfHeroFocused(in scrollView: UIScrollView) {
+            guard isPinEnabled, !isAdjustingOffset else { return }
+            let y = scrollView.contentOffset.y
+
+            if y <= 1.0 {
+                hasScrolledBelowHero = false
+                return
+            }
+
+            let heroFocused = isFocusInsideHero(in: scrollView)
+            if !heroFocused {
+                if y > 160 {
+                    hasScrolledBelowHero = true
+                }
+                return
+            }
+
+            // Focus is on the Hero (or settling on entry): cancel tvOS's automatic ~60-80pt focus-margin
+            // scroll so Detail lands strictly at contentOffset.y = 0 with full-bleed 1080pt Hero artwork.
+            if !hasScrolledBelowHero || y <= 160 {
+                isAdjustingOffset = true
+                scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: 0), animated: false)
+                isAdjustingOffset = false
+                hasScrolledBelowHero = false
+            }
+        }
     }
 }
 
