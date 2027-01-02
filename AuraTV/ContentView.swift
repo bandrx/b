@@ -482,18 +482,35 @@ struct ContentView: View {
                 .transaction { $0.animation = nil }
 
             if isSidebarExpanded {
-                AuraFloatingSidebarPanel(
-                    selectedTab: selectedTab,
-                    namespace: sidebarFocusNamespace,
-                    onSelectTab: { tab in
-                        selectSidebarTab(tab)
-                    },
-                    onDismissSidebar: {
-                        closeSidebar(restoreFocus: true)
-                    }
+                ZStack(alignment: .topLeading) {
+                    AuraFloatingSidebarPanel(
+                        selectedTab: selectedTab,
+                        namespace: sidebarFocusNamespace,
+                        onSelectTab: { tab in
+                            selectSidebarTab(tab)
+                        },
+                        onDismissSidebar: {
+                            closeSidebar(restoreFocus: true)
+                        }
+                    )
+                    .focusSection()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .ignoresSafeArea()
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .asymmetric(
+                            insertion: .modifier(
+                                active: AuraSidebarSlideTransitionModifier(offsetX: -120, opacity: 0.0),
+                                identity: AuraSidebarSlideTransitionModifier(offsetX: 0, opacity: 1.0)
+                            ),
+                            removal: .modifier(
+                                active: AuraSidebarSlideTransitionModifier(offsetX: -80, opacity: 0.0),
+                                identity: AuraSidebarSlideTransitionModifier(offsetX: 0, opacity: 1.0)
+                            )
+                        )
                 )
-                .focusSection()
-                .transition(.opacity)
                 .zIndex(11)
             }
         }
@@ -587,7 +604,8 @@ struct ContentView: View {
         if reduceMotion {
             isSidebarExpanded = true
         } else {
-            withAnimation(.easeOut(duration: 0.16)) {
+            // Apple TV signature silky decelerating ease-out slide/fade presentation
+            withAnimation(.timingCurve(0.16, 1.0, 0.30, 1.0, duration: 0.44)) {
                 isSidebarExpanded = true
             }
         }
@@ -604,7 +622,7 @@ struct ContentView: View {
         if reduceMotion {
             isSidebarExpanded = false
         } else {
-            withAnimation(.easeOut(duration: 0.14)) {
+            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.30)) {
                 isSidebarExpanded = false
             }
         }
@@ -627,7 +645,7 @@ struct ContentView: View {
         if reduceMotion {
             isSidebarExpanded = false
         } else {
-            withAnimation(.easeOut(duration: 0.14)) {
+            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.30)) {
                 isSidebarExpanded = false
             }
         }
@@ -772,7 +790,18 @@ struct ContentView: View {
     #endif
 }
 
-// MARK: - Floating tvOS 27.2 Liquid Glass SideBar (Isolated 60fps Focus Scope — Zero Root Re-Renders)
+// MARK: - Floating tvOS 27.2 Dark Charcoal Liquid Glass SideBar (60fps Gliding Focus Pill + Silky Deceleration)
+
+private struct AuraSidebarSlideTransitionModifier: ViewModifier {
+    let offsetX: CGFloat
+    let opacity: Double
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: offsetX)
+            .opacity(opacity)
+    }
+}
 
 private struct AuraFloatingSidebarPanel: View {
     let selectedTab: ContentView.AppTab
@@ -781,21 +810,48 @@ private struct AuraFloatingSidebarPanel: View {
     let onDismissSidebar: () -> Void
 
     @FocusState private var focusedTab: ContentView.AppTab?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private static let rowHeight: CGFloat = 64
+    private static let rowSpacing: CGFloat = 8
+    private static let rowStride: CGFloat = rowHeight + rowSpacing
+
+    private var activeFocusedIndex: Int {
+        let activeTab = focusedTab ?? selectedTab
+        return ContentView.AppTab.allCases.firstIndex(of: activeTab) ?? 0
+    }
 
     var body: some View {
         let panelShape = RoundedRectangle(cornerRadius: AuraDesignMetrics.sidebarCornerRadius, style: .continuous)
+        let focusPillShape = Capsule(style: .continuous)
 
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(ContentView.AppTab.allCases, id: \.self) { tab in
-                AuraSidebarRowButton(
-                    tab: tab,
-                    isSelected: tab == selectedTab
-                ) {
-                    onSelectTab(tab)
+        ZStack(alignment: .topLeading) {
+            // Single persistent pure-GPU gliding white focus pill (zero matchedGeometryEffect layout solver overhead)
+            focusPillShape
+                .fill(Color.white)
+                .shadow(color: Color.black.opacity(0.28), radius: 12, x: 0, y: 5)
+                .frame(width: 308, height: Self.rowHeight)
+                .offset(y: CGFloat(activeFocusedIndex) * Self.rowStride)
+                .animation(
+                    reduceMotion ? nil : .timingCurve(0.18, 1.0, 0.32, 1.0, duration: 0.32),
+                    value: activeFocusedIndex
+                )
+                .allowsHitTesting(false)
+
+            VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                ForEach(ContentView.AppTab.allCases, id: \.self) { tab in
+                    AuraSidebarRowButton(
+                        tab: tab,
+                        isSelected: tab == selectedTab,
+                        reduceMotion: reduceMotion
+                    ) {
+                        onSelectTab(tab)
+                    }
+                    .equatable()
+                    .focused($focusedTab, equals: tab)
+                    .prefersDefaultFocus(tab == selectedTab, in: namespace)
                 }
-                .focused($focusedTab, equals: tab)
-                .prefersDefaultFocus(tab == selectedTab, in: namespace)
             }
         }
         .padding(.horizontal, 16)
@@ -804,25 +860,25 @@ private struct AuraFloatingSidebarPanel: View {
         .background {
             if reduceTransparency {
                 panelShape
-                    .fill(AuraColorSystem.reducedTransparencySurface)
+                    .fill(AuraColorSystem.charcoalCanvas)
             } else {
-                // Single-pass hardware-accelerated tvOS 27.2 Liquid Glass card with neutral charcoal tint
+                // Rich dark charcoal (#121215) Liquid Glass tint so bright posters (e.g. Dune) never wash out to light gray
                 panelShape
-                    .fill(Color.clear)
+                    .fill(AuraColorSystem.charcoalCanvas.opacity(0.62))
                     .glassEffect(
-                        .regular.tint(AuraColorSystem.charcoalCanvas.opacity(0.36)),
+                        .regular.tint(AuraColorSystem.charcoalCanvas.opacity(0.78)),
                         in: panelShape
                     )
             }
         }
         .overlay {
-            // Subtle specular glass rim matching native tvOS 27.2 floating sidebar chrome
+            // Subtle specular glass rim matching native tvOS 27.2 floating dark charcoal chrome
             panelShape.strokeBorder(
                 LinearGradient(
                     colors: [
-                        Color.white.opacity(0.28),
-                        Color.white.opacity(0.09),
-                        Color.white.opacity(0.16)
+                        Color.white.opacity(0.22),
+                        Color.white.opacity(0.06),
+                        Color.white.opacity(0.12)
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
@@ -831,11 +887,9 @@ private struct AuraFloatingSidebarPanel: View {
             )
             .allowsHitTesting(false)
         }
-        .shadow(color: Color.black.opacity(0.42), radius: 24, x: 0, y: 12)
+        .shadow(color: Color.black.opacity(0.50), radius: 28, x: 0, y: 14)
         .padding(.leading, 52)
         .padding(.top, 52)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .ignoresSafeArea()
         .focusScope(namespace)
         .defaultFocus($focusedTab, selectedTab)
         .onAppear {
@@ -860,10 +914,17 @@ private struct AuraFloatingSidebarPanel: View {
     }
 }
 
-private struct AuraSidebarRowButton: View {
+private struct AuraSidebarRowButton: View, Equatable {
     let tab: ContentView.AppTab
     let isSelected: Bool
+    let reduceMotion: Bool
     let action: () -> Void
+
+    static func == (lhs: AuraSidebarRowButton, rhs: AuraSidebarRowButton) -> Bool {
+        lhs.tab == rhs.tab &&
+        lhs.isSelected == rhs.isSelected &&
+        lhs.reduceMotion == rhs.reduceMotion
+    }
 
     var body: some View {
         let rowShape = Capsule(style: .continuous)
@@ -875,12 +936,12 @@ private struct AuraSidebarRowButton: View {
 
             HStack(spacing: 16) {
                 Image(systemName: tab.iconName)
-                    .font(.system(size: 22, weight: isFocused || isSelected ? .semibold : .medium))
+                    .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(inkColor)
                     .frame(width: 32, height: 32, alignment: .center)
 
                 Text(tab.rawValue)
-                    .font(.caption.weight(isFocused || isSelected ? .semibold : .medium))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(inkColor)
                     .lineLimit(1)
 
@@ -889,20 +950,20 @@ private struct AuraSidebarRowButton: View {
             .padding(.horizontal, 20)
             .frame(width: 308, height: 64, alignment: .leading)
             .background {
-                if isFocused {
-                    rowShape
-                        .fill(Color.white)
-                        .shadow(color: Color.black.opacity(0.24), radius: 10, x: 0, y: 4)
-                } else if isSelected {
+                if !isFocused && isSelected {
                     rowShape
                         .fill(Color.white.opacity(0.14))
                 } else {
-                    // Preserves full 308x64 hit & accessibility frame (>200pt) while staying visually clear on glass.
+                    // Preserves full 308x64 hit & accessibility frame (>200pt) while the gliding focus pill shines behind.
                     rowShape
                         .fill(Color.white.opacity(0.001))
                 }
             }
             .contentShape(rowShape)
+            .animation(
+                reduceMotion ? nil : .timingCurve(0.20, 1.0, 0.32, 1.0, duration: 0.22),
+                value: isFocused
+            )
         }
         .accessibilityLabel(tab.rawValue)
         .accessibilityIdentifier("sidebar-tab-\(tab.rawValue.lowercased())")

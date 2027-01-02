@@ -1,8 +1,8 @@
 import SwiftUI
 
 extension Color {
-    /// True Neutral Near-Black Charcoal Cinema Canvas (#08080A — zero blue/navy bias).
-    static let auraBackground = Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 10.0 / 255.0)
+    /// True Dark Charcoal Cinema Canvas (#121215 — refined neutral charcoal, zero blue/navy bias).
+    static let auraBackground = AuraColorSystem.charcoalCanvas
 
     /// Elevated obsidian surface for dark cards, placeholders, settings rows, and sheets.
     static let auraSurface = Color(white: 0.055)
@@ -35,7 +35,7 @@ extension Color {
 // MARK: - Neutral Cinema Palette (Black / Charcoal / White — Zero Blue/Navy)
 
 enum AppPalette {
-    static let background = Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 10.0 / 255.0)
+    static let background = AuraColorSystem.charcoalCanvas
     static let charcoalDeep = Color(white: 0.08)
     static let charcoal = Color(white: 0.11)
     static let badgeFill = Color(white: 0.16)

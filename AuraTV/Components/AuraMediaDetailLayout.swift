@@ -175,10 +175,11 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
         GeometryReader { geometry in
             let isPeekingSeriesHero = heroLayoutStyle == .lowerThirdWithPeekingShelf
             let heroMinHeight = isPeekingSeriesHero ? (geometry.size.height * 0.805) : geometry.size.height
-            // Keep detail-play-button well outside tvOS UIScrollView's bottom focus margin (~150pt)
-            // so initial .defaultFocus never auto-scrolls downward or pulls More Like This into view.
-            let heroBottomInset: CGFloat = isPeekingSeriesHero ? 10 : 164
-            let sectionSpacing: CGFloat = isPeekingSeriesHero ? 20 : 88
+            // Exact grounded 771cb2c (#357) bottom inset (108pt) — keep title & Play bar low on the 1080pt hero,
+            // and push below-the-fold shelves clear of the bottom edge via dedicated below-the-fold spacing.
+            let heroBottomInset: CGFloat = isPeekingSeriesHero ? 10 : 108
+            let sectionSpacing: CGFloat = isPeekingSeriesHero ? 20 : 44
+            let belowFoldTopBuffer: CGFloat = isPeekingSeriesHero ? 0 : 88
 
             ZStack(alignment: .topLeading) {
                 AuraColorSystem.charcoalCanvas.ignoresSafeArea()
@@ -198,7 +199,10 @@ struct AuraMediaDetailShell<HeroContent: View, SectionsContent: View>: View {
                             .padding(.leading, AuraDesignMetrics.screenHorizontalInset)
                             .focusSection()
 
-                        sectionsContent()
+                        VStack(alignment: .leading, spacing: sectionSpacing) {
+                            sectionsContent()
+                        }
+                        .padding(.top, belowFoldTopBuffer)
 
                         Spacer().frame(height: 60)
                     }

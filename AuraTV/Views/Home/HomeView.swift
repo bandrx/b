@@ -1698,6 +1698,8 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
     static let reuseIdentifier = "AuraHomeHeroSectionCell"
 
     private let parallaxContainer = UIView()
+    private let bottomMeltOverlay = UIView()
+    private let bottomMeltGradientLayer = CAGradientLayer()
     private var hostingController: UIHostingController<SpotlightCarouselView>?
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
@@ -1724,12 +1726,31 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
         parallaxContainer.clipsToBounds = false
         contentView.addSubview(parallaxContainer)
 
+        // Stationary bottom feather gradient attached directly to contentView (above parallaxContainer)
+        // covering only the bottom 120pt seam (strictly below the Hero title logo) so scrolling parallax
+        // NEVER exposes a sharp horizontal clip edge at the Hero/Continue Watching seam.
+        bottomMeltOverlay.translatesAutoresizingMaskIntoConstraints = false
+        bottomMeltOverlay.backgroundColor = .clear
+        bottomMeltOverlay.isUserInteractionEnabled = false
+        bottomMeltGradientLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
+        bottomMeltGradientLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
+        bottomMeltGradientLayer.locations = [0.0, 0.30, 0.60, 0.85, 1.0]
+        bottomMeltOverlay.layer.addSublayer(bottomMeltGradientLayer)
+        contentView.addSubview(bottomMeltOverlay)
+
         NSLayoutConstraint.activate([
             parallaxContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             parallaxContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             parallaxContainer.topAnchor.constraint(equalTo: contentView.topAnchor),
-            parallaxContainer.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
+            parallaxContainer.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+
+            bottomMeltOverlay.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            bottomMeltOverlay.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            bottomMeltOverlay.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            bottomMeltOverlay.heightAnchor.constraint(equalToConstant: 120)
         ])
+
+        updateBottomMeltColor(AuraColorSystem.charcoalCanvasUIColor)
     }
 
     @available(*, unavailable)
@@ -1737,7 +1758,26 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        bottomMeltGradientLayer.frame = bottomMeltOverlay.bounds
+        CATransaction.commit()
+    }
+
+    private func updateBottomMeltColor(_ canvasColor: UIColor) {
+        bottomMeltGradientLayer.colors = [
+            canvasColor.withAlphaComponent(0.0).cgColor,
+            canvasColor.withAlphaComponent(0.16).cgColor,
+            canvasColor.withAlphaComponent(0.52).cgColor,
+            canvasColor.withAlphaComponent(0.88).cgColor,
+            canvasColor.withAlphaComponent(1.0).cgColor
+        ]
+    }
+
     func configure(heroView: SpotlightCarouselView) {
+        updateBottomMeltColor(AuraColorSystem.charcoalCanvasUIColor)
         if let existing = hostingController {
             existing.rootView = heroView
         } else {
@@ -1764,7 +1804,8 @@ private final class AuraHomeHeroSectionCell: UICollectionViewCell {
         if UIAccessibility.isReduceMotionEnabled {
             parallaxContainer.transform = .identity
         } else {
-            parallaxContainer.transform = CGAffineTransform(translationX: 0, y: min(clamped, 500) * 0.24)
+            // Subtle bounded cinema parallax so ClearLogo/title retains generous breathing room above Continue Watching.
+            parallaxContainer.transform = CGAffineTransform(translationX: 0, y: min(clamped, 360) * 0.12)
         }
     }
 }
@@ -2135,7 +2176,7 @@ private struct AuraUnifiedHomeCollectionView: UIViewRepresentable {
             )
 
             let isFirstShelfAfterAmbientHero = coordinator.hasHero && coordinator.isAmbientHero && sectionIndex == 1
-            let headerHeight: CGFloat = isFirstShelfAfterAmbientHero ? 48 : 38
+            let headerHeight: CGFloat = isFirstShelfAfterAmbientHero ? 64 : 38
             let headerSize = NSCollectionLayoutSize(
                 widthDimension: .fractionalWidth(1.0),
                 heightDimension: .absolute(headerHeight)

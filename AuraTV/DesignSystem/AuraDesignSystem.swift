@@ -13,20 +13,20 @@ enum AuraColorSystem {
     /// Primary 10-foot cinema canvas (`#000000`).
     static let canvas = Color.black
 
-    /// Unified True Neutral Near-Black Charcoal canvas (`#08080A`, zero navy/blue cast) across Home, Search, Series, Movies, Collections, and Settings.
-    static let charcoalCanvas = Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 10.0 / 255.0)
+    /// Unified True Dark Charcoal canvas (`#121215`, RGB 18/18/21 — refined charcoal, never harsh pure black) across Home, SideBar, Search, Series, Movies, Collections, and Settings.
+    static let charcoalCanvas = Color(red: 18.0 / 255.0, green: 18.0 / 255.0, blue: 21.0 / 255.0)
 
-    /// UIKit neutral near-black charcoal color (`#08080A`) for `UIWindow`, `UICollectionView`, and `UIView` backdrops.
-    static let charcoalCanvasUIColor = UIColor(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 10.0 / 255.0, alpha: 1.0)
+    /// UIKit dark charcoal color (`#121215`) for `UIWindow`, `UICollectionView`, `UINavigationController`, and `UIView` backdrops.
+    static let charcoalCanvasUIColor = UIColor(red: 18.0 / 255.0, green: 18.0 / 255.0, blue: 21.0 / 255.0, alpha: 1.0)
 
-    /// Elevated neutral charcoal panel container surface (`#111114`) for Settings right pane & modal containers.
-    static let charcoalCanvasElevated = Color(red: 17.0 / 255.0, green: 17.0 / 255.0, blue: 20.0 / 255.0)
+    /// Elevated neutral charcoal panel container surface (`#19191D`) for Settings right pane & modal containers.
+    static let charcoalCanvasElevated = Color(red: 25.0 / 255.0, green: 25.0 / 255.0, blue: 29.0 / 255.0)
 
-    /// Unfocused grouped row, summary card, and placeholder surface (`#18181B`).
-    static let charcoalCardSurface = Color(red: 24.0 / 255.0, green: 24.0 / 255.0, blue: 27.0 / 255.0)
+    /// Unfocused grouped row, summary card, and placeholder surface (`#212126`).
+    static let charcoalCardSurface = Color(red: 33.0 / 255.0, green: 33.0 / 255.0, blue: 38.0 / 255.0)
 
-    /// Selected-unfocused sidebar pill and neutral dark badge surface (`#2A2A2E`, zero blue fill).
-    static let charcoalControlPill = Color(red: 42.0 / 255.0, green: 42.0 / 255.0, blue: 46.0 / 255.0)
+    /// Selected-unfocused sidebar pill and neutral dark badge surface (`#303036`, zero blue fill).
+    static let charcoalControlPill = Color(red: 48.0 / 255.0, green: 48.0 / 255.0, blue: 54.0 / 255.0)
 
     /// Compact light-gray keyboard action pill (`123`, `SPACE`) with dark ink.
     static let charcoalKeyPill = Color(red: 160.0 / 255.0, green: 160.0 / 255.0, blue: 166.0 / 255.0)
@@ -34,8 +34,8 @@ enum AuraColorSystem {
     /// Thin hairline separator on charcoal surfaces (`white @ 8%`).
     static let charcoalDivider = Color.white.opacity(0.08)
 
-    /// Deep neutral charcoal sidebar panel base (`#08080A`).
-    static let sidebarBase = Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 10.0 / 255.0)
+    /// Dark charcoal sidebar panel base (`#121215`).
+    static let sidebarBase = Color(red: 18.0 / 255.0, green: 18.0 / 255.0, blue: 21.0 / 255.0)
 
     /// Crisp dark ink used on pure-white focused rows, capsules, keys, and pills (`#111318`).
     static let focusedDarkInk = Color(red: 17.0 / 255.0, green: 19.0 / 255.0, blue: 24.0 / 255.0)

@@ -304,8 +304,8 @@ struct SpotlightCarouselView: View {
                 AuraColorSystem.charcoalCanvas
 
                 // Full-bleed 100% edge-to-edge 1920x1080 Apple TV style hero artwork locked with aspectFill
-                heroBackdropLayer(width: resolvedWidth, height: max(resolvedHeight, 1080))
-                    .frame(width: resolvedWidth, height: max(resolvedHeight, 1080), alignment: .center)
+                heroBackdropLayer(width: resolvedWidth, height: resolvedHeight)
+                    .frame(width: resolvedWidth, height: resolvedHeight, alignment: .center)
                     .clipped()
                     .overlay {
                         // Permanently mounted fold-transition dim layer: animate opacity only (zero black flash)
@@ -316,7 +316,7 @@ struct SpotlightCarouselView: View {
                     .overlay(localizedColorMatchedHeroScrim)
                     .allowsHitTesting(false)
 
-                // Lower-Left Hero Identity: Clean Minimal ClearLogo / Title ONLY (matches Run #357 / 771cb2c)
+                // Lower-Left Hero Identity: Clean Minimal ClearLogo / Title ONLY with generous breathing room above Continue Watching
                 activeTitleView(maxWidth: 560, maxHeight: 132, fallbackSize: 54)
                     .opacity(metadataVisible ? titleScrollOpacity : 0.0)
                     .scaleEffect(isHeroFocused && !reduceMotion ? 1.03 : 1.0, anchor: .bottomLeading)
@@ -328,7 +328,7 @@ struct SpotlightCarouselView: View {
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: isHeroFocused)
                     .offset(y: metadataVisible ? 0 : 8)
                     .padding(.horizontal, AuraDesignMetrics.screenHorizontalInset)
-                    .padding(.bottom, 88)
+                    .padding(.bottom, 148)
                     .allowsHitTesting(false)
 
                 AuraHeroCarouselControlView(
@@ -398,14 +398,17 @@ struct SpotlightCarouselView: View {
 
     private var localizedColorMatchedHeroScrim: some View {
         ZStack(alignment: .bottomLeading) {
-            // Strictly neutral #08080A bottom gradient scrim (zero blue/navy cast) keeping upper 56% artwork unobstructed
+            // Smooth multi-stop cinema gradient dissolving seamlessly into dark charcoal (#121215) with zero bottom seam
             LinearGradient(
                 stops: [
                     .init(color: .clear, location: 0.0),
-                    .init(color: .clear, location: 0.56),
-                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.34), location: 0.74),
-                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.72), location: 0.89),
-                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.92), location: 1.0)
+                    .init(color: .clear, location: 0.46),
+                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.14), location: 0.58),
+                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.38), location: 0.70),
+                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.68), location: 0.82),
+                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.92), location: 0.92),
+                    .init(color: AuraColorSystem.charcoalCanvas, location: 0.98),
+                    .init(color: AuraColorSystem.charcoalCanvas, location: 1.0)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -414,8 +417,8 @@ struct SpotlightCarouselView: View {
             // Subtle lower-left neutral radial vignette strictly behind the Title Logo
             RadialGradient(
                 stops: [
-                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.68), location: 0.0),
-                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.32), location: 0.36),
+                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.62), location: 0.0),
+                    .init(color: AuraColorSystem.charcoalCanvas.opacity(0.28), location: 0.36),
                     .init(color: .clear, location: 0.78)
                 ],
                 center: .bottomLeading,
